@@ -23,6 +23,8 @@ Read `brand/AGENTS.md` before changing product UI or creating brand assets.
 
 SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore the private key with `mise run agent-please-signing-key-restore`; the task reads it from the cluster repository's Ansible vault. Restore the Android upload keystore and App Store Connect key with their platform signing tasks.
 
+When this repository is used as the cluster's submodule, the parent `mise.toml` supplies provider credentials and daemon environment. In a standalone checkout, provide those values through the environment or an untracked `mise.local.toml`; do not copy plaintext secrets into the repository.
+
 ## Public product narrative
 
 The web app at `https://agentp.lease` is both the product and the canonical public and investor pitch. Every user-facing feature or platform change must update the relevant landing pages, capability documentation, and search/social metadata in the same change. This applies when the feature ships in a native client as well as in the web app.
