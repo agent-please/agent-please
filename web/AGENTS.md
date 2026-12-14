@@ -54,7 +54,7 @@ The auth route reads `$snapshot` directly: `$snapshot.matches(...)` selects UI, 
 
 `src/lib/assets/agent-please-mark.svg` and `favicon.svg` are symlinks into `brand/logo/`. Keep them as symlinks rather than copying the artwork. Vite's dev server allows the parent directory in `vite.config.ts`; the Docker builder copies `brand/` to `/brand/` so the same links resolve during image builds.
 
-`Dockerfile.buildkit` builds from this repository root by default (`APP_ROOT=.`). The cluster's Shipwright Build uses the same file. The cluster repo's local image task passes `APP_ROOT=apps/agent-please` so its monorepo build context resolves the submodule paths.
+`Dockerfile.buildkit` builds from this repository root by default (`APP_ROOT=.`). The cluster's Shipwright Build uses the same file. The cluster repo's local image task passes `APP_ROOT=apps/agent-please` so its monorepo build context resolves the submodule paths. `Dockerfile.buildkit.dockerignore` carries explicit exclusions for both context layouts; keep paths explicit rather than using broad globs.
 
 Primary Agent P artwork is 3D. `static/agent-p/` contains optimized WebP exports from `brand/explorations/nano-banana-3-poses-01/` and `nano-banana-3-playful-01/`, and `src/lib/agentPArt.ts` is the single source for their URLs and alt text. Use these renders for heroes, cards, and product storytelling; keep flat SVG for the brand mark, favicons, and product icons. Regenerate the exports when the approved pose set changes, and keep iOS/Android exports on the same poses.
 
