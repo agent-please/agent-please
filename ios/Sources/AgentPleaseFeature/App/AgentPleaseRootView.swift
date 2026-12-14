@@ -19,7 +19,10 @@ public struct AgentPleaseRootView: View {
         }
         let initialNavigationState: AppNavigationMachine.State
         if case .authenticated = authMachine.state {
-            initialNavigationState = .active(path: [])
+            initialNavigationState = .active(
+                selectedTab: .home,
+                path: []
+            )
         } else {
             initialNavigationState = .inactive
         }
@@ -62,169 +65,189 @@ public struct AgentPleaseRootView: View {
         )
     }
 
+    private func tabNavigationStack<Content: View>(
+        user: PasskeyUser,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        NavigationStack(path: Binding(
+            get: { navigationMachine.path },
+            set: { navigationMachine.send(.pathChanged($0)) }
+        )) {
+            content()
+                .navigationDestination(
+                    for: AppNavigationMachine.Destination.self
+                ) { destination in
+                    destinationView(destination, user: user)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func destinationView(
+        _ destination: AppNavigationMachine.Destination,
+        user: PasskeyUser
+    ) -> some View {
+        switch destination {
+        case let .liveConversation(userID):
+            LiveConversationDestination(
+                userID: userID,
+                startOnAppear: true,
+                onDismiss: {
+                    navigationMachine.send(.backRequested)
+                }
+            )
+        case let .liveConversationContinuation(userID, context):
+            LiveConversationDestination(
+                userID: userID,
+                initialContext: context,
+                startOnAppear: true,
+                onDismiss: {
+                    navigationMachine.send(.backRequested)
+                }
+            )
+        case let .conversationDetail(userID, conversation):
+            ConversationDetailScreen(
+                machine: ConversationHistoryMachine(
+                    userID: userID,
+                    state: .ready([conversation])
+                ),
+                conversation: conversation,
+                onContinue: {
+                    navigationMachine.send(
+                        .liveConversationContinuationRequested(
+                            userID: userID,
+                            context: conversation.contextText
+                        )
+                    )
+                },
+                onDismiss: {
+                    navigationMachine.send(.backRequested)
+                }
+            )
+        case let .deviceEnrollment(userID):
+            DeviceEnrollmentScreen(
+                machine: DeviceEnrollmentMachine(userID: userID),
+                onDismiss: {
+                    navigationMachine.send(.backRequested)
+                }
+            )
+        }
+    }
+
     public var body: some View {
         Group {
-            if case .authenticated = authMachine.state {
+            if case let .authenticated(user) = authMachine.state {
                 if let homeMachine {
-                    NavigationStack(path: Binding(
-                        get: { navigationMachine.path },
-                        set: { navigationMachine.send(.pathChanged($0)) }
-                    )) {
-                        HomeScreen(
-                            machine: homeMachine,
-                            onStartLiveConversation: { userID in
-                                navigationMachine.send(
-                                    .liveConversationRequested(userID: userID)
-                                )
-                            },
-                            onLinkDevice: { userID in
-                                navigationMachine.send(
-                                    .deviceEnrollmentRequested(userID: userID)
-                                )
-                            },
-                            onOpenRemoteAgent: {
-                                navigationMachine.send(.remoteAgentRequested)
-                            },
-                            onOpenSettings: { userID in
-                                navigationMachine.send(
-                                    .accountSettingsRequested(userID: userID)
-                                )
-                            },
-                            onOpenHistory: { userID in
-                                navigationMachine.send(
-                                    .conversationHistoryRequested(
-                                        userID: userID
-                                    )
-                                )
-                            },
-                            onOpenConversation: { userID, conversation in
-                                navigationMachine.send(
-                                    .conversationDetailRequested(
-                                        userID: userID,
-                                        conversation: conversation
-                                    )
-                                )
-                            },
-                            onSignedOut: {
-                                authMachine.send(.sessionCleared)
-                            }
-                        )
-                        .navigationDestination(
-                            for: AppNavigationMachine.Destination.self
-                        ) { destination in
-                            switch destination {
-                            case let .liveConversation(userID):
-                                LiveConversationScreen(
-                                    machine: LiveConversationMachine(
-                                        userID: userID
-                                    ),
-                                    startOnAppear: true,
-                                    onDismiss: {
-                                        navigationMachine.send(.backRequested)
-                                    }
-                                )
-                            case let .liveConversationContinuation(
-                                userID,
-                                context
-                            ):
-                                LiveConversationScreen(
-                                    machine: LiveConversationMachine(
-                                        userID: userID,
-                                        initialContext: context
-                                    ),
-                                    startOnAppear: true,
-                                    initialContext: context,
-                                    onDismiss: {
-                                        navigationMachine.send(.backRequested)
-                                    }
-                                )
-                            case let .conversationHistory(userID):
-                                ConversationHistoryScreen(
-                                    machine: ConversationHistoryMachine(
-                                        userID: userID
-                                    ),
-                                    onOpenConversation: { conversation in
-                                        navigationMachine.send(
-                                            .conversationDetailRequested(
-                                                userID: userID,
-                                                conversation: conversation
-                                            )
-                                        )
-                                    },
-                                    onDismiss: {
-                                        navigationMachine.send(.backRequested)
-                                    }
-                                )
-                            case let .conversationDetail(
-                                userID,
-                                conversation
-                            ):
-                                ConversationDetailScreen(
-                                    machine: ConversationHistoryMachine(
-                                        userID: userID,
-                                        state: .ready([conversation])
-                                    ),
-                                    conversation: conversation,
-                                    onContinue: {
-                                        navigationMachine.send(
-                                            .liveConversationContinuationRequested(
-                                                userID: userID,
-                                                context:
-                                                    conversation.contextText
-                                            )
-                                        )
-                                    },
-                                    onDismiss: {
-                                        navigationMachine.send(.backRequested)
-                                    }
-                                )
-                            case let .deviceEnrollment(userID):
-                                DeviceEnrollmentScreen(
-                                    machine: DeviceEnrollmentMachine(
-                                        userID: userID
-                                    ),
-                                    onDismiss: {
-                                        navigationMachine.send(.backRequested)
-                                    }
-                                )
-                            case let .accountSettings(userID):
-                                if case let .authenticated(user) =
-                                    authMachine.state {
-                                    AccountSettingsScreen(
-                                        machine: AccountSettingsMachine(
-                                            user: user,
-                                            actors: .live(userID: userID)
-                                        ),
-                                        onDismiss: {
-                                            navigationMachine.send(
-                                                .backRequested
-                                            )
-                                        },
-                                        onUserUpdated: { updatedUser in
-                                            authMachine.send(
-                                                .userUpdated(updatedUser)
-                                            )
-                                        },
-                                        onAccountDeleted: {
-                                            authMachine.send(.sessionCleared)
-                                        }
-                                    )
-                                }
-                            case .remoteAgent:
-                                if case let .authenticated(user) =
-                                    authMachine.state {
-                                    RemoteAgentScreen(
-                                        machine: RemoteAgentClientMachine(
-                                            actors: .live
-                                        ),
-                                        signalingConfiguration:
-                                            remoteAgentSignalingConfiguration(
-                                                userID: user.id
-                                            )
-                                    )
-                                }
-                            }
+                    TabView(selection: Binding(
+                        get: { navigationMachine.selectedTab },
+                        set: {
+                            navigationMachine.send(.tabSelected($0))
                         }
+                    )) {
+                        tabNavigationStack(user: user) {
+                            HomeScreen(
+                                machine: homeMachine,
+                                onStartLiveConversation: { userID in
+                                    navigationMachine.send(
+                                        .liveConversationRequested(
+                                            userID: userID
+                                        )
+                                    )
+                                },
+                                onShowAllConversations: {
+                                    navigationMachine.send(
+                                        .tabSelected(.conversations)
+                                    )
+                                },
+                                onOpenConversation: { userID, conversation in
+                                    navigationMachine.send(
+                                        .conversationDetailRequested(
+                                            userID: userID,
+                                            conversation: conversation
+                                        )
+                                    )
+                                },
+                                onSignedOut: {
+                                    authMachine.send(.sessionCleared)
+                                }
+                            )
+                        }
+                        .tabItem {
+                            Label("Home", systemImage: "house")
+                        }
+                        .tag(AppNavigationMachine.Tab.home)
+
+                        tabNavigationStack(user: user) {
+                            ConversationHistoryTab(
+                                userID: user.id,
+                                isActive:
+                                    navigationMachine.selectedTab
+                                        == .conversations,
+                                onOpenConversation: { conversation in
+                                    navigationMachine.send(
+                                        .conversationDetailRequested(
+                                            userID: user.id,
+                                            conversation: conversation
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        .tabItem {
+                            Label(
+                                "Conversations",
+                                systemImage:
+                                    "bubble.left.and.bubble.right"
+                            )
+                        }
+                        .tag(AppNavigationMachine.Tab.conversations)
+
+                        tabNavigationStack(user: user) {
+                            RemoteAgentTab(
+                                signalingConfiguration:
+                                    remoteAgentSignalingConfiguration(
+                                        userID: user.id
+                                    )
+                            )
+                        }
+                        .tabItem {
+                            Label(
+                                "Desktop",
+                                systemImage: "desktopcomputer"
+                            )
+                        }
+                        .tag(AppNavigationMachine.Tab.desktop)
+
+                        tabNavigationStack(user: user) {
+                            SettingsTab(
+                                user: user,
+                                onLinkDevice: {
+                                    navigationMachine.send(
+                                        .deviceEnrollmentRequested(
+                                            userID: user.id
+                                        )
+                                    )
+                                },
+                                onSignOut: {
+                                    homeMachine.send(.signOutRequested)
+                                },
+                                onUserUpdated: { updatedUser in
+                                    authMachine.send(
+                                        .userUpdated(updatedUser)
+                                    )
+                                },
+                                onAccountDeleted: {
+                                    authMachine.send(.sessionCleared)
+                                }
+                            )
+                        }
+                        .tabItem {
+                            Label(
+                                "Settings",
+                                systemImage: "gearshape"
+                            )
+                        }
+                        .tag(AppNavigationMachine.Tab.settings)
                     }
                 } else {
                     ProgressView()
@@ -248,6 +271,138 @@ public struct AgentPleaseRootView: View {
                 navigationMachine.send(.sessionEnded)
             }
         }
+        .onChange(of: homeMachine?.state) { _, state in
+            if state == .signedOut {
+                authMachine.send(.sessionCleared)
+            }
+        }
+    }
+}
+
+private struct LiveConversationDestination: View {
+    let userID: String
+    let initialContext: String?
+    let startOnAppear: Bool
+    let onDismiss: @MainActor () -> Void
+
+    @State private var machine: LiveConversationMachine
+
+    init(
+        userID: String,
+        initialContext: String? = nil,
+        startOnAppear: Bool,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.userID = userID
+        self.initialContext = initialContext
+        self.startOnAppear = startOnAppear
+        self.onDismiss = onDismiss
+        _machine = State(
+            initialValue: LiveConversationMachine(
+                userID: userID,
+                initialContext: initialContext
+            )
+        )
+    }
+
+    var body: some View {
+        LiveConversationScreen(
+            machine: machine,
+            startOnAppear: startOnAppear,
+            initialContext: initialContext,
+            onDismiss: onDismiss
+        )
+    }
+}
+
+private struct ConversationHistoryTab: View {
+    let userID: String
+    let isActive: Bool
+    let onOpenConversation: @MainActor (SavedConversation) -> Void
+
+    @State private var machine: ConversationHistoryMachine
+
+    init(
+        userID: String,
+        isActive: Bool,
+        onOpenConversation: @escaping @MainActor (
+            SavedConversation
+        ) -> Void
+    ) {
+        self.userID = userID
+        self.isActive = isActive
+        self.onOpenConversation = onOpenConversation
+        _machine = State(
+            initialValue: ConversationHistoryMachine(userID: userID)
+        )
+    }
+
+    var body: some View {
+        ConversationHistoryScreen(
+            machine: machine,
+            showsDismissButton: false,
+            onOpenConversation: onOpenConversation
+        )
+        .task(id: isActive) {
+            if isActive {
+                machine.send(.appeared)
+            }
+        }
+    }
+}
+
+private struct RemoteAgentTab: View {
+    let signalingConfiguration: RemoteAgentSignalingMachine.Configuration
+
+    @State private var machine = RemoteAgentClientMachine(actors: .live)
+
+    var body: some View {
+        RemoteAgentScreen(
+            machine: machine,
+            signalingConfiguration: signalingConfiguration
+        )
+    }
+}
+
+private struct SettingsTab: View {
+    let user: PasskeyUser
+    let onLinkDevice: @MainActor () -> Void
+    let onSignOut: @MainActor () -> Void
+    let onUserUpdated: @MainActor (PasskeyUser) -> Void
+    let onAccountDeleted: @MainActor () -> Void
+
+    @State private var machine: AccountSettingsMachine
+
+    init(
+        user: PasskeyUser,
+        onLinkDevice: @escaping @MainActor () -> Void,
+        onSignOut: @escaping @MainActor () -> Void,
+        onUserUpdated: @escaping @MainActor (PasskeyUser) -> Void,
+        onAccountDeleted: @escaping @MainActor () -> Void
+    ) {
+        self.user = user
+        self.onLinkDevice = onLinkDevice
+        self.onSignOut = onSignOut
+        self.onUserUpdated = onUserUpdated
+        self.onAccountDeleted = onAccountDeleted
+        _machine = State(
+            initialValue: AccountSettingsMachine(
+                user: user,
+                actors: .live(userID: user.id)
+            )
+        )
+    }
+
+    var body: some View {
+        AccountSettingsScreen(
+            machine: machine,
+            showsDismissButton: false,
+            onLinkDevice: onLinkDevice,
+            onSignOut: onSignOut,
+            onUserUpdated: onUserUpdated,
+            onAccountDeleted: onAccountDeleted
+        )
+        .id(user.id)
     }
 }
 

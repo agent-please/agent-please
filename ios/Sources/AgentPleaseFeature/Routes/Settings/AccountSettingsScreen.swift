@@ -2,7 +2,10 @@ import SwiftUI
 
 public struct AccountSettingsScreen: View {
     private let machine: AccountSettingsMachine
+    private let showsDismissButton: Bool
     private let onDismiss: @MainActor () -> Void
+    private let onLinkDevice: @MainActor () -> Void
+    private let onSignOut: @MainActor () -> Void
     private let onUserUpdated: @MainActor (PasskeyUser) -> Void
     private let onAccountDeleted: @MainActor () -> Void
 
@@ -10,12 +13,18 @@ public struct AccountSettingsScreen: View {
 
     public init(
         machine: AccountSettingsMachine,
+        showsDismissButton: Bool = true,
         onDismiss: @escaping @MainActor () -> Void = {},
+        onLinkDevice: @escaping @MainActor () -> Void = {},
+        onSignOut: @escaping @MainActor () -> Void = {},
         onUserUpdated: @escaping @MainActor (PasskeyUser) -> Void = { _ in },
         onAccountDeleted: @escaping @MainActor () -> Void = {}
     ) {
         self.machine = machine
+        self.showsDismissButton = showsDismissButton
         self.onDismiss = onDismiss
+        self.onLinkDevice = onLinkDevice
+        self.onSignOut = onSignOut
         self.onUserUpdated = onUserUpdated
         self.onAccountDeleted = onAccountDeleted
         switch machine.state {
@@ -106,6 +115,17 @@ public struct AccountSettingsScreen: View {
                 }
             }
 
+            Section {
+                Button("Link a device") {
+                    onLinkDevice()
+                }
+                Button("Sign out") {
+                    onSignOut()
+                }
+            } header: {
+                Text("Devices and session")
+            }
+
             Section("Privacy and legal") {
                 Link(
                     "Privacy policy",
@@ -158,8 +178,10 @@ public struct AccountSettingsScreen: View {
             )
         }
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done", action: onDismiss)
+            if showsDismissButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: onDismiss)
+                }
             }
         }
         .onChange(of: machine.state) { _, state in

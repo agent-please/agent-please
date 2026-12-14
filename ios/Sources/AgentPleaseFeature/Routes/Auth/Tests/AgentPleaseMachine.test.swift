@@ -432,7 +432,9 @@ struct AppNavigationMachineTests {
         let machine = AppNavigationMachine()
 
         machine.send(.sessionStarted)
-        #expect(machine.state == .active(path: []))
+        #expect(
+            machine.state == .active(selectedTab: .home, path: [])
+        )
 
         machine.send(.liveConversationRequested(userID: "user-1"))
         #expect(machine.path == [.liveConversation(userID: "user-1")])
@@ -445,23 +447,22 @@ struct AppNavigationMachineTests {
             ]
         )
 
-        machine.send(.accountSettingsRequested(userID: "user-1"))
-        #expect(
-            machine.path == [
-                .liveConversation(userID: "user-1"),
-                .deviceEnrollment(userID: "user-1"),
-                .accountSettings(userID: "user-1")
-            ]
-        )
+        machine.send(.tabSelected(.settings))
+        #expect(machine.selectedTab == .settings)
+        #expect(machine.path.isEmpty)
     }
 
     @Test func backActionsPopTheNativeNavigationPath() {
         let machine = AppNavigationMachine(
-            state: .active(path: [.liveConversation(userID: "user-1")])
+            state: .active(
+                selectedTab: .home,
+                path: [.liveConversation(userID: "user-1")]
+            )
         )
 
         machine.send(.backRequested)
         #expect(machine.path.isEmpty)
+        #expect(machine.selectedTab == .home)
 
         machine.send(
             .pathChanged([.deviceEnrollment(userID: "user-1")])
@@ -474,6 +475,7 @@ struct AppNavigationMachineTests {
     @Test func sessionEndResetsNavigation() {
         let machine = AppNavigationMachine(
             state: .active(
+                selectedTab: .conversations,
                 path: [
                     .liveConversation(userID: "user-1"),
                     .deviceEnrollment(userID: "user-1")
@@ -485,5 +487,6 @@ struct AppNavigationMachineTests {
 
         #expect(machine.state == .inactive)
         #expect(machine.path.isEmpty)
+        #expect(machine.selectedTab == .home)
     }
 }

@@ -55,7 +55,12 @@ public struct LiveConversationScreen: View {
             }
 
             statusSection
-            transcriptSection
+            visualPreviewSection
+            VStack(spacing: 0) {
+                transcriptSection
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("live-transcript")
             controls
         }
         .frame(maxWidth: 560)
@@ -67,7 +72,10 @@ public struct LiveConversationScreen: View {
         )
         .background { BrandTheme.pageBackground.ignoresSafeArea() }
         .navigationTitle("Live conversation")
-        .task {
+        #if os(iOS)
+        .toolbar(.hidden, for: .tabBar)
+        #endif
+        .onAppear {
             if startOnAppear, machine.state == .idle {
                 machine.send(.startRequested)
             }
@@ -159,6 +167,41 @@ public struct LiveConversationScreen: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
         }
+    }
+
+    @ViewBuilder
+    private var visualPreviewSection: some View {
+        #if os(iOS)
+        if case .capturing = cameraMachine.state,
+           let session = cameraMachine.previewSession
+        {
+            CameraPreview(
+                session: session,
+                device: cameraMachine.previewDevice
+            )
+            .frame(height: 200)
+            .frame(maxWidth: .infinity)
+            .background(.black)
+            .clipShape(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .accessibilityIdentifier("live-visual-preview")
+        } else if case .capturing = screenCaptureMachine.state {
+            screenSharingIndicator
+        }
+        #else
+        if case .capturing = screenCaptureMachine.state {
+            screenSharingIndicator
+        }
+        #endif
+    }
+
+    private var screenSharingIndicator: some View {
+        Text("Screen sharing continues in the background.")
+            .font(.footnote)
+            .foregroundStyle(BrandTheme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("live-visual-preview")
     }
 
     @ViewBuilder
@@ -306,6 +349,8 @@ public struct LiveConversationScreen: View {
                 .buttonStyle(BrandSecondaryButton())
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("live-controls")
     }
 
 
@@ -381,16 +426,6 @@ public struct LiveConversationScreen: View {
                     .controlSize(.small)
             case let .capturing(facing):
                 VStack(spacing: 8) {
-                    if let session = cameraMachine.previewSession {
-                        CameraPreview(session: session)
-                            .frame(height: 160)
-                            .clipShape(
-                                RoundedRectangle(
-                                    cornerRadius: 12,
-                                    style: .continuous
-                                )
-                            )
-                    }
                     Button(
                         facing == .front
                             ? "Use rear camera"
@@ -599,6 +634,7 @@ private let previewSession = LiveConversationMachine.Session(
 
 public struct ConversationHistoryScreen: View {
     private let machine: ConversationHistoryMachine
+    private let showsDismissButton: Bool
     private let onOpenConversation: @MainActor (
         SavedConversation
     ) -> Void
@@ -606,12 +642,14 @@ public struct ConversationHistoryScreen: View {
 
     public init(
         machine: ConversationHistoryMachine,
+        showsDismissButton: Bool = true,
         onOpenConversation: @escaping @MainActor (
             SavedConversation
         ) -> Void = { _ in },
         onDismiss: @escaping @MainActor () -> Void = {}
     ) {
         self.machine = machine
+        self.showsDismissButton = showsDismissButton
         self.onOpenConversation = onOpenConversation
         self.onDismiss = onDismiss
     }
@@ -688,9 +726,11 @@ public struct ConversationHistoryScreen: View {
         .background { BrandTheme.pageBackground.ignoresSafeArea() }
         .navigationTitle("History")
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Done") {
-                    onDismiss()
+            if showsDismissButton {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        onDismiss()
+                    }
                 }
             }
         }
@@ -802,6 +842,7 @@ public struct ConversationDetailScreen: View {
 #if os(iOS)
 private struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    let device: AVCaptureDevice?
 
     func makeUIView(context: Context) -> CameraPreviewView {
         let view = CameraPreviewView()
@@ -815,22 +856,65 @@ private struct CameraPreview: UIViewRepresentable {
 
     private func configure(_ view: CameraPreviewView) {
         view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
-        if let connection = view.previewLayer.connection,
-           connection.isVideoRotationAngleSupported(90)
-        {
-            connection.videoRotationAngle = 90
-        }
+        view.previewLayer.videoGravity = .resizeAspect
+        view.configureRotation(device: device)
     }
 }
 
 private final class CameraPreviewView: UIView {
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var rotationObservation: NSKeyValueObservation?
+    private var rotationDevice: AVCaptureDevice?
+
     override class var layerClass: AnyClass {
         AVCaptureVideoPreviewLayer.self
     }
 
     var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        applyPreviewRotation()
+    }
+
+    func configureRotation(device: AVCaptureDevice?) {
+        guard rotationDevice != device else {
+            applyPreviewRotation()
+            return
+        }
+        rotationDevice = device
+        rotationObservation = nil
+        rotationCoordinator = nil
+        guard let device else {
+            return
+        }
+        let coordinator = AVCaptureDevice.RotationCoordinator(
+            device: device,
+            previewLayer: previewLayer
+        )
+        rotationCoordinator = coordinator
+        applyPreviewRotation()
+        rotationObservation = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelPreview,
+            options: [.new]
+        ) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.applyPreviewRotation()
+            }
+        }
+    }
+
+    private func applyPreviewRotation() {
+        guard let connection = previewLayer.connection,
+              let angle = rotationCoordinator?
+                  .videoRotationAngleForHorizonLevelPreview,
+              connection.isVideoRotationAngleSupported(angle)
+        else {
+            return
+        }
+        connection.videoRotationAngle = angle
     }
 }
 #endif

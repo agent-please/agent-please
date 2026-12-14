@@ -110,6 +110,31 @@ final class ScreenCaptureUITests: XCTestCase {
             stopCamera.waitForExistence(timeout: 20),
             "Camera capture did not reach the capturing state"
         )
+        let preview = app.descendants(matching: .any)[
+            "live-visual-preview"
+        ]
+        let transcript = app.descendants(matching: .any)[
+            "live-transcript"
+        ]
+        let controls = app.descendants(matching: .any)[
+            "live-controls"
+        ]
+        XCTAssertTrue(
+            preview.waitForExistence(timeout: 10),
+            "The camera preview should be visible"
+        )
+        XCTAssertTrue(transcript.exists)
+        XCTAssertTrue(controls.exists)
+        XCTAssertLessThan(
+            preview.frame.minY,
+            transcript.frame.minY,
+            "The visual preview must appear above the transcript"
+        )
+        XCTAssertLessThan(
+            transcript.frame.minY,
+            controls.frame.minY,
+            "The transcript must appear above the controls"
+        )
         let useFrontCamera = app.buttons["Use front camera"]
         XCTAssertTrue(
             useFrontCamera.waitForExistence(timeout: 10),

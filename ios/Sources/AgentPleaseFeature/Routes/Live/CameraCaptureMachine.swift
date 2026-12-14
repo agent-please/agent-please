@@ -136,6 +136,10 @@ public final class CameraCaptureMachine {
     public var previewSession: AVCaptureSession? {
         resource?.session
     }
+
+    public var previewDevice: AVCaptureDevice? {
+        resource?.captureDevice
+    }
     #endif
 
     public convenience init(configuration: Configuration = Configuration()) {
@@ -392,11 +396,19 @@ private final class CameraCaptureResource: NSObject, @unchecked Sendable {
     private let handlerLock = NSLock()
     private var frameHandler: (@MainActor (CameraFrame) -> Void)?
     private var sampleOutput: CameraSampleOutput?
+    private weak var videoOutput: AVCaptureVideoDataOutput?
     private var configuredFacing: CameraCaptureMachine.CameraFacing?
+    private var configuredDevice: AVCaptureDevice?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var captureRotationObservation: NSKeyValueObservation?
 
     init(configuration: CameraCaptureMachine.Configuration) {
         self.configuration = configuration
         super.init()
+    }
+
+    var captureDevice: AVCaptureDevice? {
+        sessionQueue.sync { configuredDevice }
     }
 
     func requestPermission() async -> Bool {
@@ -500,13 +512,40 @@ private final class CameraCaptureResource: NSObject, @unchecked Sendable {
             throw CameraCaptureUnavailableError()
         }
         session.addOutput(output)
-        if let connection = output.connection(with: .video),
-           connection.isVideoRotationAngleSupported(90)
-        {
-            connection.videoRotationAngle = 90
-        }
+        videoOutput = output
         self.sampleOutput = sampleOutput
         configuredFacing = facing
+        configuredDevice = device
+        let coordinator = AVCaptureDevice.RotationCoordinator(
+            device: device,
+            previewLayer: nil
+        )
+        rotationCoordinator = coordinator
+        applyCaptureRotation(
+            coordinator.videoRotationAngleForHorizonLevelCapture,
+            output: output
+        )
+        captureRotationObservation = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelCapture,
+            options: [.new]
+        ) { [weak self, weak output] coordinator, _ in
+            self?.applyCaptureRotation(
+                coordinator.videoRotationAngleForHorizonLevelCapture,
+                output: output
+            )
+        }
+    }
+
+    private func applyCaptureRotation(
+        _ angle: CGFloat,
+        output: AVCaptureVideoDataOutput?
+    ) {
+        guard let connection = output?.connection(with: .video),
+              connection.isVideoRotationAngleSupported(angle)
+        else {
+            return
+        }
+        connection.videoRotationAngle = angle
     }
 
     private func emitFrame(_ frame: CameraFrame) {

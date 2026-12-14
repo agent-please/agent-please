@@ -15,3 +15,4 @@
 android/local.properties
 macos/agent-please-macos.xcodeproj/xcuserdata/
 ios/agent-please-ios.xcodeproj/xcuserdata/
+**/*.xcodeproj/project.xcworkspace/xcshareddata/

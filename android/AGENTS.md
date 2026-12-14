@@ -114,8 +114,10 @@ surface and permission launcher.
 `AgentPleaseRootRoute` owns the Navigation Compose back stack. Route-level
 Done/Close actions must call the route's `onBack` (which pops the stack), not only
 send a machine event that resets the screen in place. System back and top-bar
-back must reach the same destination. The signed-in home includes recent
-conversations, and the `history/{userId}` and
+back must reach the same destination. Signed-in top-level routes (`root`,
+`history/{userId}`, `settings`) share a `Scaffold` bottom `NavigationBar`; it is
+hidden on live, conversation-detail, and device-enrollment routes. The signed-in
+home includes recent conversations, and the `history/{userId}` and
 `conversation/{userId}/{conversationId}` routes open the full list and transcript
 detail. The live route accepts an optional `context` query argument for
 continuation.

@@ -4,43 +4,45 @@ import Observation
 @MainActor
 @Observable
 public final class AppNavigationMachine {
+    public nonisolated enum Tab: String, CaseIterable, Hashable, Sendable {
+        case home
+        case conversations
+        case desktop
+        case settings
+    }
+
     public nonisolated enum Destination: Hashable, Sendable {
         case liveConversation(userID: String)
         case liveConversationContinuation(
             userID: String,
             context: String
         )
-        case conversationHistory(userID: String)
         case conversationDetail(
             userID: String,
             conversation: SavedConversation
         )
         case deviceEnrollment(userID: String)
-        case accountSettings(userID: String)
-        case remoteAgent
     }
 
     public nonisolated enum State: Equatable, Sendable {
         case inactive
-        case active(path: [Destination])
+        case active(selectedTab: Tab, path: [Destination])
     }
 
     public nonisolated enum Event: Sendable {
         case sessionStarted
         case sessionEnded
+        case tabSelected(Tab)
         case liveConversationRequested(userID: String)
         case liveConversationContinuationRequested(
             userID: String,
             context: String
         )
-        case conversationHistoryRequested(userID: String)
         case conversationDetailRequested(
             userID: String,
             conversation: SavedConversation
         )
         case deviceEnrollmentRequested(userID: String)
-        case accountSettingsRequested(userID: String)
-        case remoteAgentRequested
         case backRequested
         case pathChanged([Destination])
     }
@@ -60,34 +62,54 @@ public final class AppNavigationMachine {
     }
 
     public var path: [Destination] {
-        if case let .active(path) = state {
+        if case let .active(_, path) = state {
             return path
         }
         return []
+    }
+
+    public var selectedTab: Tab {
+        if case let .active(selectedTab, _) = state {
+            return selectedTab
+        }
+        return .home
     }
 
     public func send(_ event: Event) {
         state = Self.transition(from: state, on: event).state
     }
 
-    public static func transition(from state: State, on event: Event) -> Transition {
+    public static func transition(
+        from state: State,
+        on event: Event
+    ) -> Transition {
         switch (state, event) {
         case (.inactive, .sessionStarted),
              (.active, .sessionStarted):
-            Transition(state: .active(path: []))
+            Transition(state: .active(selectedTab: .home, path: []))
         case (.active, .sessionEnded),
              (.inactive, .sessionEnded):
             Transition(state: .inactive)
-        case let (.active(path), .liveConversationRequested(userID)):
+        case (.active, .tabSelected(let tab)):
+            Transition(
+                state: .active(selectedTab: tab, path: [])
+            )
+        case let (.active(selectedTab, path),
+                  .liveConversationRequested(userID)):
             Transition(
                 state: .active(
+                    selectedTab: selectedTab,
                     path: path + [.liveConversation(userID: userID)]
                 )
             )
-        case let (.active(path),
-                  .liveConversationContinuationRequested(userID, context)):
+        case let (.active(selectedTab, path),
+                  .liveConversationContinuationRequested(
+                      userID,
+                      context
+                  )):
             Transition(
                 state: .active(
+                    selectedTab: selectedTab,
                     path: path + [
                         .liveConversationContinuation(
                             userID: userID,
@@ -96,19 +118,11 @@ public final class AppNavigationMachine {
                     ]
                 )
             )
-        case let (.active(path),
-                  .conversationHistoryRequested(userID)):
-            Transition(
-                state: .active(
-                    path: path + [
-                        .conversationHistory(userID: userID)
-                    ]
-                )
-            )
-        case let (.active(path),
+        case let (.active(selectedTab, path),
                   .conversationDetailRequested(userID, conversation)):
             Transition(
                 state: .active(
+                    selectedTab: selectedTab,
                     path: path + [
                         .conversationDetail(
                             userID: userID,
@@ -117,28 +131,28 @@ public final class AppNavigationMachine {
                     ]
                 )
             )
-        case let (.active(path), .deviceEnrollmentRequested(userID)):
+        case let (.active(selectedTab, path),
+                  .deviceEnrollmentRequested(userID)):
             Transition(
                 state: .active(
+                    selectedTab: selectedTab,
                     path: path + [.deviceEnrollment(userID: userID)]
                 )
             )
-        case let (.active(path), .accountSettingsRequested(userID)):
+        case let (.active(selectedTab, path), .backRequested):
             Transition(
                 state: .active(
-                    path: path + [.accountSettings(userID: userID)]
+                    selectedTab: selectedTab,
+                    path: Array(path.dropLast())
                 )
             )
-        case let (.active(path), .remoteAgentRequested):
+        case let (.active(selectedTab, _), .pathChanged(path)):
             Transition(
                 state: .active(
-                    path: path + [.remoteAgent]
+                    selectedTab: selectedTab,
+                    path: path
                 )
             )
-        case let (.active(path), .backRequested):
-            Transition(state: .active(path: Array(path.dropLast())))
-        case let (.active, .pathChanged(path)):
-            Transition(state: .active(path: path))
         default:
             Transition(state: state)
         }

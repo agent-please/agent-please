@@ -2,18 +2,30 @@ package com.atmzaiinformationtechnologyltd.agentplease.app
 
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.atmzaiinformationtechnologyltd.agentplease.routes.auth.AuthMachine
@@ -133,9 +145,77 @@ fun AgentPleaseRootRoute(
         }
     }
 
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val authenticatedUserId =
+        (authState as? AuthMachine.State.Authenticated)?.user?.id
+    val showBottomNavigation = authenticatedUserId != null &&
+        (currentRoute == "root" ||
+            currentRoute == "history/{userId}" ||
+            currentRoute == "settings")
+
+    Scaffold(
+        bottomBar = {
+            if (showBottomNavigation) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = currentRoute == "root",
+                        onClick = {
+                            navController.navigate("root") {
+                                popUpTo("root") { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Filled.Home,
+                                contentDescription = null
+                            )
+                        },
+                        label = { Text("Home") }
+                    )
+                    NavigationBarItem(
+                        selected = currentRoute == "history/{userId}",
+                        onClick = {
+                            navController.navigate(
+                                "history/$authenticatedUserId"
+                            ) {
+                                popUpTo("root")
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Filled.Email,
+                                contentDescription = null
+                            )
+                        },
+                        label = { Text("Conversations") }
+                    )
+                    NavigationBarItem(
+                        selected = currentRoute == "settings",
+                        onClick = {
+                            navController.navigate("settings") {
+                                popUpTo("root")
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Filled.Settings,
+                                contentDescription = null
+                            )
+                        },
+                        label = { Text("Settings") }
+                    )
+                }
+            }
+        }
+    ) { contentPadding ->
     NavHost(
         navController = navController,
-        startDestination = "root"
+        startDestination = "root",
+        modifier = Modifier.padding(contentPadding)
     ) {
         composable("root") {
             AgentPleaseRootScreen(
@@ -273,6 +353,7 @@ fun AgentPleaseRootRoute(
                 onBack = { navController.popBackStack() }
             )
         }
+    }
     }
 }
 

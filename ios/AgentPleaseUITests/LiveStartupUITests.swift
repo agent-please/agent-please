@@ -39,6 +39,10 @@ final class LiveStartupUITests: XCTestCase {
             startLiveConversation.waitForExistence(timeout: 60),
             "The signed-in home screen did not appear"
         )
+        XCTAssertTrue(app.tabBars.buttons["Home"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Conversations"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Desktop"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Settings"].exists)
         let startedAt = Date()
         startLiveConversation.tap()
 
@@ -91,6 +95,32 @@ final class LiveStartupUITests: XCTestCase {
         )
 
         app.buttons["End conversation"].tap()
+        app.buttons["Done"].tap()
+
+        XCTAssertTrue(
+            app.tabBars.buttons["Settings"]
+                .waitForExistence(timeout: 10),
+            "The tab bar did not return after ending the conversation"
+        )
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(
+            app.textFields["Account name"].waitForExistence(timeout: 10),
+            "The settings tab did not show account settings"
+        )
+        XCTAssertTrue(app.buttons["Link a device"].exists)
+        XCTAssertTrue(app.buttons["Sign out"].exists)
+
+        app.tabBars.buttons["Conversations"].tap()
+        XCTAssertTrue(
+            app.navigationBars["History"].waitForExistence(timeout: 10),
+            "The conversations tab did not show history"
+        )
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(
+            app.buttons["Start live conversation"]
+                .waitForExistence(timeout: 10)
+        )
         #endif
     }
 }

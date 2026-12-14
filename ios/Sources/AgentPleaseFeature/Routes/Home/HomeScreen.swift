@@ -3,10 +3,7 @@ import SwiftUI
 public struct HomeScreen: View {
     private let machine: HomeMachine
     private let onStartLiveConversation: @MainActor (String) -> Void
-    private let onLinkDevice: @MainActor (String) -> Void
-    private let onOpenRemoteAgent: @MainActor () -> Void
-    private let onOpenSettings: @MainActor (String) -> Void
-    private let onOpenHistory: @MainActor (String) -> Void
+    private let onShowAllConversations: @MainActor () -> Void
     private let onOpenConversation: @MainActor (
         String,
         SavedConversation
@@ -18,10 +15,7 @@ public struct HomeScreen: View {
     public init(
         machine: HomeMachine,
         onStartLiveConversation: @escaping @MainActor (String) -> Void = { _ in },
-        onLinkDevice: @escaping @MainActor (String) -> Void = { _ in },
-        onOpenRemoteAgent: @escaping @MainActor () -> Void = {},
-        onOpenSettings: @escaping @MainActor (String) -> Void = { _ in },
-        onOpenHistory: @escaping @MainActor (String) -> Void = { _ in },
+        onShowAllConversations: @escaping @MainActor () -> Void = {},
         onOpenConversation: @escaping @MainActor (
             String,
             SavedConversation
@@ -30,10 +24,7 @@ public struct HomeScreen: View {
     ) {
         self.machine = machine
         self.onStartLiveConversation = onStartLiveConversation
-        self.onLinkDevice = onLinkDevice
-        self.onOpenRemoteAgent = onOpenRemoteAgent
-        self.onOpenSettings = onOpenSettings
-        self.onOpenHistory = onOpenHistory
+        self.onShowAllConversations = onShowAllConversations
         self.onOpenConversation = onOpenConversation
         self.onSignedOut = onSignedOut
     }
@@ -103,32 +94,6 @@ public struct HomeScreen: View {
             .buttonStyle(BrandPrimaryButton())
 
             recentConversationsSection(user)
-
-            Button {
-                onLinkDevice(user.id)
-            } label: {
-                Text("Link a device")
-            }
-            .buttonStyle(BrandSecondaryButton())
-
-            Button {
-                onOpenRemoteAgent()
-            } label: {
-                Text("Desktop agent")
-            }
-            .buttonStyle(BrandSecondaryButton())
-
-            Button {
-                onOpenSettings(user.id)
-            } label: {
-                Text("Account settings")
-            }
-            .buttonStyle(BrandSecondaryButton())
-
-            Button("Sign out") {
-                machine.send(.signOutRequested)
-            }
-            .buttonStyle(BrandSecondaryButton())
         }
         .task(id: user.id) {
             if historyMachine?.userID != user.id {
@@ -151,7 +116,7 @@ public struct HomeScreen: View {
                     .foregroundStyle(BrandTheme.primaryText)
                 Spacer()
                 Button("See all") {
-                    onOpenHistory(user.id)
+                    onShowAllConversations()
                 }
                 .font(.subheadline)
             }
