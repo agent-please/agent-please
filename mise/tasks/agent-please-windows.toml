@@ -1,0 +1,46 @@
+[agent-please-windows-build]
+description = "Build the Agent Please Windows Reactor app"
+dir = "windows"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${OS:-}" != "Windows_NT" ]]; then
+  echo "The Windows Reactor app must be built on Windows."
+  exit 1
+fi
+cargo build
+'''
+
+[agent-please-windows-run]
+description = "Run the Agent Please Windows Reactor app locally"
+dir = "windows"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${OS:-}" != "Windows_NT" ]]; then
+  echo "The Windows Reactor app must be run on Windows."
+  exit 1
+fi
+AGENT_PLEASE_WEB_BASE_URL=http://localhost:5173 AGENT_PLEASE_API_BASE_URL=http://localhost:8787 cargo run
+'''
+
+[agent-please-windows-test]
+description = "Run Agent Please Windows portable state machine and persistence tests"
+dir = "windows"
+run = "cargo test"
+
+[agent-please-windows-checks]
+description = "Check Agent Please Windows portable code and build the Reactor UI on Windows"
+dir = "windows"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+if [[ "${OS:-}" = "Windows_NT" ]]; then
+  cargo build
+else
+  echo "Reactor UI build skipped on this host; run this task on Windows for full validation."
+fi
+'''

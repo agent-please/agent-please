@@ -1,0 +1,54 @@
+[secrets-check]
+description = "Verify requested age secrets are available without printing their values"
+run = '''
+#!/usr/bin/env python3
+import os
+import pathlib
+import sys
+import tomllib
+
+configuration = tomllib.loads((pathlib.Path("{{config_root}}") / "mise.toml").read_text())
+secret_names = sys.argv[1:] or [
+  name for name, value in configuration["env"].items()
+  if isinstance(value, dict) and "age" in value
+]
+missing_names = []
+for name in secret_names:
+  if os.environ.get(name):
+    print(f"Available secret: {name}")
+  else:
+    print(f"Missing required secret: {name}", file=sys.stderr)
+    missing_names.append(name)
+if missing_names:
+  print("Run mise run bootstrap to provision the identity, or rotate the required encrypted value with mise set --age-encrypt --prompt.", file=sys.stderr)
+  sys.exit(1)
+'''
+
+[container-system-start]
+description = "Ensure Apple's container apiserver is running (macOS only; no-op on Linux)"
+run = '''
+if [[ "$(uname)" == "Darwin" ]]; then
+  exec container system start
+fi
+'''
+
+[agent-please-signing-key-restore]
+description = "Restore the shared SOPS age private key from the cluster repo's Ansible vault"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cluster_repo="${CLUSTER_REPO:-$(git rev-parse --show-superproject-working-tree 2>/dev/null || true)}"
+if [[ -z "$cluster_repo" ]]; then
+  cluster_repo="../saikat-kubernetes-cluster"
+fi
+if [[ ! -d "$cluster_repo" ]]; then
+  echo "Cluster repo not found at $cluster_repo. Set CLUSTER_REPO to its checkout."
+  exit 1
+fi
+key_path="$HOME/.config/agent-please/sops-age.key"
+mkdir -p "$(dirname "$key_path")"
+chmod 700 "$(dirname "$key_path")"
+mise -C "$cluster_repo" run ansible-vault-view -- vault_age_private_key > "$key_path"
+chmod 600 "$key_path"
+echo "Restored SOPS age key to $key_path"
+'''

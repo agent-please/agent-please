@@ -1,6 +1,6 @@
 # Agent Please
 
-All Agent Please source lives in this directory so the product can move to another repository as one unit:
+This is the standalone home for Agent Please:
 
 - `web/` — SvelteKit application.
 - `durable-object/` — Worker and Durable Object backend.
@@ -13,7 +13,15 @@ All Agent Please source lives in this directory so the product can move to anoth
 - `brand/` — cross-platform brand strategy, design tokens, source artwork, motion contracts, and generation prompts.
 - `store/` — store-listing privacy declarations, reviewer access notes, and submission checklist aligned with the shipped apps.
 
-Read `brand/AGENTS.md` before changing product UI or creating brand assets. Cluster-specific deployment declarations remain in `kubernetes/apps/agent-please-*`; moving the product to another cluster or repository requires moving or recreating those declarations and the root tooling paths that reference them.
+The repository is MIT licensed. Local workflows are declared in `mise.toml` and `mise/tasks/`. Cluster-specific deployment declarations and image automation remain in `saikat-kubernetes-cluster` under `kubernetes/apps/agent-please-*`; builds consume this repository's `web/Dockerfile.buildkit`.
+
+Read `brand/AGENTS.md` before changing product UI or creating brand assets.
+
+## Versioning
+
+`VERSION` is the single release number: a monotonically increasing integer, not semver. Increment it once per release. Android uses it for both `versionCode` and `versionName`; the iOS release task uses it for both `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`. Keep the value aligned across iOS and Android so the upgrade gate can compare integers directly.
+
+SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore the private key with `mise run agent-please-signing-key-restore`; the task reads it from the cluster repository's Ansible vault. Restore the Android upload keystore and App Store Connect key with their platform signing tasks.
 
 ## Public product narrative
 

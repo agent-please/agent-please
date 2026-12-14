@@ -1,0 +1,7 @@
+creation_rules:
+  - path_regex: android/signing/.*\.sops$
+    age: >-
+      age1pdqae3ffmt9rxtmn2758pxjqaaxnytg6mzx3wpepuhs7de2ttfkqk3z7hl
+  - path_regex: ios/signing/.*\.sops$
+    age: >-
+      age1pdqae3ffmt9rxtmn2758pxjqaaxnytg6mzx3wpepuhs7de2ttfkqk3z7hl

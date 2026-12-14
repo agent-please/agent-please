@@ -1,0 +1,178 @@
+[agent-please-android-build]
+description = "Build the Agent Please Android debug APK"
+dir = "android"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+./gradlew :app:assembleDebug
+'''
+
+[agent-please-android-test]
+description = "Run Agent Please Android state machine and transport tests"
+dir = "android"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+./gradlew :app:testDebugUnitTest
+'''
+
+[agent-please-android-checks]
+description = "Build and test the Agent Please Android app"
+dir = "android"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+'''
+
+[agent-please-android-ui-test]
+description = "Run Agent Please Android instrumentation tests on the running emulator"
+dir = "android"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}" ./gradlew :app:connectedDebugAndroidTest
+'''
+
+[agent-please-android-emulator]
+description = "Start the Android emulator with warm Quick Boot snapshots"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+EMULATOR_SERIAL="${ANDROID_EMULATOR_SERIAL:-emulator-5554}"
+if "$ANDROID_HOME/platform-tools/adb" -s "$EMULATOR_SERIAL" get-state >/dev/null 2>&1; then
+  echo "An emulator is already running at $EMULATOR_SERIAL."
+  exit 0
+fi
+exec "$ANDROID_HOME/emulator/emulator" \
+  -avd "${ANDROID_AVD:-Resizable_Experimental}" \
+  -idle-grpc-timeout 0
+'''
+
+[agent-please-android-emulator-pin]
+description = "Set and verify the Android emulator test PIN"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+ADB="$ANDROID_HOME/platform-tools/adb"
+EMULATOR_SERIAL="${ANDROID_EMULATOR_SERIAL:-emulator-5554}"
+"$ADB" -s "$EMULATOR_SERIAL" wait-for-device
+for _ in $(seq 1 60); do
+  if [[ "$("$ADB" -s "$EMULATOR_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+    break
+  fi
+  sleep 2
+done
+if [[ "$("$ADB" -s "$EMULATOR_SERIAL" shell locksettings get-disabled 2>/dev/null | tr -d '\r')" == "true" ]]; then
+  "$ADB" -s "$EMULATOR_SERIAL" shell locksettings set-pin 1234
+else
+  "$ADB" -s "$EMULATOR_SERIAL" shell locksettings set-pin --old 1234 1234
+fi
+"$ADB" -s "$EMULATOR_SERIAL" shell input keyevent 224
+echo "Emulator test PIN is 1234."
+'''
+
+[agent-please-android-signing-restore]
+description = "Restore the encrypted Android upload keystore to ~/.config"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+keystore_path="$HOME/.config/agent-please/android-upload.jks"
+mkdir -p "$(dirname "$keystore_path")"
+chmod 700 "$(dirname "$keystore_path")"
+export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-$HOME/.config/agent-please/sops-age.key}"
+if [[ ! -f "$SOPS_AGE_KEY_FILE" ]]; then
+  echo "SOPS age key not found. Run: mise run agent-please-signing-key-restore"
+  exit 1
+fi
+sops --decrypt --input-type binary --output-type binary \
+  android/signing/upload-keystore.jks.sops \
+  > "$keystore_path"
+chmod 600 "$keystore_path"
+echo "Restored Android upload keystore to $keystore_path"
+'''
+
+[agent-please-android-release]
+description = "Build the signed Android App Bundle and APK"
+dir = "android"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  if [[ -d "$HOME/Library/Android/sdk" ]]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [[ -d "$HOME/Android/Sdk" ]]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  else
+    echo "Android SDK not found; install Android Studio or set ANDROID_HOME."
+    exit 1
+  fi
+fi
+export AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE="${AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE:-$HOME/.config/agent-please/android-upload.jks}"
+if [[ ! -f "$AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE" ]]; then
+  echo "Android upload keystore not found. Run: mise run agent-please-android-signing-restore"
+  exit 1
+fi
+: "${AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD:?Set the mise age secret AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD}"
+./gradlew :app:bundleRelease :app:assembleRelease
+'''

@@ -1,0 +1,74 @@
+[settings]
+experimental = true
+age.ssh_identity_files = [".saikat-machine-access-ed25519"]
+# ! Missing identities must not prevent a fresh checkout from loading.
+age.strict = false
+
+[tools]
+age = "latest"
+gh = "latest"
+java = "25"
+kubectl = "latest"
+node = "latest"
+"core:rust" = { version = "stable", targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-linux-musl",
+], components = [
+  "rustfmt",
+  "clippy",
+  "rust-src",
+] }
+sops = "latest"
+
+[env]
+APP_ENV = "development"
+GIT_PAGER = "cat"
+GH_PAGER = "cat"
+PAGER = "cat"
+CARGO_HOME = "{{env.HOME}}/.cargo"
+RUSTUP_HOME = "{{env.HOME}}/.rustup"
+CARGO_BINSTALL_DIR = "{{env.HOME}}/.local/share/cargo-binstall"
+RUST_LOG = "info"
+AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD = { age = "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNzaC1lZDI1NTE5IG5QMTlMdyBja2V5c3FuNklTak9hOXUvKy9Fc2t6dmRMN1RoLzkyM3lQT1N5QktVdkdzCmtES1dWMndudDFjaDMydGl1VTBRYjdydGRVdm1hblpTeWVuZzZCMDRtQ3cKLT4gejReSlktZ3JlYXNlCnh5dU14dyszTG15U2ptcERxVmx6ZnFWM0hBd2psdzBNc3M5ditZM2JNRVc4bE5hQWx3dmJrdFhsUUk4b2x1ZGMKMkUvWHJUOUE4aFJ4RlVoa1dWaHFYTmRiM2ZqMjJhV1FGQnpxNkpTNUN3Nzd6STMzUTBMbk1xSXN4UGp5bXJzegoKLS0tIEFJNVdSWnV1aU9CZE0zSllLdVhmLzd2TnBxdXp6cFo2QURmdngxd1NrL1EKkeBesnPYxqT8ybrNo1w4e8TV6zbc5inrvVn/040WYj8UNA/jAM0uhyB6PmDttM32nBkWmuzSW2+269p1a6pJ5Wtr2+tPPU6JB6ctrdFLLYNlXfEPDIgc2HE1ZZ6NekU+" }
+
+[task_config]
+includes = [
+  "mise/tasks/agent-please-android.toml",
+  "mise/tasks/agent-please-durable-object.toml",
+  "mise/tasks/agent-please-ios.toml",
+  "mise/tasks/agent-please-linux.toml",
+  "mise/tasks/agent-please-macos.toml",
+  "mise/tasks/agent-please-web.toml",
+  "mise/tasks/agent-please-windows.toml",
+  "mise/tasks/shared.toml",
+]
+
+[daemons.agent-please-durable-object]
+run = "exec npm run dev"
+dir = "durable-object"
+ready_http = "http://localhost:8787/healthz"
+stop_signal = "SIGINT"
+
+[daemons.agent-please-web]
+run = "exec node build"
+dir = "web"
+ready_http = "http://localhost:8082/healthz"
+stop_signal = "SIGINT"
+env = { HOST = "127.0.0.1", PORT = "8082", ORIGIN = "http://localhost:8082" }
+
+[daemons.agent-please-web-dev]
+run = "exec npm run dev -- --host 127.0.0.1 --port 5173"
+dir = "web"
+ready_http = "http://127.0.0.1:5173/login"
+stop_signal = "SIGINT"
+
+[daemons.agent-please-web-container]
+run = '''
+if [[ "$(uname)" == "Darwin" ]]; then
+  exec container run --rm --platform linux/amd64 -p 8084:8080 -e ORIGIN=http://localhost:8084 docker.io/test/agent-please-web:latest
+else
+  exec podman run --rm --platform linux/amd64 -p 8084:8080 -e ORIGIN=http://localhost:8084 docker.io/test/agent-please-web:latest
+fi
+'''
+ready_http = "http://localhost:8084/healthz"

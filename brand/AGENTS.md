@@ -100,7 +100,7 @@ Agent P is a panda. The species choice is deliberate: the black-and-white coat r
 
 The palette balances **deep teal** (competence), **warm cream** (approachability), **coral** (affection and energy), and **small gold details** (cinematic polish). Coral and gold are accents, not body text colors.
 
-Core brand and illustration values live in `apps/agent-please/brand/tokens/agent-please.tokens.json`. The web UI uses Panda Jade, inspired by Agent P's eyes: pale sage surfaces in light mode and neutral charcoal surfaces in dark mode. Jade marks actions and focus without tinting dark surfaces. Illustration colors are unchanged.
+Core brand and illustration values live in `brand/tokens/agent-please.tokens.json`. The web UI uses Panda Jade, inspired by Agent P's eyes: pale sage surfaces in light mode and neutral charcoal surfaces in dark mode. Jade marks actions and focus without tinting dark surfaces. Illustration colors are unchanged.
 
 ### Typography
 
@@ -125,7 +125,7 @@ Use sentence case. Avoid all-caps paragraphs, aggressive tracking, and condensed
 
 ### State vocabulary
 
-`apps/agent-please/brand/motion/agent-p-motion.json` is the cross-platform motion contract. Every app maps its own state machine to these same states:
+`brand/motion/agent-p-motion.json` is the cross-platform motion contract. Every app maps its own state machine to these same states:
 
 | State | Character behavior | Product meaning |
 | --- | --- | --- |
@@ -172,38 +172,38 @@ These are brand behaviors, not just visual rules:
 
 | Path | Purpose |
 | --- | --- |
-| `apps/agent-please/brand/tokens/agent-please.tokens.json` | Canonical color, typography, spacing, radius, and motion tokens. |
-| `apps/agent-please/brand/logo/agent-please-mark.svg` | Primary panda-face mark for light backgrounds and app/fav icons. |
-| `apps/agent-please/brand/logo/agent-please-mark-mono.svg` | Single-color panda-face mark for small sizes, engraving, and platform masks. |
-| `apps/agent-please/brand/agent-p/agent-p-concept.svg` | Editable flat vector source retained for icon and future vector work; no longer the primary screen illustration. |
-| `apps/agent-please/brand/agent-p/agent-p-reference.jpg` | Provisional 3D reference for future imagery and motion. |
-| `apps/agent-please/brand/agent-p/agent-p-expressions.svg` | Four editable expressions using the same face geometry and tuxedo as the full-body vector. |
-| `apps/agent-please/brand/explorations/nano-banana-3-talking-head-01/agent-p-head-closed.png` | Base closed-mouth head used by the production talking-face rig; the mouth layers carry a pre-masked muzzle ellipse so clients only alpha-blend. |
-| `apps/agent-please/brand/explorations/nano-banana-3-poses-01/` | Twelve transparent 3D pose candidates with prompts, hashes, and automated review provenance. |
-| `apps/agent-please/brand/explorations/nano-banana-3-talking-head-01/` | Three aligned head-and-shoulders viseme frames (closed, small, wide) generated from `agent-p-reference.jpg`; the mouth-only edits keep framing pixel-stable for talking animation. Web exports live in `web/static/agent-p/agent-p-head-*.webp`. |
-| `apps/agent-please/brand/explorations/nano-banana-3-playful-01/` | Four transparent visual-pun candidates for the AP/PA, panda, and secret-agent story. |
-| `apps/agent-please/brand/explorations/nano-banana-3-direct-desktop-control-01/` | Transparent phone-to-laptop direct-control pose with prompts and review provenance; web export is `agent-p-3d-direct-desktop-control.webp`, with iOS exports for the Remote Agent screen. |
-| `apps/agent-please/brand/explorations/nano-banana-3-visual-context-01/` | Transparent camera/window-context pose for live visual sharing, with prompts and review provenance; web export is `agent-p-3d-visual-context.webp`, with iOS exports for the visual-context capability. |
-| `apps/agent-please/brand/explorations/nano-banana-3-account-settings-01/` | Transparent account-card-and-key pose for WebAuthn account settings, with prompts and review provenance; exports are `agent-p-3d-account-settings.webp` and the native settings assets. |
-| `apps/agent-please/brand/explorations/nano-banana-3-account-deletion-01/` | Transparent card-erasing pose for account deletion, with prompts and review provenance; the web export is `agent-p-3d-account-deletion.webp`. |
-| `apps/agent-please/brand/explorations/nano-banana-3-panda-face-icons-01/` | Dedicated panda-face app-icon artwork and exports for web, iOS, Android, and macOS, with generation and vision-review provenance. |
-| `apps/agent-please/brand/explorations/omni-1.2-flash-motion-01/` | Four Omni 1.2 Flash motion studies for the state vocabulary, with prompts and interaction provenance. |
-| `apps/agent-please/brand/explorations/omni-1.2-flash-playful-01/` | Two playful Omni 1.2 Flash motion studies: paws-for-approval and a secret-agent entrance. |
-| `apps/agent-please/web/static/agent-p/` | Optimized 1024 px WebP exports consumed by the web app; native exports come from the same masters. |
-| `apps/agent-please/brand/explorations/` | Generated candidates and their prompt/model provenance. |
-| `apps/agent-please/brand/motion/agent-p-motion.json` | State-to-animation contract shared by all platforms. |
-| `apps/agent-please/brand/prompts/agent-p-generation.json` | Imagen/Veo prompt library and provenance fields for future iterations. |
+| `brand/tokens/agent-please.tokens.json` | Canonical color, typography, spacing, radius, and motion tokens. |
+| `brand/logo/agent-please-mark.svg` | Primary panda-face mark for light backgrounds and app/fav icons. |
+| `brand/logo/agent-please-mark-mono.svg` | Single-color panda-face mark for small sizes, engraving, and platform masks. |
+| `brand/agent-p/agent-p-concept.svg` | Editable flat vector source retained for icon and future vector work; no longer the primary screen illustration. |
+| `brand/agent-p/agent-p-reference.jpg` | Provisional 3D reference for future imagery and motion. |
+| `brand/agent-p/agent-p-expressions.svg` | Four editable expressions using the same face geometry and tuxedo as the full-body vector. |
+| `brand/explorations/nano-banana-3-talking-head-01/agent-p-head-closed.png` | Base closed-mouth head used by the production talking-face rig; the mouth layers carry a pre-masked muzzle ellipse so clients only alpha-blend. |
+| `brand/explorations/nano-banana-3-poses-01/` | Twelve transparent 3D pose candidates with prompts, hashes, and automated review provenance. |
+| `brand/explorations/nano-banana-3-talking-head-01/` | Three aligned head-and-shoulders viseme frames (closed, small, wide) generated from `agent-p-reference.jpg`; the mouth-only edits keep framing pixel-stable for talking animation. Web exports live in `web/static/agent-p/agent-p-head-*.webp`. |
+| `brand/explorations/nano-banana-3-playful-01/` | Four transparent visual-pun candidates for the AP/PA, panda, and secret-agent story. |
+| `brand/explorations/nano-banana-3-direct-desktop-control-01/` | Transparent phone-to-laptop direct-control pose with prompts and review provenance; web export is `agent-p-3d-direct-desktop-control.webp`, with iOS exports for the Remote Agent screen. |
+| `brand/explorations/nano-banana-3-visual-context-01/` | Transparent camera/window-context pose for live visual sharing, with prompts and review provenance; web export is `agent-p-3d-visual-context.webp`, with iOS exports for the visual-context capability. |
+| `brand/explorations/nano-banana-3-account-settings-01/` | Transparent account-card-and-key pose for WebAuthn account settings, with prompts and review provenance; exports are `agent-p-3d-account-settings.webp` and the native settings assets. |
+| `brand/explorations/nano-banana-3-account-deletion-01/` | Transparent card-erasing pose for account deletion, with prompts and review provenance; the web export is `agent-p-3d-account-deletion.webp`. |
+| `brand/explorations/nano-banana-3-panda-face-icons-01/` | Dedicated panda-face app-icon artwork and exports for web, iOS, Android, and macOS, with generation and vision-review provenance. |
+| `brand/explorations/omni-1.2-flash-motion-01/` | Four Omni 1.2 Flash motion studies for the state vocabulary, with prompts and interaction provenance. |
+| `brand/explorations/omni-1.2-flash-playful-01/` | Two playful Omni 1.2 Flash motion studies: paws-for-approval and a secret-agent entrance. |
+| `web/static/agent-p/` | Optimized 1024 px WebP exports consumed by the web app; native exports come from the same masters. |
+| `brand/explorations/` | Generated candidates and their prompt/model provenance. |
+| `brand/motion/agent-p-motion.json` | State-to-animation contract shared by all platforms. |
+| `brand/prompts/agent-p-generation.json` | Imagen/Veo prompt library and provenance fields for future iterations. |
 
 Source assets are concepts until a production export is recorded in the asset itself or its manifest. Keep editable source in this directory; generated PNG/WebP/Lottie/Rive exports belong beside their source or in the consuming app's asset catalog. Never overwrite the only copy of a source asset with a flattened export.
 
 ## Image and video generation workflow
 
-Every new feature needs its own Agent P still and, when motion helps explain it, its own motion study, as required by the public product narrative in `apps/agent-please/AGENTS.md`. Generate that feature-specific art through the workflow below rather than treating it as a later marketing task.
+Every new feature needs its own Agent P still and, when motion helps explain it, its own motion study, as required by the public product narrative in `AGENTS.md`. Generate that feature-specific art through the workflow below rather than treating it as a later marketing task.
 
 Google Cloud image/video generation is for exploration and production variants, not for bypassing the character rules.
 
 1. Start from the character sheet and expression sheet, not a text prompt alone.
-2. Use the prompt library in `apps/agent-please/brand/prompts/agent-p-generation.json`; keep the identity block unchanged across a batch.
+2. Use the prompt library in `brand/prompts/agent-p-generation.json`; keep the identity block unchanged across a batch.
 3. Generate a character sheet, then expressions, then task poses, then short motion studies. Approve each stage before moving to the next.
 4. Record the model, model version, seed, prompt, reference assets, date, and reviewer in a generation manifest beside the outputs.
 5. Review for silhouette consistency, hand/eye artifacts, palette drift, stereotypes, and accidental resemblance to existing film characters.

@@ -32,7 +32,7 @@ Transcripts persist to the `agent-please-conversations` IndexedDB database keyed
 
 ## PWA
 
-`static/manifest.webmanifest` declares the installable app, and `src/app.html` links it plus the Apple touch icon and standalone-mode metadata. The panda-face app icons are generated from the approved artwork in `apps/agent-please/brand/explorations/nano-banana-3-panda-face-icons-01/` into `static/icons/` and `static/apple-touch-icon.png`; regenerate them when the brand mark changes. The maskable icon keeps the face inside the safe zone.
+`static/manifest.webmanifest` declares the installable app, and `src/app.html` links it plus the Apple touch icon and standalone-mode metadata. The panda-face app icons are generated from the approved artwork in `brand/explorations/nano-banana-3-panda-face-icons-01/` into `static/icons/` and `static/apple-touch-icon.png`; regenerate them when the brand mark changes. The maskable icon keeps the face inside the safe zone.
 
 `src/service-worker/index.ts` is a thin runtime adapter. `serviceWorkerMachine.ts` owns the per-event install, activate, and fetch decisions as states and guards, with cache and network effects injected as ports. It precaches build output and static assets, serves cached assets first, uses the network for navigations, and falls back to `static/offline.html` when offline. It does not cache transition or authenticated HTML responses.
 
@@ -52,7 +52,7 @@ The auth route reads `$snapshot` directly: `$snapshot.matches(...)` selects UI, 
 
 `_components/` is for a route's state machines, tests, and subcomponents that are part of a page rather than the entire screen. Keep route-specific code flat in `src/routes/_components/`, not in a feature-level `lib/persistence/` or `lib/realtime/` folder. `src/lib/shared-components/` is only for UI shared by multiple unrelated routes, organized by atomic design (`atoms/`, `molecules/`, and `organisms/` when needed). `src/lib/authTypes.ts` contains shared type-only declarations. `/previews` renders the offline fixtures in development only.
 
-`src/lib/assets/agent-please-mark.svg` and `favicon.svg` are symlinks into `apps/agent-please/brand/logo/`. Keep them as symlinks rather than copying the artwork. Vite's dev server allows the parent directory in `vite.config.ts`; the Docker builder copies `apps/agent-please/brand/` to `/brand/` so the same links resolve during image builds.
+`src/lib/assets/agent-please-mark.svg` and `favicon.svg` are symlinks into `brand/logo/`. Keep them as symlinks rather than copying the artwork. Vite's dev server allows the parent directory in `vite.config.ts`; the Docker builder copies `brand/` to `/brand/` so the same links resolve during image builds.
 
 Primary Agent P artwork is 3D. `static/agent-p/` contains optimized WebP exports from `brand/explorations/nano-banana-3-poses-01/` and `nano-banana-3-playful-01/`, and `src/lib/agentPArt.ts` is the single source for their URLs and alt text. Use these renders for heroes, cards, and product storytelling; keep flat SVG for the brand mark, favicons, and product icons. Regenerate the exports when the approved pose set changes, and keep iOS/Android exports on the same poses.
 

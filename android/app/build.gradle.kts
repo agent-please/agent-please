@@ -13,12 +13,15 @@ android {
         }
     }
 
+    val applicationVersion =
+        rootProject.layout.projectDirectory.file("../VERSION").asFile.readText().trim().toInt()
+
     defaultConfig {
         applicationId = "com.atmzaiinformationtechnologyltd.agentplease"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = applicationVersion
+        versionName = applicationVersion.toString()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

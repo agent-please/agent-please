@@ -1,6 +1,6 @@
 # Agent Please Durable Object
 
-Backend for Agent Please. A stateless Worker routes transitions to per-user Durable Objects. The production deployment is declared in `kubernetes/apps/agent-please-durable-object/` and exposed at `api.agentp.lease`.
+Backend for Agent Please. A stateless Worker routes transitions to per-user Durable Objects. The production deployment is declared in `saikat-kubernetes-cluster` under `kubernetes/apps/agent-please-durable-object/` and exposed at `api.agentp.lease`. `npm run build` writes `dist/worker.js` here for local validation; the cluster repo's backend build task copies it into its deployment manifests.
 
 `WEBAUTHN_ANDROID_ORIGINS` is a comma-separated list of Android WebAuthn
 origins (`android:apk-key-hash:<sha256>`). Each WebAuthn verification actor in

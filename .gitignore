@@ -1,0 +1,17 @@
+.DS_Store
+.saikat-machine-access-ed25519
+.venv/
+*.aab
+*.apk
+*.idsig
+**/.gradle/
+**/DerivedData/
+**/.build/
+**/build/
+**/dist/
+**/node_modules/
+**/.svelte-kit/
+**/target/
+android/local.properties
+macos/agent-please-macos.xcodeproj/xcuserdata/
+ios/agent-please-ios.xcodeproj/xcuserdata/
