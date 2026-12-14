@@ -1,16 +1,61 @@
 package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 
+import androidx.camera.core.Preview
+import androidx.camera.view.PreviewView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
 import com.atmzaiinformationtechnologyltd.agentplease.shared.theme.AgentPleaseTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class VisualCaptureScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun cameraPreviewFillsTheLandscapePanel() {
+        var previewView: PreviewView? = null
+        composeRule.setContent {
+            AgentPleaseTheme {
+                VisualCapturePreview(
+                    state =
+                        VisualCaptureMachine.State.Active(
+                            VisualSource.Camera,
+                            CameraFacing.Back
+                        ),
+                    cameraPreview = Preview.Builder().build(),
+                    onAttachCameraPreview = {
+                        previewView = it
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val view = requireNotNull(previewView)
+        var scaleType: PreviewView.ScaleType? = null
+        var width = 0
+        var height = 0
+        InstrumentationRegistry
+            .getInstrumentation()
+            .runOnMainSync {
+                scaleType = view.scaleType
+                width = view.width
+                height = view.height
+            }
+        assertEquals(
+            PreviewView.ScaleType.FILL_CENTER,
+            scaleType
+        )
+        assertTrue(
+            "The camera preview should use a landscape panel",
+            width > height
+        )
+    }
 
     @Test
     fun screenShareButtonRequestsScreenCapture() {

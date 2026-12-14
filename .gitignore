@@ -11,6 +11,7 @@
 **/dist/
 **/node_modules/
 **/.svelte-kit/
+**/.swiftpm/
 **/target/
 android/local.properties
 macos/agent-please-macos.xcodeproj/xcuserdata/

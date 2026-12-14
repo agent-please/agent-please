@@ -113,6 +113,19 @@ final class ScreenCaptureUITests: XCTestCase {
         let preview = app.descendants(matching: .any)[
             "live-visual-preview"
         ]
+        XCTAssertTrue(
+            preview.waitForExistence(timeout: 10),
+            "The camera preview should be visible"
+        )
+        XCTAssertGreaterThan(
+            preview.frame.width,
+            preview.frame.height,
+            "The camera preview should be presented in landscape"
+        )
+        XCTAssertLessThanOrEqual(
+            preview.frame.height, 200,
+            "The preview must leave room for the transcript"
+        )
         let transcript = app.descendants(matching: .any)[
             "live-transcript"
         ]

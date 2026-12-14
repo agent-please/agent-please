@@ -179,8 +179,9 @@ public struct LiveConversationScreen: View {
                 session: session,
                 device: cameraMachine.previewDevice
             )
-            .frame(height: 200)
             .frame(maxWidth: .infinity)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .frame(maxHeight: 200)
             .background(.black)
             .clipShape(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -856,7 +857,7 @@ private struct CameraPreview: UIViewRepresentable {
 
     private func configure(_ view: CameraPreviewView) {
         view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspect
+        view.previewLayer.videoGravity = .resizeAspectFill
         view.configureRotation(device: device)
     }
 }
