@@ -116,8 +116,8 @@ struct WebRTCPeerMachineTests {
 
     @Test
     func twoPeersConnectAndExchangeData() async throws {
-        let offerer = WebRTCPeerMachine()
-        let answerer = WebRTCPeerMachine()
+        let offerer = WebRTCPeerMachine(iceServers: [])
+        let answerer = WebRTCPeerMachine(iceServers: [])
         var receivedData: Data?
         answerer.dataHandler = { receivedData = $0 }
         offerer.start(role: .offerer)

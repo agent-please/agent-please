@@ -308,8 +308,11 @@ struct RemoteAgentServerMachineTests {
             return
         }
 
-        let answerer = WebRTCPeerMachine()
-        let webRTC = RemoteAgentWebRTCMachine(serverPort: serverPort)
+        let answerer = WebRTCPeerMachine(iceServers: [])
+        let webRTC = RemoteAgentWebRTCMachine(
+            serverPort: serverPort,
+            peer: WebRTCPeerMachine(iceServers: [])
+        )
         var receiveBuffer = Data()
         var events: [RemoteAgentEvent] = []
         answerer.dataHandler = { data in

@@ -109,6 +109,10 @@ of the release navigation until the remote-control feature ships.
   loopback TCP pipe; `RemoteAgentSignalingMachine` exchanges presence and SDP
   through the authenticated Durable Object WebSocket. The TCP listener remains a
   development fallback. The transport-independent protocol does not change.
+  `RemoteAgentWebRTCMachine` accepts an injected `WebRTCPeerMachine`; loopback
+  tests must inject `WebRTCPeerMachine(iceServers: [])` so ICE gathering never
+  depends on the public STUN server. Production keeps the default STUN
+  configuration for NAT traversal.
 - `RemoteAgentServerMachine.swift` owns the newline-delimited JSON commands
   (`subscribe`, `start`, `stop`, `ping`) and events (`snapshot`, `error`,
   `pong`) alongside its listener state machine. The control channel is separate

@@ -51,7 +51,7 @@ public final class RemoteAgentWebRTCMachine {
     private let serverPort: UInt16
     private let signalingConfiguration:
         RemoteAgentSignalingMachine.Configuration?
-    private let peer = WebRTCPeerMachine()
+    private let peer: WebRTCPeerMachine
     private var pipe: WebRTCPipeMachine?
     private var sentOffer: String?
     private var controllerIDs: Set<String> = []
@@ -59,14 +59,17 @@ public final class RemoteAgentWebRTCMachine {
     public init(
         serverPort: UInt16 = RemoteAgentServerMachine.defaultPort,
         signalingConfiguration:
-            RemoteAgentSignalingMachine.Configuration? = nil
+            RemoteAgentSignalingMachine.Configuration? = nil,
+        peer: WebRTCPeerMachine? = nil
     ) {
         self.serverPort = serverPort
         self.signalingConfiguration = signalingConfiguration
-        peer.stateHandler = { [weak self] state in
+        let resolvedPeer = peer ?? WebRTCPeerMachine()
+        self.peer = resolvedPeer
+        resolvedPeer.stateHandler = { [weak self] state in
             self?.send(.peerStateChanged(state))
         }
-        peer.dataHandler = { [weak self] data in
+        resolvedPeer.dataHandler = { [weak self] data in
             self?.send(.peerDataReceived(data))
         }
         signaling.stateHandler = { [weak self] state in
