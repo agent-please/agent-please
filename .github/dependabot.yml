@@ -34,6 +34,12 @@ updates:
     schedule:
       interval: "daily"
 
+  - package-ecosystem: "bundler"
+    directories:
+      - "/"
+    schedule:
+      interval: "daily"
+
   - package-ecosystem: "github-actions"
     directories:
       - "/"
