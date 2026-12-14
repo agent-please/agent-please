@@ -86,11 +86,21 @@ Declare these types:
 | Photos and videos → Videos | Yes | Yes | App functionality | Only screen-sharing frames the user explicitly shares; sampled frames are image frames, but declaring video is conservative. |
 | App activity → Other user-generated content | Yes | No | App functionality | Prompts, provider transcripts, and bounded continuation context. |
 | App activity → Other actions | Yes | No | App functionality, security | Session, pairing, handoff, live-ticket, command, and connection records needed to run and protect the service. |
+| App info and performance → Other app performance data | Yes | No | App functionality | Play In-App Updates uses the app version, device metadata, and installed module/asset-pack state to determine update availability and download size. It is not used for advertising or analytics. |
+
+The Android update check is performed by the Play In-App Updates library; its
+[data safety notes](https://developer.android.com/guide/playcore/in-app-updates#data-safety)
+describe the device metadata, application version, and installed-module data
+used to determine update availability and size. The iOS update check calls the
+public App Store lookup with the app bundle identifier; Apple also processes
+the network request metadata described above. Neither path is used for
+tracking.
 
 Do not declare contacts, calendar, SMS, health, fitness, financial,
-purchase, web-browsing, installed-app, precise-location, advertising-ID, or
-analytics data. The app has no advertising ID, analytics SDK, crash-reporting
-SDK, contacts permission, or location permission.
+purchase, web-browsing, installed-app, precise-location, advertising-ID,
+crash-log, diagnostics, or analytics data. The app has no advertising ID,
+analytics SDK, crash-reporting SDK, contacts permission, or location
+permission.
 
 ### Security and deletion answers
 
@@ -120,6 +130,7 @@ SDK, contacts permission, or location permission.
 | Background live audio | `UIBackgroundModes = audio` | `microphone|mediaPlayback` foreground service | Best effort while the tab remains active |
 | Background screen | `UIBackgroundModes = screen-capture` | `mediaProjection` foreground service | Not guaranteed |
 | Analytics/advertising SDKs | None | None | None |
+| App update checks | App Store lookup and App Store product page | Play In-App Updates flexible flow | Not applicable |
 
 Android session-cookie shared preferences and `conversations.json` are excluded
 from cloud backup and device transfer. Web transcripts remain in IndexedDB and

@@ -6,7 +6,7 @@ The iOS app is a thin shell around the local `AgentPleaseFeature` Swift package.
 
 Mirror the web app's route hierarchy and shared-component tiers:
 
-- `App/` — the root view, app composition, and `AppNavigationMachine`, which owns the selected bottom tab (`home`, `conversations`, `desktop`, `settings`) and the `NavigationStack` path. The root hosts a `TabView` with a stack per tab; pushed live-conversation, conversation-detail, and device-enrollment destinations use that tab's stack, and changing tabs resets the path. Destination wrappers own their machines in `@State` so SwiftUI re-renders cannot recreate a live session.
+- `App/` — the root view, app composition, and `AppNavigationMachine`, which owns the selected bottom tab (`home`, `conversations`, `desktop`, `settings`) and the `NavigationStack` path. The root hosts a `TabView` with a stack per tab; pushed live-conversation, conversation-detail, and device-enrollment destinations use that tab's stack, and changing tabs resets the path. Destination wrappers own their machines in `@State` so SwiftUI re-renders cannot recreate a live session. `AppUpdateMachine` owns the App Store version check and `AppUpdateNudge` presents the dismissible update alert.
 - `Routes/Auth/` — the auth route, its machine, passkey actors, and QR scanner.
 - `Routes/Home/` — the signed-in home route, its sign-out machine, and screen.
 - `Routes/DeviceEnrollment/` — the device-linking route, its machine, and QR rendering.

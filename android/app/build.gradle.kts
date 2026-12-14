@@ -50,7 +50,16 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField(
+                "int",
+                "FORCED_UPDATE_VERSION",
+                (project.findProperty("agentPleaseForceUpdateVersion") as String?)
+                    ?: "-1"
+            )
+        }
         release {
+            buildConfigField("int", "FORCED_UPDATE_VERSION", "-1")
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -146,6 +155,8 @@ dependencies {
     implementation(libs.aws.bedrockruntime)
     implementation(libs.aws.http.client.engine.okhttp)
     implementation(libs.stream.webrtc.android)
+    implementation(libs.play.app.update)
+    implementation(libs.play.app.update.ktx)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

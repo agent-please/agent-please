@@ -1,0 +1,12 @@
+{
+  "reviewedBy": "Copilot",
+  "reviewedAt": "2026-12-14T14:46:00Z",
+  "approvalStatus": "candidate",
+  "checks": {
+    "transparentBackground": true,
+    "alphaExtrema": [0, 255],
+    "cornerAlpha": [2, 0, 2, 0],
+    "characterAndPalette": "pending human review",
+    "handsAndEyes": "pending human review"
+  }
+}

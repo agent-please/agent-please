@@ -28,6 +28,7 @@ let package = Package(
                 .product(name: "WebRTCTransport", package: "apple-transport"),
             ],
             exclude: [
+                "App/Tests",
                 "Routes/Auth/Tests",
                 "Routes/Live/Tests",
                 "Routes/RemoteAgent/Tests",
@@ -63,6 +64,11 @@ let package = Package(
             name: "AgentPleaseFeatureSettingsTests",
             dependencies: ["AgentPleaseFeature"],
             path: "Sources/AgentPleaseFeature/Routes/Settings/Tests"
+        ),
+        .testTarget(
+            name: "AgentPleaseFeatureAppTests",
+            dependencies: ["AgentPleaseFeature"],
+            path: "Sources/AgentPleaseFeature/App/Tests"
         ),
     ]
 )

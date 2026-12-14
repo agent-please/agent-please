@@ -30,7 +30,8 @@
         'Desktop handoff records: a short-lived code hash, PKCE challenge, redirect URI, account and session identifiers, and timestamps. Handoff codes expire after two minutes and are single use.',
         'Live relay tickets: a random ticket, provider, expiry, and any continuation context needed to start the session. Tickets expire after 60 seconds and are consumed when used.',
         'Command and security records: command identifiers, command types, results, and timestamps used to make requests idempotent and keep sessions secure.',
-        'Connection data: network and service providers necessarily process IP addresses, user-agent or device connection metadata, and security logs to deliver and protect the service.'
+        'Connection data: network and service providers necessarily process IP addresses, user-agent or device connection metadata, and security logs to deliver and protect the service.',
+        'App update metadata: Android update checks send the app version and device metadata to Google Play, and iOS update checks send the app bundle identifier to Apple, to determine whether a newer version is available. Neither store is used for advertising or tracking.'
       ]
     },
     {
@@ -48,6 +49,7 @@
         'Link a new device or hand a desktop sign-in back to the native app with short-lived, single-use codes.',
         'Connect live audio, camera, and screen-sharing sessions to the configured AI provider and return the provider’s responses.',
         'Display and continue your local conversation history when you ask to continue a conversation.',
+        'Offer optional app updates through Google Play and the App Store without blocking access to the service.',
         'Prevent replay, abuse, and unauthorized access; diagnose failures; and maintain service reliability.',
         'Respond to support requests, meet legal obligations, and enforce our terms.',
         'We do not sell personal data, use it for targeted advertising, or build an advertising profile. The app does not include third-party analytics or advertising SDKs.'
@@ -59,6 +61,7 @@
         'We use service providers to operate Agent Please and deliver the features you request. Depending on configuration, live conversation and visual context may be processed by Google Cloud Vertex AI (Gemini), Amazon Web Services (Bedrock), or Microsoft Azure. When a provider uses an Agent Please relay, the relay forwards live traffic to that provider; when the provider supports a direct connection, your device connects to the provider directly.',
         'These providers process audio, video frames, prompts, continuation context, and connection metadata to return model output. Their handling and retention of that content are governed by their own terms and privacy notices. We do not promise that provider processing is end-to-end encrypted: the provider must be able to process the content to generate a response.',
         'Agent Please signaling and account services run on Cloudflare Workers and Durable Objects. Direct WebRTC connections may use a STUN service, including Google’s public STUN service, to discover a network path. STUN and network providers can process IP addresses and connection metadata. Prompts, screenshots, tool calls, and media on direct desktop-control connections stay on the peer connection rather than being stored by the signaling service.',
+        'Google Play and Apple process app-update checks under their own platform terms. These store update paths are not used for advertising or cross-app tracking.',
         'We may also disclose information when required by law, to protect users and the service, or as part of a business transfer with appropriate safeguards.'
       ],
       links: [

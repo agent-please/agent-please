@@ -1,7 +1,10 @@
 package com.atmzaiinformationtechnologyltd.agentplease.app
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
@@ -11,6 +14,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +53,7 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.Transitio
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.apis.DefaultApi
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.infrastructure.ApiClient
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.OkHttpClient
 
 @Composable
@@ -58,6 +64,34 @@ fun AgentPleaseRootRoute(
     val context = LocalContext.current
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
+    val updateResult = remember {
+        MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    }
+    val updateLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        updateResult.tryEmit(result.resultCode == Activity.RESULT_OK)
+    }
+    val appUpdateMachine = remember(activity, updateLauncher, scope) {
+        activity?.let {
+            AppUpdateMachine(
+                actors = liveAppUpdateActors(it, updateLauncher),
+                scope = scope
+            )
+        }
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
+    if (appUpdateMachine != null) {
+        LaunchedEffect(appUpdateMachine) {
+            appUpdateMachine.send(AppUpdateMachine.Event.Appeared)
+            updateResult.collect { accepted ->
+                appUpdateMachine.send(
+                    AppUpdateMachine.Event.UpdateFlowFinished(accepted)
+                )
+            }
+        }
+        AppUpdateNudge(appUpdateMachine, snackbarHostState)
+    }
     val sessionCookieJar = remember(context) {
         SessionCookieJar(context.applicationContext)
     }
@@ -155,6 +189,7 @@ fun AgentPleaseRootRoute(
             currentRoute == "settings")
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomNavigation) {
                 NavigationBar {

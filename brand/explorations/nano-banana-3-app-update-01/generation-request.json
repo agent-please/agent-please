@@ -1,0 +1,13 @@
+{
+  "identityPrompt": "Use the panda character in the reference image and preserve the design exactly: round black panda ears, black eye patches shaped like a subtle spy mask, oversized glossy anime eyes with teal irises and bright highlights, natural black-and-white coat, short black tuxedo jacket with satin lapels, white shirt front and cuffs, tiny black bow tie, coral pocket square, one small gold P pin, visible cream belly, short arms, and small rounded paws. Premium 3D animated-feature style, 2.5-head-tall chibi proportions, soft tactile fur, soft warm studio lighting, clean silhouette, transparent background.",
+  "posePrompt": "Full-body pose beside a small smartphone showing a fresh app tile and a single upward arrow, with a circular refresh loop floating above one paw. The image should express a quick, friendly app update and getting the latest version, with no blocking wall and no urgency or fear. Plain teal shapes only, no text, numbers, logos, or private data. Warm encouraging expression, looking at the viewer. Keep both feet visible with generous clear space around the silhouette.",
+  "referenceAssetPaths": [
+    "apps/agent-please/brand/agent-p/agent-p-reference.jpg"
+  ],
+  "output": {
+    "aspectRatio": "1:1",
+    "imageSize": "2K",
+    "background": "TRANSPARENT",
+    "format": "image/png"
+  }
+}

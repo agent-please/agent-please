@@ -4,12 +4,20 @@ public struct AgentPleaseRootView: View {
     @State private var authMachine: AuthMachine
     @State private var homeMachine: HomeMachine?
     @State private var navigationMachine: AppNavigationMachine
+    @State private var appUpdateMachine: AppUpdateMachine
 
     public init(
         authMachine: AuthMachine = AuthMachine(),
-        homeMachine: HomeMachine? = nil
+        homeMachine: HomeMachine? = nil,
+        appUpdateMachine: AppUpdateMachine? = nil
     ) {
         _authMachine = State(initialValue: authMachine)
+        _appUpdateMachine = State(
+            initialValue: appUpdateMachine ?? AppUpdateMachine(
+                currentVersion: AppUpdateMachine.installedVersion,
+                actors: .live()
+            )
+        )
         if let homeMachine {
             _homeMachine = State(initialValue: homeMachine)
         } else if case let .authenticated(user) = authMachine.state {
@@ -256,6 +264,10 @@ public struct AgentPleaseRootView: View {
                 AuthScreen(machine: authMachine)
             }
         }
+        .appUpdateNudge(appUpdateMachine)
+        .task {
+            appUpdateMachine.send(.appeared)
+        }
         .onChange(of: authMachine.state) { _, state in
             if case let .authenticated(user) = state {
                 if homeMachine == nil {
@@ -408,7 +420,15 @@ private struct SettingsTab: View {
 
 #Preview("Signed out") {
     AgentPleaseRootView(
-        authMachine: AuthMachine(state: .idle)
+        authMachine: AuthMachine(state: .idle),
+        appUpdateMachine: AppUpdateMachine(
+            currentVersion: 0,
+            state: .upToDate,
+            actors: AppUpdateMachine.Actors(
+                checkForUpdate: { 0 },
+                openAppStore: {}
+            )
+        )
     )
 }
 
@@ -432,6 +452,14 @@ private struct SettingsTab: View {
                 )
             ),
             actors: HomeMachine.Actors(endSession: {})
+        ),
+        appUpdateMachine: AppUpdateMachine(
+            currentVersion: 0,
+            state: .upToDate,
+            actors: AppUpdateMachine.Actors(
+                checkForUpdate: { 0 },
+                openAppStore: {}
+            )
         )
     )
 }

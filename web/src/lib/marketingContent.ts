@@ -556,6 +556,45 @@ export const capabilities: Capability[] = [
         body: 'Transitions, guards, and failure cases are regression-tested without requiring a live provider. That keeps recovery behavior reproducible when networks, credentials, or providers change.'
       }
     ]
+  },
+  {
+    slug: 'app-updates',
+    shortTitle: 'App updates',
+    title: 'A gentle nudge to the latest version',
+    summary:
+      'Agent Please checks the native app store on launch and offers a dismissible update path, so you can keep the latest fixes without being blocked from your work.',
+    metaDescription:
+      'Agent Please offers recommended app updates through Google Play on Android and the App Store on iOS, with dismissible native controls.',
+    status: 'available',
+    art: 'appUpdate',
+    updatedAt: '2026-12-14',
+    highlights: [
+      {
+        title: 'Native update flows',
+        description:
+          'Android uses the Play flexible in-app update flow, and iOS opens the App Store product page from a native alert.'
+      },
+      {
+        title: 'Recommended, not required',
+        description:
+          'The nudge is dismissible and the app remains usable. There is no forced upgrade gate.'
+      },
+      {
+        title: 'Version numbers stay comparable',
+        description:
+          'A single integer release number drives Android version codes, iOS build versions, and the store comparison.'
+      }
+    ],
+    sections: [
+      {
+        title: 'What you see',
+        body: 'On Android, a snackbar offers the update and later lets you restart when the flexible download completes. On iOS, an alert offers to open the App Store. Dismissing either leaves the app usable.'
+      },
+      {
+        title: 'A release pipeline behind the nudge',
+        body: 'The same versioned release automation builds the signed Android bundle and iOS archive, uploads them to Play internal testing and TestFlight, and keeps the store-facing update path aligned with the app code.'
+      }
+    ]
   }
 ];
 
