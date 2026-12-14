@@ -21,7 +21,7 @@ Read `brand/AGENTS.md` before changing product UI or creating brand assets.
 
 `VERSION` is the single release number: a monotonically increasing integer, not semver. Increment it once per release. Android uses it for both `versionCode` and `versionName`; the iOS release task uses it for both `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`. Keep the value aligned across iOS and Android so the upgrade gate can compare integers directly.
 
-SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore the private key with `mise run agent-please-signing-key-restore`; the task reads it from the cluster repository's Ansible vault. Restore the Android upload keystore and App Store Connect key with their platform signing tasks. For the local mise age secrets, run `mise run agent-please-machine-identity-restore` once to restore the SSH identity used as the decryption recipient.
+SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore the private key with `mise run agent-please-signing-key-restore`; the task reads it from the cluster repository's Ansible vault. Restore the Android upload keystore and App Store Connect key with their platform signing tasks. For the local mise age secrets, run `mise run agent-please-machine-identity-restore` once to copy the SSH identity from the cluster checkout; it is the decryption recipient for those values.
 
 When this repository is used as the cluster's submodule, the parent `mise.toml` supplies provider credentials and daemon environment. In a standalone checkout, provide those values through the environment or an untracked `mise.local.toml`; do not copy plaintext secrets into the repository.
 

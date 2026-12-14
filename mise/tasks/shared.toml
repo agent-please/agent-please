@@ -54,7 +54,7 @@ echo "Restored SOPS age key to $key_path"
 '''
 
 [agent-please-machine-identity-restore]
-description = "Restore the local mise age SSH identity from the cluster repo's Ansible vault"
+description = "Restore the local mise age SSH identity from the cluster checkout"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -62,12 +62,13 @@ cluster_repo="${CLUSTER_REPO:-$(git rev-parse --show-superproject-working-tree 2
 if [[ -z "$cluster_repo" ]]; then
   cluster_repo="../saikat-kubernetes-cluster"
 fi
-if [[ ! -d "$cluster_repo" ]]; then
-  echo "Cluster repo not found at $cluster_repo. Set CLUSTER_REPO to its checkout."
+identity_path="$cluster_repo/.saikat-machine-access-ed25519"
+if [[ ! -f "$identity_path" ]]; then
+  echo "Machine identity not found at $identity_path. Run mise run bootstrap in the cluster repo."
   exit 1
 fi
 key_path=".saikat-machine-access-ed25519"
-mise -C "$cluster_repo" run ansible-vault-view -- vault_saikat_machine_access_ssh_private_key > "$key_path"
+cp "$identity_path" "$key_path"
 chmod 600 "$key_path"
 echo "Restored mise age SSH identity to $key_path"
 '''
