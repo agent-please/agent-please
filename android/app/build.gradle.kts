@@ -14,7 +14,9 @@ android {
     }
 
     val applicationVersion =
-        rootProject.layout.projectDirectory.file("../VERSION").asFile.readText().trim().toInt()
+        providers.environmentVariable("AGENT_PLEASE_VERSION").orNull?.toIntOrNull()
+            ?: rootProject.layout.projectDirectory.file("../VERSION")
+                .asFile.readText().trim().toInt()
 
     defaultConfig {
         applicationId = "com.atmzaiinformationtechnologyltd.agentplease"

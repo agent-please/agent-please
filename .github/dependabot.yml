@@ -1,0 +1,41 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directories:
+      - "/web"
+      - "/durable-object"
+    schedule:
+      interval: "daily"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/web"
+    schedule:
+      interval: "daily"
+
+  - package-ecosystem: "gradle"
+    directories:
+      - "/android"
+    schedule:
+      interval: "daily"
+
+  - package-ecosystem: "swift"
+    directories:
+      - "/apple-transport"
+      - "/ios"
+      - "/macos"
+    schedule:
+      interval: "daily"
+
+  - package-ecosystem: "cargo"
+    directories:
+      - "/linux"
+      - "/windows"
+    schedule:
+      interval: "daily"
+
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+    schedule:
+      interval: "daily"

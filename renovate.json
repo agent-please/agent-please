@@ -1,0 +1,19 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "extends": [
+        "config:recommended"
+    ],
+    "timezone": "UTC",
+    "prConcurrentLimit": 20,
+    "prHourlyLimit": 0,
+    "automerge": true,
+    "automergeStrategy": "squash",
+    "platformAutomerge": false,
+    "minimumReleaseAge": "4 days",
+    "minimumReleaseAgeBehaviour": "timestamp-required",
+    "rebaseWhen": "behind-base-branch",
+    "labels": [
+        "dependencies"
+    ],
+    "prFooter": "⚠️ **Review the upgrade against [AGENTS.md](../blob/main/AGENTS.md) before merging.** CI must pass; do not merge a dependency that breaks a platform or the release pipeline."
+}
