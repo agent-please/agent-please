@@ -85,8 +85,9 @@ key_id="${APP_STORE_CONNECT_API_KEY_ID:-9HST3S269W}"
 issuer_id="${APP_STORE_CONNECT_API_ISSUER_ID:-0dd957d2-ba66-40a7-99a2-fd8eaade0ce5}"
 key_path="${APP_STORE_CONNECT_API_KEY_PATH:-}"
 if [[ -z "$key_path" && -n "${APP_STORE_CONNECT_API_PRIVATE_KEY:-}" ]]; then
-  key_path="$(mktemp "${TMPDIR:-/tmp}/agent-please-app-store-key.XXXXXX.p8")"
-  trap 'rm -f "$key_path"' EXIT
+  key_directory="$(mktemp -d "${TMPDIR:-/tmp}/agent-please-app-store-key.XXXXXX")"
+  key_path="$key_directory/AuthKey_${key_id}.p8"
+  trap 'rm -rf "$key_directory"' EXIT
   printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY" > "$key_path"
   chmod 600 "$key_path"
 fi

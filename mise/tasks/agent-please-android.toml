@@ -198,7 +198,7 @@ bundle check || bundle install
 credentials_file="${PLAY_SERVICE_ACCOUNT_JSON_FILE:-}"
 if [[ -z "$credentials_file" ]]; then
   : "${PLAY_SERVICE_ACCOUNT_JSON:?Set PLAY_SERVICE_ACCOUNT_JSON or PLAY_SERVICE_ACCOUNT_JSON_FILE}"
-  credentials_file="$(mktemp "${TMPDIR:-/tmp}/agent-please-play-credentials.XXXXXX.json")"
+  credentials_file="$(mktemp "${TMPDIR:-/tmp}/agent-please-play-credentials.XXXXXX")"
   trap 'rm -f "$credentials_file"' EXIT
   printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$credentials_file"
   chmod 600 "$credentials_file"
