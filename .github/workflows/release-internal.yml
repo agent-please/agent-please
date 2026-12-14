@@ -8,7 +8,7 @@ on:
       - "ios/**"
       - "apple-transport/**"
       - "VERSION"
-      - ".github/workflows/release-internal.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
