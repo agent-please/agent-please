@@ -17,9 +17,13 @@ mise run agent-please-android-signing-restore
 mise run agent-please-android-release
 ```
 
-The release task builds both `app-release.aab` and `app-release.apk`. If the
-upload key is lost or compromised, use Play Console's upload-key reset flow
-rather than creating a new application identity.
+The release task builds both `app-release.aab` and `app-release.apk`. Publish
+to Play internal testing with `mise run agent-please-android-internal-release`;
+it uses the same task in CI and fastlane `supply` for the upload. Set
+`PLAY_SERVICE_ACCOUNT_JSON_FILE` (or `PLAY_SERVICE_ACCOUNT_JSON`) and optionally
+`PLAY_VALIDATE_ONLY=true` to validate without publishing. If the upload key is
+lost or compromised, use Play Console's upload-key reset flow rather than
+creating a new application identity.
 
 The upload certificate SHA-256 is:
 
