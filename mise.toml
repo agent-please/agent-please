@@ -19,6 +19,7 @@ node = "latest"
   "clippy",
   "rust-src",
 ] }
+ruby = "latest"
 sops = "latest"
 
 [env]

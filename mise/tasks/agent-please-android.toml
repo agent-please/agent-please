@@ -168,11 +168,54 @@ if [[ -z "${ANDROID_HOME:-}" ]]; then
     exit 1
   fi
 fi
-export AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE="${AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE:-$HOME/.config/agent-please/android-upload.jks}"
+if [[ -n "${ANDROID_UPLOAD_KEYSTORE_BASE64:-}" ]]; then
+  keystore_path="$(mktemp "${TMPDIR:-/tmp}/agent-please-upload-keystore.XXXXXX")"
+  trap 'rm -f "$keystore_path"' EXIT
+  printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+  chmod 600 "$keystore_path"
+  export AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE="$keystore_path"
+else
+  export AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE="${AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE:-$HOME/.config/agent-please/android-upload.jks}"
+fi
+if [[ -n "${ANDROID_UPLOAD_KEYSTORE_PASSWORD:-}" ]]; then
+  export AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD="$ANDROID_UPLOAD_KEYSTORE_PASSWORD"
+fi
 if [[ ! -f "$AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE" ]]; then
   echo "Android upload keystore not found. Run: mise run agent-please-android-signing-restore"
   exit 1
 fi
-: "${AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD:?Set the mise age secret AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD}"
+: "${AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD:?Set ANDROID_UPLOAD_KEYSTORE_PASSWORD or the mise age secret AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD}"
 ./gradlew :app:bundleRelease :app:assembleRelease
+'''
+
+[agent-please-android-internal-release]
+description = "Build and upload the signed Android App Bundle to Play internal testing"
+depends = ["agent-please-android-release"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+bundle check || bundle install
+credentials_file="${PLAY_SERVICE_ACCOUNT_JSON_FILE:-}"
+if [[ -z "$credentials_file" ]]; then
+  : "${PLAY_SERVICE_ACCOUNT_JSON:?Set PLAY_SERVICE_ACCOUNT_JSON or PLAY_SERVICE_ACCOUNT_JSON_FILE}"
+  credentials_file="$(mktemp "${TMPDIR:-/tmp}/agent-please-play-credentials.XXXXXX.json")"
+  trap 'rm -f "$credentials_file"' EXIT
+  printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$credentials_file"
+  chmod 600 "$credentials_file"
+fi
+supply_arguments=(
+  --aab android/app/build/outputs/bundle/release/app-release.aab
+  --package_name com.atmzaiinformationtechnologyltd.agentplease
+  --track internal
+  --release_status completed
+  --json_key "$credentials_file"
+  --skip_upload_metadata true
+  --skip_upload_images true
+  --skip_upload_screenshots true
+  --skip_upload_changelogs true
+)
+if [[ "${PLAY_VALIDATE_ONLY:-false}" == "true" ]]; then
+  supply_arguments+=(--validate_only)
+fi
+bundle exec fastlane supply "${supply_arguments[@]}"
 '''

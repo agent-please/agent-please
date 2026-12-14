@@ -81,7 +81,16 @@ dir = "ios"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-key_path="${APP_STORE_CONNECT_API_KEY_PATH:-$HOME/.config/agent-please/AuthKey_9HST3S269W.p8}"
+key_id="${APP_STORE_CONNECT_API_KEY_ID:-9HST3S269W}"
+issuer_id="${APP_STORE_CONNECT_API_ISSUER_ID:-0dd957d2-ba66-40a7-99a2-fd8eaade0ce5}"
+key_path="${APP_STORE_CONNECT_API_KEY_PATH:-}"
+if [[ -z "$key_path" && -n "${APP_STORE_CONNECT_API_PRIVATE_KEY:-}" ]]; then
+  key_path="$(mktemp "${TMPDIR:-/tmp}/agent-please-app-store-key.XXXXXX.p8")"
+  trap 'rm -f "$key_path"' EXIT
+  printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY" > "$key_path"
+  chmod 600 "$key_path"
+fi
+key_path="${key_path:-$HOME/.config/agent-please/AuthKey_9HST3S269W.p8}"
 if [[ ! -f "$key_path" ]]; then
   echo "App Store Connect API key not found. Run: mise run agent-please-ios-signing-restore"
   exit 1
@@ -96,16 +105,20 @@ xcodebuild -project agent-please-ios.xcodeproj \
   -skipPackagePluginValidation \
   -skipMacroValidation \
   -authenticationKeyPath "$key_path" \
-  -authenticationKeyID 9HST3S269W \
-  -authenticationKeyIssuerID 0dd957d2-ba66-40a7-99a2-fd8eaade0ce5 \
+  -authenticationKeyID "$key_id" \
+  -authenticationKeyIssuerID "$issuer_id" \
   MARKETING_VERSION="$version" \
   CURRENT_PROJECT_VERSION="$version" \
   archive
+if [[ "${AGENT_PLEASE_RELEASE_DRY_RUN:-false}" == "true" ]]; then
+  echo "Archive created at $archive_path"
+  exit 0
+fi
 xcodebuild -exportArchive \
   -archivePath "$archive_path" \
   -exportOptionsPlist ExportOptions.plist \
   -allowProvisioningUpdates \
   -authenticationKeyPath "$key_path" \
-  -authenticationKeyID 9HST3S269W \
-  -authenticationKeyIssuerID 0dd957d2-ba66-40a7-99a2-fd8eaade0ce5
+  -authenticationKeyID "$key_id" \
+  -authenticationKeyIssuerID "$issuer_id"
 '''
