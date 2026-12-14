@@ -36,7 +36,7 @@ entry if App Store Connect requires a purpose beyond App Functionality.
 | Contact Info → Email Address | Email address and message when a user contacts support | Optional. Declare only if support correspondence is included in the label; Apple permits optional disclosure for qualifying support requests. |
 | User Content → Audio Data | Microphone audio during an active, unmuted live conversation | Required only when the user starts a live conversation. Mute stops transmission. |
 | User Content → Photos or Videos | Camera frames and full-display frames shared by the user | Optional. Collected only after the user starts camera or screen sharing and grants the system permission. |
-| User Content → Other User Content | Prompts, transcripts returned by the provider, and bounded continuation context | Required to provide live conversation and optional continuation. Local transcript history is not uploaded except when the user continues a conversation. |
+| User Content → Other User Content | Prompts, transcripts returned by the provider, bounded continuation context, and bug reports submitted through the voice agent | Required to provide live conversation and optional continuation. Local transcript history is not uploaded except when the user continues a conversation. Bug report title, description, platform, and app version are optional and become public GitHub issues. |
 | Identifiers → User ID | Generated user UUID, WebAuthn user handle, and passkey credential identifiers | Required for account authentication and device linking. |
 | Other Data → Other Data | Session, pairing, handoff, live-ticket, command, passkey, and connection records | Required for authentication, security, idempotency, and service delivery. |
 
@@ -56,6 +56,12 @@ under its own contract and settings; do not claim that all provider processing
 is ephemeral unless the production provider configuration has been verified
 and recorded here.
 
+Bug reports are user-initiated submissions to the public
+`agent-please/agent-please` GitHub repository. The GitHub issue contains the
+user's title and description plus platform and app version, and is publicly
+visible. Deleting an Agent Please account does not delete those issues;
+the public policy tells users to contact support for removal.
+
 ## Google Play — Data safety
 
 ### Collection and sharing
@@ -64,8 +70,9 @@ and recorded here.
 - **Is data shared?** Answer **No** for service-provider transfers. Google Play
   excludes transfers to service providers acting on the developer's
   instructions from "sharing". Confirm this remains true for the production
-  contracts with Cloudflare and the configured AI providers. User-initiated
-  support email is also excluded.
+  contracts with Cloudflare, the configured AI providers, and GitHub's hosting
+  of user-initiated public bug reports. User-initiated support email is also
+  excluded.
 - **Ephemeral processing:** Live audio, camera/screen frames, prompts, and
   continuation context may be processed in memory for the real-time request.
   Include them in the form even if the relay does not store a transcript
@@ -84,7 +91,7 @@ Declare these types:
 | Audio files → Voice or sound recordings | Yes | Yes | App functionality | Only while an unmuted live conversation is active. |
 | Photos and videos → Photos | Yes | Yes | App functionality | Only camera frames the user explicitly shares. |
 | Photos and videos → Videos | Yes | Yes | App functionality | Only screen-sharing frames the user explicitly shares; sampled frames are image frames, but declaring video is conservative. |
-| App activity → Other user-generated content | Yes | No | App functionality | Prompts, provider transcripts, and bounded continuation context. |
+| App activity → Other user-generated content | Yes | No | App functionality | Prompts, provider transcripts, bounded continuation context, and optional voice bug reports. Bug report title, description, platform, and app version become public GitHub issues. |
 | App activity → Other actions | Yes | No | App functionality, security | Session, pairing, handoff, live-ticket, command, and connection records needed to run and protect the service. |
 | App info and performance → Other app performance data | Yes | No | App functionality | Play In-App Updates uses the app version, device metadata, and installed module/asset-pack state to determine update availability and download size. It is not used for advertising or analytics. |
 
@@ -114,7 +121,9 @@ permission.
   device pairings and their rendezvous objects, desktop handoffs, live tickets,
   and account-scoped command records. The client deletes its local transcript
   store and continuation context. The page explains that transcripts on other
-  devices and third-party-provider retention are separate.
+  devices and third-party-provider retention are separate. Bug reports already
+  published as public GitHub issues are not deleted with the account; users can
+  contact support to request removal.
 - **Committed to Play Families Policy:** No; the app is not directed to
   children.
 - **Independent security review:** No, unless a review is completed and its

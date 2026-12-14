@@ -63,6 +63,25 @@ const server = http.createServer((request, response) => {
       return;
     }
 
+    if (message.type === 'bug.report.submitted') {
+      if (!authenticated) {
+        response.writeHead(401);
+        response.end('{}');
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          type: 'bug.report.submitted',
+          payload: {
+            issueNumber: 42,
+            issueUrl:
+              'https://github.com/agent-please/agent-please/issues/42'
+          }
+        })
+      );
+      return;
+    }
+
     response.writeHead(400);
     response.end('{}');
   });

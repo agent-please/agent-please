@@ -1,18 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-test('transcript bubbles follow speaker turns and controls stay visible', async ({
-  context,
-  page
-}) => {
-  await context.addCookies([
-    {
-      name: 'agent-please-test-session',
-      value: '1',
-      url: 'http://127.0.0.1:4180'
-    }
-  ]);
+async function installLiveTestBrowser(page: Page) {
   await page.addInitScript(() => {
     const srcObjectDescriptor = Object.getOwnPropertyDescriptor(
       HTMLMediaElement.prototype,
@@ -45,6 +35,7 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
 
       readyState = 0;
       binaryType = 'blob';
+      sent: string[] = [];
       onopen: ((event: Event) => void) | null = null;
       onmessage: ((event: MessageEvent) => void) | null = null;
       onerror: ((event: Event) => void) | null = null;
@@ -58,7 +49,9 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
         }, 0);
       }
 
-      send() {}
+      send(data: string) {
+        this.sent.push(data);
+      }
 
       close() {
         if (this.readyState === TestWebSocket.CLOSED) return;
@@ -103,6 +96,20 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
       }
     });
   });
+}
+
+test('transcript bubbles follow speaker turns and controls stay visible', async ({
+  context,
+  page
+}) => {
+  await context.addCookies([
+    {
+      name: 'agent-please-test-session',
+      value: '1',
+      url: 'http://127.0.0.1:4180'
+    }
+  ]);
+  await installLiveTestBrowser(page);
 
   await page.goto('/live');
   await page.getByTestId('live-start-button').click();
@@ -243,4 +250,92 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
   await expect(page.locator('.visual-preview')).toBeVisible();
   await page.getByRole('button', { name: 'Stop camera' }).click();
   await expect(page.locator('.visual-preview')).toHaveCount(0);
+});
+
+test('voice bug reports open a confirmation form and submit', async ({
+  context,
+  page
+}) => {
+  await context.addCookies([
+    {
+      name: 'agent-please-test-session',
+      value: '1',
+      url: 'http://127.0.0.1:4180'
+    }
+  ]);
+  await installLiveTestBrowser(page);
+  await page.goto('/live');
+  await page.getByTestId('live-start-button').click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          typeof (
+            window as typeof window & {
+              __agentPleaseTestSocket?: {
+                onmessage: ((event: MessageEvent) => void) | null;
+              };
+            }
+          ).__agentPleaseTestSocket?.onmessage === 'function'
+      )
+    )
+    .toBe(true);
+
+  await page.evaluate(() => {
+    const socket = (
+      window as typeof window & {
+        __agentPleaseTestSocket?: {
+          onmessage: ((event: MessageEvent) => void) | null;
+        };
+      }
+    ).__agentPleaseTestSocket;
+    if (!socket?.onmessage) {
+      throw new Error('The test relay socket is not connected.');
+    }
+    socket.onmessage(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'tool_call',
+          name: 'report_bug',
+          callId: 'call-1',
+          arguments: {
+            title: 'Camera preview is sideways',
+            description:
+              'Switching cameras rotates the preview.'
+          }
+        })
+      })
+    );
+  });
+
+  await expect(page.getByTestId('bug-report-title')).toHaveValue(
+    'Camera preview is sideways'
+  );
+  await expect(
+    page.getByTestId('bug-report-description')
+  ).toHaveValue('Switching cameras rotates the preview.');
+
+  await page.getByTestId('bug-report-submit').click();
+  await expect(
+    page.getByText('Bug report submitted')
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'View issue #42' })
+  ).toHaveAttribute(
+    'href',
+    'https://github.com/agent-please/agent-please/issues/42'
+  );
+
+  const toolResponse = await page.evaluate(() => {
+    const socket = (
+      window as typeof window & {
+        __agentPleaseTestSocket?: { sent: string[] };
+      }
+    ).__agentPleaseTestSocket;
+    return socket?.sent.find((value) =>
+      value.includes('"type":"tool_response"')
+    );
+  });
+  expect(toolResponse).toContain('"callId":"call-1"');
+  expect(toolResponse).toContain('"status":"submitted"');
 });

@@ -9,6 +9,9 @@
     unlockSharedAudioContext,
     type LiveConversationPorts
   } from './LiveConversationMachine.js';
+  import { BUG_REPORT_TOOL_NAME } from './bugReportTool.js';
+  import { bugReportMachine } from './BugReportMachine.js';
+  import BugReportDialog from './BugReportDialog.svelte';
 
   type LiveConversationScreenProps = {
     userId: string;
@@ -29,6 +32,40 @@
   const { snapshot, send } = useMachine(liveConversationMachine, {
     input: untrack(() => ({ userId, ports, initialContext })),
     snapshot: untrack(() => initialSnapshot)
+  });
+
+  const {
+    snapshot: bugReportSnapshot,
+    send: sendBugReport
+  } = useMachine(bugReportMachine, {
+    input: untrack(() => ({
+      userId,
+      onToolResponse: (response) => {
+        $snapshot.context.conversationActor?.send({
+          type: 'sendToolResponse',
+          response
+        });
+      }
+    }))
+  });
+
+  $effect(() => {
+    const call = $snapshot.context.pendingToolCall;
+    if (call?.name !== BUG_REPORT_TOOL_NAME) return;
+    const args =
+      typeof call.arguments === 'object' &&
+      call.arguments !== null &&
+      !Array.isArray(call.arguments)
+        ? (call.arguments as Record<string, unknown>)
+        : {};
+    sendBugReport({
+      type: 'opened',
+      title: typeof args.title === 'string' ? args.title : '',
+      description:
+        typeof args.description === 'string' ? args.description : '',
+      toolCall: call
+    });
+    send({ type: 'bugReport.toolCallHandled' });
   });
 
   let transcriptElement = $state<HTMLOListElement>();
@@ -252,6 +289,14 @@
           type="button"
           class="secondary-button"
           disabled={!interactive}
+          onclick={() => sendBugReport({ type: 'opened' })}
+        >
+          Report a bug
+        </button>
+        <button
+          type="button"
+          class="secondary-button"
+          disabled={!interactive}
           onclick={() => send({ type: 'conversation.end' })}
         >
           End
@@ -260,6 +305,11 @@
     {/if}
   </div>
 </section>
+
+<BugReportDialog
+  snapshot={$bugReportSnapshot}
+  send={sendBugReport}
+/>
 
 <style>
   .live-conversation {

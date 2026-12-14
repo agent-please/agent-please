@@ -72,6 +72,12 @@ sealed interface UserTransition {
         val displayName: String
     ) : UserTransition
     data object AccountDelete : UserTransition
+    data class BugReportSubmitted(
+        val title: String,
+        val description: String,
+        val platform: String,
+        val appVersion: String?
+    ) : UserTransition
     data class LiveSessionRequested(
         val request: LiveSessionRequest
     ) : UserTransition
@@ -112,6 +118,10 @@ sealed interface UserTransitionResult {
         val user: PasskeyUser
     ) : UserTransitionResult
     data object AccountDeleted : UserTransitionResult
+    data class BugReportSubmitted(
+        val issueUrl: String,
+        val issueNumber: Int
+    ) : UserTransitionResult
     data class LiveSessionCreated(
         val session: LiveSessionResponse
     ) : UserTransitionResult

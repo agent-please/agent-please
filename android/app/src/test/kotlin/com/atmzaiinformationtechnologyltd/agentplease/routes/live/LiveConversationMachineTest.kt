@@ -1300,6 +1300,48 @@ class LiveConversationMachineTest {
         machine.dispose()
     }
 
+    @Test
+    fun relayToolCallIsDeliveredToBugReportHandler() = runTest {
+        val machine = LiveConversationMachine(
+            initialState =
+                LiveConversationMachine.State.Listening(
+                    conversation()
+                ),
+            actors = noopActors,
+            scope = this
+        )
+        var received: BugReportMachine.ToolCall? = null
+        machine.onToolCall = { received = it }
+
+        machine.send(
+            LiveConversationMachine.Event.TransportMessage(
+                """
+                {
+                  "type": "tool_call",
+                  "name": "report_bug",
+                  "callId": "call-1",
+                  "arguments": {
+                    "title": "Bug title",
+                    "description": "Bug description"
+                  }
+                }
+                """.trimIndent().encodeToByteArray()
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            BugReportMachine.ToolCall(
+                name = "report_bug",
+                callId = "call-1",
+                title = "Bug title",
+                description = "Bug description"
+            ),
+            received
+        )
+        machine.dispose()
+    }
+
     private class FakeLiveTransportConnection(
         override val provider: LiveProvider =
             LiveProvider.vertexMinusGemini,

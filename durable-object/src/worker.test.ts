@@ -6,7 +6,7 @@ import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { env, exports } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { createActor, fromPromise, waitFor } from 'xstate';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { User } from './routes/user/user.js';
 import type {
   PasskeyUser,
@@ -438,6 +438,108 @@ describe('worker transition endpoint', () => {
       {
         type: 'account.profile.update',
         payload: { name: 'ada@example.com', displayName: 'Ada' }
+      },
+      cookie
+    );
+    expect(otherUser.status).toBe(400);
+    expect(await otherUser.json()).toMatchObject({
+      type: 'worker.invalid_transition'
+    });
+  });
+
+  test('creates a GitHub issue for an authenticated bug report', async () => {
+    const userId = crypto.randomUUID();
+    const currentTime = Date.now();
+    const cookie = `agent_please_session=${await sealSessionValue(env, {
+      sessionId: 'session-id',
+      userId,
+      expiresAt: currentTime + 60_000
+    })}`;
+    const requests: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        requests.push({ url: String(url), init });
+        return Response.json(
+          {
+            number: 42,
+            html_url:
+              'https://github.com/agent-please/agent-please/issues/42'
+          },
+          { status: 201 }
+        );
+      }
+    );
+
+    try {
+      const response = await runWorker(
+        new Request(`https://agentp.lease/user/${userId}/transition`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie },
+          body: JSON.stringify({
+            type: 'bug.report.submitted',
+            payload: {
+              title: 'Camera preview is sideways',
+              description:
+                'Switching cameras rotates the preview.',
+              platform: 'ios',
+              appVersion: '9'
+            }
+          })
+        }),
+        {
+          ...env,
+          GITHUB_ISSUE_TOKEN: 'github-token',
+          GITHUB_ISSUE_REPOSITORY: 'agent-please/agent-please'
+        } as unknown as typeof env,
+        currentTime
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        type: 'bug.report.submitted',
+        payload: {
+          issueNumber: 42,
+          issueUrl:
+            'https://github.com/agent-please/agent-please/issues/42'
+        }
+      });
+      expect(requests[0]?.url).toBe(
+        'https://api.github.com/repos/agent-please/agent-please/issues'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('rejects bug reports without a session or for another user', async () => {
+    const userId = crypto.randomUUID();
+    const otherUserId = crypto.randomUUID();
+    const currentTime = Date.now();
+    const cookie = `agent_please_session=${await sealSessionValue(env, {
+      sessionId: 'session-id',
+      userId,
+      expiresAt: currentTime + 60_000
+    })}`;
+
+    const missingSession = await postTransition(userId, {
+      type: 'bug.report.submitted',
+      payload: {
+        title: 'Bug title',
+        description: 'Bug description',
+        platform: 'ios'
+      }
+    });
+    expect(missingSession.status).toBe(401);
+
+    const otherUser = await postTransition(
+      otherUserId,
+      {
+        type: 'bug.report.submitted',
+        payload: {
+          title: 'Bug title',
+          description: 'Bug description',
+          platform: 'ios'
+        }
       },
       cookie
     );

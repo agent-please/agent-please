@@ -63,6 +63,7 @@ function createHarness() {
     sendAudio: vi.fn(),
     sendVideo: vi.fn(),
     sendText: vi.fn(),
+    sendToolResponse: vi.fn(),
     interrupt: vi.fn(async () => undefined),
     end: vi.fn(async () => undefined),
     close: vi.fn()

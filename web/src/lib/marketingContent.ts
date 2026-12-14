@@ -558,6 +558,45 @@ export const capabilities: Capability[] = [
     ]
   },
   {
+    slug: 'voice-bug-reports',
+    shortTitle: 'Voice bug reports',
+    title: 'Tell Agent P what went wrong',
+    summary:
+      'Report a bug during a live conversation. Agent P collects the details, shows you the report for review, and posts it as a public GitHub issue.',
+    metaDescription:
+      'Agent Please lets you report bugs by voice during a live conversation, review the details, and submit them to the team as a public GitHub issue.',
+    status: 'available',
+    art: 'bugReport',
+    updatedAt: '2026-12-14',
+    highlights: [
+      {
+        title: 'Speak the details',
+        description:
+          'Ask Agent P to report a bug. It collects a short title and a detailed description through the same live conversation.'
+      },
+      {
+        title: 'Review before sending',
+        description:
+          'The app opens a native confirmation form with the collected details. Nothing is filed until you submit it.'
+      },
+      {
+        title: 'Tracked where the work happens',
+        description:
+          'The authenticated backend creates a public GitHub issue in the Agent Please repository and returns the issue link to the app.'
+      }
+    ],
+    sections: [
+      {
+        title: 'A tool, not a transcript dump',
+        body: 'The report is a deliberate tool call with a title and description, not an automatic upload of your conversation. The agent waits for the submission result before confirming it.'
+      },
+      {
+        title: 'The token stays server-side',
+        body: 'Clients never receive the GitHub credential. The Worker validates the signed-in session, uses a server-side GitHub credential, and returns the upstream error if GitHub rejects the report.'
+      }
+    ]
+  },
+  {
     slug: 'app-updates',
     shortTitle: 'App updates',
     title: 'A gentle nudge to the latest version',

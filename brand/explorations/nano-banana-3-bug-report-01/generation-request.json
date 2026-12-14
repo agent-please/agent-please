@@ -1,0 +1,13 @@
+{
+  "identityPrompt": "Use the panda character in the reference image and preserve the design exactly: round black panda ears, black eye patches shaped like a subtle spy mask, oversized glossy anime eyes with teal irises and bright highlights, natural black-and-white coat, short black tuxedo jacket with satin lapels, white shirt front and cuffs, tiny black bow tie, coral pocket square, one small gold P pin, visible cream belly, short arms, and small rounded paws. Premium 3D animated-feature style, 2.5-head-tall chibi proportions, soft tactile fur, soft warm studio lighting, clean silhouette, transparent background.",
+  "posePrompt": "Full-body pose holding a small rounded cream bug-report card in one paw and a tiny friendly teal beetle in the other, gently presenting both to the viewer as if asking them to confirm a helpful report. The card is blank except for two plain soft teal lines. Warm attentive expression, looking at the viewer. The beetle is a simple original rounded shape with no text or logos. No weapons, no warning symbols, no extra fingers. Keep both feet visible with generous clear space around the silhouette.",
+  "referenceAssetPaths": [
+    "apps/agent-please/brand/agent-p/agent-p-reference.jpg"
+  ],
+  "output": {
+    "aspectRatio": "1:1",
+    "imageSize": "2K",
+    "background": "TRANSPARENT",
+    "format": "image/png"
+  }
+}

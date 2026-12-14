@@ -6,6 +6,13 @@ import {
   setup
 } from 'xstate';
 import type { ActorRefFrom } from 'xstate';
+import {
+  BUG_REPORT_TOOL_DESCRIPTION,
+  BUG_REPORT_TOOL_NAME,
+  BUG_REPORT_TOOL_PARAMETERS,
+  type BugReportToolCall,
+  type BugReportToolResponse
+} from './bugReportTool.js';
 
 export const LIVE_PROVIDERS = [
   'vertex-gemini',
@@ -268,6 +275,7 @@ export type LiveTransportEvent =
   | { type: 'opened' }
   | { type: 'message'; payload: Uint8Array }
   | { type: 'audio-started' }
+  | { type: 'tool-call'; call: BugReportToolCall }
   | { type: 'closed'; reason: string | null }
   | {
       type: 'failed';
@@ -281,6 +289,7 @@ export type CameraFacingMode = 'user' | 'environment';
 
 export type LiveConversationActorCommand =
   | { type: 'requestPermission' }
+  | { type: 'sendToolResponse'; response: BugReportToolResponse }
   | {
       type: 'createSession';
       excludedProviders: LiveProvider[];
@@ -331,6 +340,8 @@ export type LiveConversationEvent =
   | { type: 'transport.opened' }
   | { type: 'transport.message'; payload: Uint8Array }
   | { type: 'transport.audioStarted' }
+  | { type: 'transport.toolCall'; call: BugReportToolCall }
+  | { type: 'bugReport.toolCallHandled' }
   | { type: 'transport.closed'; reason: string | null }
   | {
       type: 'transport.failed';
@@ -380,6 +391,7 @@ export interface LiveConversationContext {
   visualError: string | null;
   cameraFacingMode: CameraFacingMode;
   assistantAudioStarted: boolean;
+  pendingToolCall: BugReportToolCall | null;
   initialContext: string | null;
   pendingContext: string | null;
   conversationStartedAt: number | null;
@@ -407,6 +419,7 @@ export function createInitialLiveConversationContext(
     visualError: null,
     cameraFacingMode: 'environment',
     assistantAudioStarted: false,
+    pendingToolCall: null,
     initialContext: input.initialContext ?? null,
     pendingContext: input.initialContext ?? null,
     conversationStartedAt: null
@@ -768,6 +781,46 @@ export const liveConversationMachine = setup({
               return;
             }
 
+            const toolUse = awsEvent.toolUse;
+            if (
+              typeof toolUse === 'object' &&
+              toolUse !== null &&
+              !Array.isArray(toolUse)
+            ) {
+              const toolUseRecord = toolUse as Record<string, unknown>;
+              const name =
+                typeof toolUseRecord.toolName === 'string'
+                  ? toolUseRecord.toolName
+                  : '';
+              const callId =
+                typeof toolUseRecord.toolUseId === 'string'
+                  ? toolUseRecord.toolUseId
+                  : '';
+              let argumentsValue: unknown = {};
+              if (typeof toolUseRecord.content === 'string') {
+                try {
+                  argumentsValue = JSON.parse(toolUseRecord.content);
+                } catch {
+                  argumentsValue = {};
+                }
+              }
+              if (name && callId) {
+                enqueue.raise({
+                  type: 'transport.toolCall',
+                  call: {
+                    name,
+                    callId,
+                    contentId:
+                      typeof toolUseRecord.contentId === 'string'
+                        ? toolUseRecord.contentId
+                        : undefined,
+                    arguments: argumentsValue
+                  }
+                });
+              }
+              return;
+            }
+
             if (awsEvent.completionEnd !== undefined) {
               enqueue.raise({ type: 'transport.turnComplete' });
               return;
@@ -811,6 +864,46 @@ export const liveConversationMachine = setup({
 
           const type = root.type;
           if (typeof type !== 'string') return;
+
+          if (type === 'tool_call' && typeof root.name === 'string') {
+            const callId =
+              typeof root.callId === 'string' ? root.callId : '';
+            if (callId) {
+              enqueue.raise({
+                type: 'transport.toolCall',
+                call: {
+                  name: root.name,
+                  callId,
+                  arguments: root.arguments ?? {}
+                }
+              });
+            }
+            return;
+          }
+
+          if (
+            type === 'response.function_call_arguments.done' &&
+            typeof root.name === 'string' &&
+            typeof root.call_id === 'string'
+          ) {
+            let argumentsValue: unknown = {};
+            if (typeof root.arguments === 'string') {
+              try {
+                argumentsValue = JSON.parse(root.arguments);
+              } catch {
+                argumentsValue = {};
+              }
+            }
+            enqueue.raise({
+              type: 'transport.toolCall',
+              call: {
+                name: root.name,
+                callId: root.call_id,
+                arguments: argumentsValue
+              }
+            });
+            return;
+          }
 
           if (type === 'audio' && typeof root.audio === 'string') {
             const binary = globalThis.atob(root.audio);
@@ -949,6 +1042,15 @@ export const liveConversationMachine = setup({
     },
     'visual.failed': {
       actions: 'setVisualFailed'
+    },
+    'transport.toolCall': {
+      actions: assign({
+        pendingToolCall: ({ event }) =>
+          event.type === 'transport.toolCall' ? event.call : null
+      })
+    },
+    'bugReport.toolCallHandled': {
+      actions: assign({ pendingToolCall: () => null })
     }
   },
   states: {
@@ -1808,6 +1910,8 @@ export function createLiveConversationActor() {
                   send({ type: 'transport.message', payload: event.payload });
                 } else if (event.type === 'audio-started') {
                   send({ type: 'transport.audioStarted' });
+                } else if (event.type === 'tool-call') {
+                  send({ type: 'transport.toolCall', call: event.call });
                 } else if (event.type === 'closed') {
                   send({ type: 'transport.closed', reason: event.reason });
                 } else {
@@ -1884,6 +1988,11 @@ export function createLiveConversationActor() {
                   : 'Microphone capture failed.'
             });
           });
+        return;
+      }
+
+      if (command.type === 'sendToolResponse') {
+        connection?.sendToolResponse(command.response);
         return;
       }
 
@@ -2236,6 +2345,7 @@ export interface LiveTransportConnection {
   sendAudio(pcm16: Uint8Array): void;
   sendVideo?(video: Uint8Array, mimeType: string): void;
   sendText(text: string): void;
+  sendToolResponse(response: BugReportToolResponse): void;
   interrupt(): Promise<void>;
   end(): Promise<void>;
   close(): void;
@@ -2440,6 +2550,17 @@ export function createRelayWebSocketTransport(
         sendText(text: string) {
           lifecycle.send({ type: 'send', payload: { type: 'input_text', text } });
         },
+        sendToolResponse(response: BugReportToolResponse) {
+          lifecycle.send({
+            type: 'send',
+            payload: {
+              type: 'tool_response',
+              name: response.name,
+              callId: response.callId,
+              response: response.response
+            }
+          });
+        },
         async interrupt() {
           lifecycle.send({ type: 'send', payload: { type: 'interrupt' } });
         },
@@ -2606,6 +2727,23 @@ export function createAwsWebSocketTransport(
               sampleSizeBits: 16,
               channelCount: 1,
               voiceId: 'tiffany'
+            },
+            toolUseOutputConfiguration: {
+              mediaType: 'application/json'
+            },
+            toolConfiguration: {
+              tools: [
+                {
+                  toolSpec: {
+                    name: BUG_REPORT_TOOL_NAME,
+                    description: BUG_REPORT_TOOL_DESCRIPTION,
+                    inputSchema: {
+                      json: BUG_REPORT_TOOL_PARAMETERS
+                    }
+                  }
+                }
+              ],
+              toolChoice: { auto: {} }
             }
           }
         }
@@ -2847,6 +2985,18 @@ export function createAwsWebSocketTransport(
         },
         sendText(text: string) {
           lifecycle.send({ type: 'text', contentName: createId(), content: text });
+        },
+        sendToolResponse(response: BugReportToolResponse) {
+          enqueue({
+            event: {
+              toolResult: {
+                promptName,
+                contentName: response.contentId ?? response.callId,
+                toolUseId: response.callId,
+                content: JSON.stringify(response.response)
+              }
+            }
+          });
         },
         async interrupt() {
           lifecycle.send({ type: 'interrupt', nextAudioContentName: createId() });
@@ -3105,6 +3255,17 @@ export async function prepareWebRtcSession(
         },
         sendText(text: string) {
           lifecycle.send({ type: 'text', content: text });
+        },
+        sendToolResponse(response: BugReportToolResponse) {
+          send({
+            type: 'conversation.item.create',
+            item: {
+              type: 'function_call_output',
+              call_id: response.callId,
+              output: JSON.stringify(response.response)
+            }
+          });
+          send({ type: 'response.create' });
         },
         async interrupt() {
           lifecycle.send({ type: 'interrupt' });

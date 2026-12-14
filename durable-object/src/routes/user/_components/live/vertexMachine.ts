@@ -11,6 +11,11 @@ import {
 import type { WorkerEnvironment } from '../../../../lib/types.js';
 import type { PasskeyUser } from '../userMachine.js';
 import {
+  BUG_REPORT_TOOL_DESCRIPTION,
+  BUG_REPORT_TOOL_NAME,
+  BUG_REPORT_TOOL_PARAMETERS
+} from '../bugReportTool.js';
+import {
   LiveProviderError,
   protocolTransition,
   type LiveProvider,
@@ -624,7 +629,19 @@ export const vertexMachine = setup({
           }
         },
         inputAudioTranscription: {},
-        outputAudioTranscription: {}
+        outputAudioTranscription: {},
+        tools: [
+          {
+            functionDeclarations: [
+              {
+                name: BUG_REPORT_TOOL_NAME,
+                description: BUG_REPORT_TOOL_DESCRIPTION,
+                parameters: BUG_REPORT_TOOL_PARAMETERS,
+                behavior: 'BLOCKING'
+              }
+            ]
+          }
+        ]
       };
       if (
         typeof options.systemInstructions === 'string' &&
@@ -832,6 +849,22 @@ export const vertexMachine = setup({
                   data: message.video,
                   mimeType: message.mimeType
                 }
+              }
+            }
+          };
+        }
+        if (message.type === 'tool_response') {
+          return {
+            type: 'clientMessage',
+            message: {
+              toolResponse: {
+                functionResponses: [
+                  {
+                    id: message.callId,
+                    name: message.name,
+                    response: message.response
+                  }
+                ]
               }
             }
           };

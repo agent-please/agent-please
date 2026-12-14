@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 #if os(iOS)
 import AVFoundation
@@ -13,6 +14,7 @@ public struct LiveConversationScreen: View {
     @State private var draft = ""
     @State private var screenCaptureMachine = ScreenCaptureMachine()
     @State private var cameraMachine = CameraCaptureMachine()
+    @State private var bugReportMachine: BugReportMachine
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -25,6 +27,45 @@ public struct LiveConversationScreen: View {
         self.startOnAppear = startOnAppear
         self.initialContext = initialContext
         self.onDismiss = onDismiss
+        let bugReportMachine = BugReportMachine(
+            userID: machine.userID
+        ) { [machine] call, resolution in
+            let payload: [String: Any]
+            switch resolution {
+            case let .submitted(issueUrl, issueNumber):
+                payload = [
+                    "status": "submitted",
+                    "issueUrl": issueUrl,
+                    "issueNumber": issueNumber,
+                ]
+            case .cancelled:
+                payload = ["status": "cancelled"]
+            case let .failed(message):
+                payload = [
+                    "status": "failed",
+                    "error": message,
+                ]
+            }
+            let responseData =
+                (try? JSONSerialization.data(
+                    withJSONObject: payload
+                )) ?? Data("{}".utf8)
+            let responseJSON =
+                String(data: responseData, encoding: .utf8) ?? "{}"
+            machine.send(
+                .toolResponseSubmitted(
+                    LiveConversationMachine.ToolResponse(
+                        name: call.name,
+                        callId: call.callId,
+                        contentId: call.contentId,
+                        responseJSON: responseJSON
+                    )
+                )
+            )
+        }
+        _bugReportMachine = State(
+            initialValue: bugReportMachine
+        )
     }
 
     public var body: some View {
@@ -76,9 +117,31 @@ public struct LiveConversationScreen: View {
         .toolbar(.hidden, for: .tabBar)
         #endif
         .onAppear {
+            let bugReport = bugReportMachine
+            machine.onToolCall = { call in
+                bugReport.send(
+                    .opened(
+                        title: call.title,
+                        description: call.description,
+                        toolCall: call
+                    )
+                )
+            }
             if startOnAppear, machine.state == .idle {
                 machine.send(.startRequested)
             }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { bugReportMachine.state != .closed },
+                set: { isPresented in
+                    if !isPresented {
+                        bugReportMachine.send(.dismissed)
+                    }
+                }
+            )
+        ) {
+            BugReportSheet(machine: bugReportMachine)
         }
         .task(id: screenCaptureMachine.state) {
             guard case .capturing = screenCaptureMachine.state else {
@@ -323,6 +386,17 @@ public struct LiveConversationScreen: View {
 
                 Button("End conversation", role: .destructive) {
                     machine.send(.endRequested)
+                }
+                .buttonStyle(BrandSecondaryButton())
+
+                Button("Report a bug") {
+                    bugReportMachine.send(
+                        .opened(
+                            title: "",
+                            description: "",
+                            toolCall: nil
+                        )
+                    )
                 }
                 .buttonStyle(BrandSecondaryButton())
 

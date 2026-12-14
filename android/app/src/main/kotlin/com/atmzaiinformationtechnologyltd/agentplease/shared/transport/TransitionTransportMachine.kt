@@ -6,6 +6,9 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdatedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdateRequest
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdateRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BugReportSubmittedRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BugReportSubmittedRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BugReportSubmittedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.ErrorResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LoginCompletedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LoginOptionsIssuedResponse
@@ -294,6 +297,21 @@ class TransitionTransportMachine(
                                                 .accountPeriodDelete,
                                             payload = emptyMap<String, Any>()
                                         )
+                                    is UserTransition.BugReportSubmitted ->
+                                        BugReportSubmittedRequest(
+                                            type = BugReportSubmittedRequest
+                                                .Type
+                                                .bugPeriodReportPeriodSubmitted,
+                                            payload = BugReportSubmittedRequestPayload(
+                                                title = request.transition.title,
+                                                description =
+                                                    request.transition.description,
+                                                platform =
+                                                    request.transition.platform,
+                                                appVersion =
+                                                    request.transition.appVersion
+                                            )
+                                        )
                                     is UserTransition.LiveSessionRequested ->
                                         LiveSessionRequestedRequest(
                                             type = LiveSessionRequestedRequest
@@ -506,6 +524,24 @@ class TransitionTransportMachine(
                                                 Result.User(
                                                     UserTransitionResult
                                                         .AccountDeleted
+                                                )
+                                            )
+                                        )
+                                    is BugReportSubmittedResponse ->
+                                        Transition(
+                                            State.Succeeded(
+                                                Result.User(
+                                                    UserTransitionResult
+                                                        .BugReportSubmitted(
+                                                            issueUrl =
+                                                                actual.payload
+                                                                    .issueUrl
+                                                                    .toString(),
+                                                            issueNumber =
+                                                                actual.payload
+                                                                    .issueNumber
+                                                                    .toInt()
+                                                        )
                                                 )
                                             )
                                         )

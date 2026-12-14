@@ -63,6 +63,10 @@ export const agentPArt = {
     src: '/agent-p/agent-p-3d-app-update.webp',
     alt: 'Agent P presenting a friendly app update with an upward arrow'
   },
+  bugReport: {
+    src: '/agent-p/agent-p-3d-bug-report.webp',
+    alt: 'Agent P holding a small bug report card with a friendly bug'
+  },
   fixingServer: {
     src: '/agent-p/agent-p-3d-fixing-server.webp',
     alt: 'Agent P repairing a small server'

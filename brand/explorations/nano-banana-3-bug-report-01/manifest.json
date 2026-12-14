@@ -1,0 +1,49 @@
+{
+  "batch": "nano-banana-3-bug-report-01",
+  "generatedAt": "2026-12-14T21:58:00Z",
+  "provider": "Google Cloud Gemini Enterprise Agent Platform (Vertex AI)",
+  "account": "agent-please-live@saikat-1-510608.iam.gserviceaccount.com",
+  "project": "saikat-1-510608",
+  "location": "global",
+  "model": "Nano Banana 3",
+  "modelResource": "gemini-nano-banana-3",
+  "api": "generateContent",
+  "identityPrompt": "Use the panda character in the reference image and preserve the design exactly: round black panda ears, black eye patches shaped like a subtle spy mask, oversized glossy anime eyes with teal irises and bright highlights, natural black-and-white coat, short black tuxedo jacket with satin lapels, white shirt front and cuffs, tiny black bow tie, coral pocket square, one small gold P pin, visible cream belly, short arms, and small rounded paws. Premium 3D animated-feature style, 2.5-head-tall chibi proportions, soft tactile fur, soft warm studio lighting, clean silhouette, transparent background.",
+  "posePrompt": "Full-body pose holding a small rounded cream bug-report card in one paw and a tiny friendly teal beetle in the other, gently presenting both to the viewer as if asking them to confirm a helpful report. The card is blank except for two plain soft teal lines. Warm attentive expression, looking at the viewer. The beetle is a simple original rounded shape with no text or logos. No weapons, no warning symbols, no extra fingers. Keep both feet visible with generous clear space around the silhouette.",
+  "referenceAssetPaths": [
+    "apps/agent-please/brand/agent-p/agent-p-reference.jpg"
+  ],
+  "output": {
+    "aspectRatio": "1:1",
+    "imageSize": "2K",
+    "background": "TRANSPARENT",
+    "format": "image/png"
+  },
+  "assets": [
+    {
+      "path": "agent-p-3d-bug-report.png",
+      "width": 2048,
+      "height": 2048,
+      "hasAlpha": true,
+      "sha256": "0070e7577e8cd1c90eef8020d7956ceee412038a1e227ba724c166a4b38dc513",
+      "reviewedBy": "Copilot",
+      "approvalStatus": "candidate",
+      "automatedReview": {
+        "transparent_background_ok": true,
+        "alpha_extrema": [0, 255],
+        "corner_alpha": [0, 0, 0, 0],
+        "usable": true
+      }
+    },
+    {
+      "path": "apps/agent-please/web/static/agent-p/agent-p-3d-bug-report.webp",
+      "width": 1024,
+      "height": 1024,
+      "hasAlpha": true,
+      "sha256": "43cdf403b0ad77cd7769a512f3c03b8b91452b05f8adb35d549f6f59d9abb57f",
+      "reviewedBy": "Copilot",
+      "approvalStatus": "candidate"
+    }
+  ],
+  "motionStudy": "Not required for this slice; the report form is a native confirmation flow and does not need a new motion loop."
+}

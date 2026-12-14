@@ -537,6 +537,68 @@ describe('Vertex protocol mapping', () => {
     });
   });
 
+  test('maps tool responses and declares the bug report tool', () => {
+    expect(
+      mapClientMessageToVertex({
+        type: 'tool_response',
+        name: 'report_bug',
+        callId: 'call-1',
+        response: {
+          status: 'submitted',
+          issueUrl: 'https://example.test/issues/42'
+        }
+      })
+    ).toEqual({
+      toolResponse: {
+        functionResponses: [
+          {
+            id: 'call-1',
+            name: 'report_bug',
+            response: {
+              status: 'submitted',
+              issueUrl: 'https://example.test/issues/42'
+            }
+          }
+        ]
+      }
+    });
+
+    const { setup } = buildVertexSetup({
+      projectId: 'project',
+      location: 'eu',
+      model: 'gemini-live',
+      systemInstructions: 'Be helpful.'
+    });
+    expect(setup.tools).toEqual([
+      {
+        functionDeclarations: [
+          {
+            name: 'report_bug',
+            description:
+              'Create a bug report for the Agent Please team. Use only when the user explicitly asks to report a bug or issue. Collect a short title and a detailed description first. The user will review and confirm the report before it is submitted. The report is posted as a public GitHub issue, so it must not include sensitive information.',
+            parameters: {
+              type: 'object',
+              properties: {
+                title: {
+                  type: 'string',
+                  description:
+                    'A short, specific issue title, at most 200 characters.'
+                },
+                description: {
+                  type: 'string',
+                  description:
+                    'What happened, including steps to reproduce, expected behavior, and actual behavior.'
+                }
+              },
+              required: ['title', 'description']
+            },
+            behavior: 'BLOCKING'
+          }
+        ]
+      }
+    ]);
+  });
+
   test('parses bounded video frames and rejects unsupported payloads', () => {
     expect(
       protocolTransition({

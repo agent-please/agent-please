@@ -138,6 +138,12 @@ export type NormalizedClientMessage =
       video: string;
       mimeType: 'image/jpeg' | 'image/png';
     }
+  | {
+      type: 'tool_response';
+      name: string;
+      callId: string;
+      response: Record<string, unknown>;
+    }
   | { type: 'interrupt' }
   | { type: 'end' };
 
@@ -338,6 +344,32 @@ export const protocolMachine = setup({
                           type: 'input_video',
                           video: value.video,
                           mimeType
+                        }
+                      : null
+                };
+              }
+              if (value.type === 'tool_response') {
+                const response =
+                  'response' in value &&
+                  typeof value.response === 'object' &&
+                  value.response !== null &&
+                  !Array.isArray(value.response)
+                    ? value.response
+                    : null;
+                return {
+                  ok: true,
+                  output:
+                    'name' in value &&
+                    typeof value.name === 'string' &&
+                    value.name.length > 0 &&
+                    'callId' in value &&
+                    typeof value.callId === 'string' &&
+                    response !== null
+                      ? {
+                          type: 'tool_response',
+                          name: value.name,
+                          callId: value.callId,
+                          response: response as Record<string, unknown>
                         }
                       : null
                 };

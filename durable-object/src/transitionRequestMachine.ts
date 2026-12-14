@@ -32,6 +32,15 @@ export type TransitionRequest =
     }
   | { type: 'account.delete'; payload: Record<string, never> }
   | {
+      type: 'bug.report.submitted';
+      payload: {
+        title: string;
+        description: string;
+        platform: string;
+        appVersion?: string;
+      };
+    }
+  | {
       type: 'live.session.requested';
       payload: {
         sdpOffer?: string;
@@ -252,6 +261,11 @@ export const transitionRequestMachine = setup({
           actions: assign({
             result: () => ({ type: 'account.delete', payload: {} })
           })
+        },
+        {
+          guard: ({ context }) =>
+            context.envelope?.type === 'bug.report.submitted',
+          target: 'validatingBugReport'
         },
         {
           guard: ({ context }) => context.envelope?.type === 'session.ended',
@@ -518,6 +532,60 @@ export const transitionRequestMachine = setup({
                 ).trim()
               }
             })
+          })
+        },
+        { target: 'invalid' }
+      ]
+    },
+    validatingBugReport: {
+      always: [
+        {
+          guard: ({ context }) => {
+            const payload = context.envelope?.payload ?? {};
+            const title = payload.title;
+            const description = payload.description;
+            const platform = payload.platform;
+            const appVersion = payload.appVersion;
+            const invalidControlCharacters =
+              /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+            return (
+              typeof title === 'string' &&
+              title.trim().length > 0 &&
+              title.trim().length <= 200 &&
+              !invalidControlCharacters.test(title) &&
+              typeof description === 'string' &&
+              description.trim().length > 0 &&
+              description.trim().length <= 20_000 &&
+              !invalidControlCharacters.test(description) &&
+              typeof platform === 'string' &&
+              platform.trim().length > 0 &&
+              platform.trim().length <= 40 &&
+              !invalidControlCharacters.test(platform) &&
+              (appVersion === undefined ||
+                (typeof appVersion === 'string' &&
+                  appVersion.trim().length <= 40 &&
+                  !invalidControlCharacters.test(appVersion)))
+            );
+          },
+          target: 'valid',
+          actions: assign({
+            result: ({ context }): TransitionRequest => {
+              const payload = context.envelope?.payload ?? {};
+              const appVersion =
+                typeof payload.appVersion === 'string' &&
+                payload.appVersion.trim().length > 0
+                  ? payload.appVersion.trim()
+                  : undefined;
+              return {
+                type: 'bug.report.submitted',
+                payload: {
+                  title: (payload.title as string).trim(),
+                  description: (payload.description as string).trim(),
+                  platform: (payload.platform as string).trim(),
+                  ...(appVersion ? { appVersion } : {})
+                }
+              };
+            }
           })
         },
         { target: 'invalid' }

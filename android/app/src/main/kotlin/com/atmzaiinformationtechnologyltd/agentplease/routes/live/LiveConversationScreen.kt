@@ -61,6 +61,7 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveSessi
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LiveRelayWebSocketTransport as GeneratedLiveRelayWebSocketTransport
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveTransport
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.TransportActors
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 
 @Composable
@@ -116,6 +117,66 @@ fun LiveConversationRoute(
         )
     }
     val state by machine.state.collectAsStateWithLifecycle()
+
+    val bugReportMachine = remember(
+        transportActors,
+        userId,
+        scope
+    ) {
+        val appVersion = try {
+            context.packageManager
+                .getPackageInfo(context.packageName, 0)
+                .versionName
+        } catch (_: Throwable) {
+            null
+        }
+        BugReportMachine(
+            userId = userId,
+            scope = scope,
+            transportActors = transportActors,
+            appVersion = appVersion,
+            onResolved = { call, resolution ->
+                val responseJson = when (resolution) {
+                    is BugReportMachine.Resolution.Submitted ->
+                        """
+                        {
+                          "status": "submitted",
+                          "issueUrl": ${JsonPrimitive(resolution.issueUrl)},
+                          "issueNumber": ${resolution.issueNumber}
+                        }
+                        """.trimIndent()
+                    BugReportMachine.Resolution.Cancelled ->
+                        """{"status":"cancelled"}"""
+                    is BugReportMachine.Resolution.Failed ->
+                        """
+                        {
+                          "status": "failed",
+                          "error": ${JsonPrimitive(resolution.message)}
+                        }
+                        """.trimIndent()
+                }
+                machine.sendToolResponse(
+                    BugReportMachine.ToolResponse(
+                        name = call.name,
+                        callId = call.callId,
+                        contentId = call.contentId,
+                        responseJson = responseJson
+                    )
+                )
+            }
+        )
+    }
+    SideEffect {
+        machine.onToolCall = { call ->
+            bugReportMachine.send(
+                BugReportMachine.Event.Opened(
+                    title = call.title,
+                    description = call.description,
+                    toolCall = call
+                )
+            )
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val visualEventHandler =
@@ -278,8 +339,14 @@ fun LiveConversationRoute(
         cameraPreview = cameraPreview,
         onVisualEvent = visualMachine::send,
         onAttachCameraPreview =
-            visualMachine::attachCameraPreview
+            visualMachine::attachCameraPreview,
+        onReportBug = {
+            bugReportMachine.send(
+                BugReportMachine.Event.Opened()
+            )
+        }
     )
+    BugReportSheet(machine = bugReportMachine)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -294,7 +361,8 @@ fun LiveConversationScreen(
         VisualCaptureMachine.State.Idle,
     cameraPreview: CameraPreview? = null,
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit = {},
-    onAttachCameraPreview: (PreviewView) -> Unit = {}
+    onAttachCameraPreview: (PreviewView) -> Unit = {},
+    onReportBug: () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -406,7 +474,8 @@ fun LiveConversationScreen(
                         onVisualEvent = onVisualEvent,
                         onAttachCameraPreview =
                             onAttachCameraPreview,
-                        onEvent = onEvent
+                        onEvent = onEvent,
+                        onReportBug = onReportBug
                     )
                 } else {
                     when (state) {
@@ -514,7 +583,8 @@ private fun ActiveConversationContent(
     cameraPreview: CameraPreview?,
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit,
     onAttachCameraPreview: (PreviewView) -> Unit,
-    onEvent: (LiveConversationMachine.Event) -> Unit
+    onEvent: (LiveConversationMachine.Event) -> Unit,
+    onReportBug: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -579,6 +649,10 @@ private fun ActiveConversationContent(
                 }
             )
         }
+        BrandSecondaryButton(
+            text = "Report a bug",
+            onClick = onReportBug
+        )
         BrandPrimaryButton(
             text = "End conversation",
             onClick = {

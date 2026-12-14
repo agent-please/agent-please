@@ -134,7 +134,19 @@ describe('Azure GPT Live sessions', () => {
     );
     const requestHeaders = capturedInit?.headers as Record<string, string>;
     expect(requestHeaders['api-key']).toBe('azure-key');
-    expect(JSON.parse(String(capturedInit?.body))).toEqual({
+    const requestBody = JSON.parse(
+      String(capturedInit?.body)
+    ) as {
+      session: {
+        tools?: { name: string }[];
+        model: string;
+        delegation: { type: string };
+        audio: { output: { voice: string } };
+        instructions: string;
+      };
+      transport: { type: string; sdp: string };
+    };
+    expect(requestBody).toMatchObject({
       session: {
         model: 'gpt-live-1',
         delegation: { type: 'client' },
@@ -147,6 +159,7 @@ describe('Azure GPT Live sessions', () => {
       },
       transport: { type: 'webrtc', sdp: 'offer-sdp' }
     });
+    expect(requestBody.session.tools?.[0]?.name).toBe('report_bug');
 
     expect(result.transport).toEqual({
       type: 'webrtc',

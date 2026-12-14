@@ -16,6 +16,10 @@ import type {
   PasskeyUser,
   UserResult
 } from './routes/user/_components/userMachine.js';
+import {
+  submitBugReport,
+  type BugReportResult
+} from './routes/user/_components/bugReportMachine.js';
 import type { ThinkingProvider } from './routes/user/_components/thinking/thinkingProviderMachine.js';
 import {
   createDecision,
@@ -259,6 +263,14 @@ type ThinkingSessionInput = SessionInput & {
 
 type DecisionInput = SessionInput & {
   request: DecisionRequest;
+};
+
+type BugReportInput = {
+  environment: WorkerEnvironment;
+  title: string;
+  description: string;
+  platform: string;
+  appVersion?: string;
 };
 
 type VisionSessionInput = SessionInput & {
@@ -817,6 +829,20 @@ export const workerMachine = setup({
     requestDecision: fromPromise<unknown, DecisionInput>(
       async ({ input }) =>
         createDecision(input.environment, input.request)
+    ),
+    submitBugReport: fromPromise<BugReportResult, BugReportInput>(
+      async ({ input }) =>
+        submitBugReport({
+          environment: input.environment,
+          draft: {
+            title: input.title,
+            description: input.description,
+            platform: input.platform,
+            ...(input.appVersion
+              ? { appVersion: input.appVersion }
+              : {})
+          }
+        })
     ),
     revokeSession: fromPromise<UserResult, SessionInput>(async ({ input }) => {
       const user = input.environment.USER.getByName(input.userId);
@@ -1683,6 +1709,7 @@ export const workerMachine = setup({
             (context.transition?.type === 'session.read' ||
               context.transition?.type === 'account.profile.update' ||
               context.transition?.type === 'account.delete' ||
+              context.transition?.type === 'bug.report.submitted' ||
               context.transition?.type === 'live.session.requested' ||
               context.transition?.type === 'thinking.session.requested' ||
               context.transition?.type === 'vision.session.requested' ||
@@ -3103,6 +3130,12 @@ export const workerMachine = setup({
         },
         {
           guard: ({ context }) =>
+            context.transition?.type === 'bug.report.submitted' &&
+            context.userId === context.sessionCookie?.userId,
+          target: 'submittingBugReport'
+        },
+        {
+          guard: ({ context }) =>
             context.transition?.type === 'live.session.requested',
           target: 'requestingLiveSession'
         },
@@ -3843,6 +3876,86 @@ export const workerMachine = setup({
                         event.error instanceof Error
                           ? event.error.message
                           : 'The vision session could not be created.',
+                      retryable: true
+                    }
+                  }
+                },
+                { status: 500, headers: jsonHeaders }
+              )
+          })
+        }
+      }
+    },
+    submittingBugReport: {
+      invoke: {
+        src: 'submitBugReport',
+        input: ({ context }) => {
+          if (
+            !context.sessionCookie ||
+            context.transition?.type !== 'bug.report.submitted'
+          ) {
+            throw new Error('A session and bug report are required.');
+          }
+          return {
+            environment: context.environment,
+            title: context.transition.payload.title,
+            description: context.transition.payload.description,
+            platform: context.transition.payload.platform,
+            ...(context.transition.payload.appVersion
+              ? {
+                  appVersion: context.transition.payload.appVersion
+                }
+              : {})
+          };
+        },
+        onDone: {
+          target: 'responding',
+          actions: assign({
+            response: ({ event }) => {
+              const result = event.output;
+              if (result.ok) {
+                return Response.json(
+                  {
+                    type: 'bug.report.submitted',
+                    payload: {
+                      issueNumber: result.issueNumber,
+                      issueUrl: result.issueUrl
+                    }
+                  },
+                  { headers: jsonHeaders }
+                );
+              }
+              return Response.json(
+                {
+                  type: 'bug.report.failed',
+                  payload: { error: result.error }
+                },
+                {
+                  status:
+                    result.error.code === 'bug_report_not_configured' ||
+                    result.error.retryable
+                      ? 503
+                      : 400,
+                  headers: jsonHeaders
+                }
+              );
+            }
+          })
+        },
+        onError: {
+          target: 'responding',
+          actions: assign({
+            response: ({ event }) =>
+              Response.json(
+                {
+                  type: 'bug.report.failed',
+                  payload: {
+                    error: {
+                      code: 'bug_report_failed',
+                      message:
+                        event.error instanceof Error
+                          ? event.error.message
+                          : 'The bug report could not be submitted.',
                       retryable: true
                     }
                   }

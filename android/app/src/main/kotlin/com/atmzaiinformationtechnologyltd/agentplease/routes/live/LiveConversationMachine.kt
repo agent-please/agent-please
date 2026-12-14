@@ -122,6 +122,10 @@ class LiveConversationMachine(
 
         fun sendText(text: String)
 
+        fun sendToolResponse(
+            response: BugReportMachine.ToolResponse
+        ) = Unit
+
         suspend fun interrupt()
 
         suspend fun end()
@@ -133,6 +137,9 @@ class LiveConversationMachine(
         data object Opened : TransportEvent
         data class Message(
             val payload: ByteArray
+        ) : TransportEvent
+        data class ToolCall(
+            val call: BugReportMachine.ToolCall
         ) : TransportEvent
         data class Closed(
             val reason: String?
@@ -262,6 +269,9 @@ class LiveConversationMachine(
             val jpeg: ByteArray,
             val mimeType: String
         ) : Effect
+        data class EmitToolCall(
+            val call: BugReportMachine.ToolCall
+        ) : Effect
         data object Interrupt : Effect
         data object End : Effect
         data object StopConversation : Effect
@@ -298,6 +308,7 @@ class LiveConversationMachine(
     val state: StateFlow<State> = _state.asStateFlow()
 
     private var transport: Transport? = null
+    var onToolCall: ((BugReportMachine.ToolCall) -> Unit)? = null
     private var transportEventsJob: Job? = null
     private var microphoneJob: Job? = null
     private var initialContext: String? = initialContext
@@ -323,6 +334,12 @@ class LiveConversationMachine(
                 }
             }
         }
+    }
+
+    fun sendToolResponse(
+        response: BugReportMachine.ToolResponse
+    ) {
+        transport?.sendToolResponse(response)
     }
 
     fun send(event: Event) {
@@ -479,6 +496,8 @@ class LiveConversationMachine(
                                             event.payload
                                         )
                                     )
+                                is TransportEvent.ToolCall ->
+                                    onToolCall?.invoke(event.call)
                                 is TransportEvent.Closed ->
                                     send(
                                         Event.TransportClosed(
@@ -530,6 +549,8 @@ class LiveConversationMachine(
                     }
                 }
             }
+            is Effect.EmitToolCall ->
+                onToolCall?.invoke(effect.call)
             is Effect.PlayAudio ->
                 playbackChannel.trySend(effect.pcm16)
             is Effect.SendAudio ->
@@ -734,6 +755,8 @@ class LiveConversationMachine(
                                 var errorMessage =
                                     "The live provider reported an error."
                                 var errorRetryable = false
+                                var toolCall:
+                                    BugReportMachine.ToolCall? = null
                                 val text =
                                     on.payload.decodeToString()
                                 val isAws =
@@ -789,6 +812,72 @@ class LiveConversationMachine(
                                                 transcriptIsDelta = true
                                                 transcriptAppendWithSpace =
                                                     true
+                                            }
+                                            event?.get("toolUse") != null -> {
+                                                val toolUse =
+                                                    event["toolUse"]
+                                                        ?.jsonObject
+                                                val name =
+                                                    toolUse?.get(
+                                                        "toolName"
+                                                    )?.jsonPrimitive
+                                                        ?.contentOrNull
+                                                val callId =
+                                                    toolUse?.get(
+                                                        "toolUseId"
+                                                    )?.jsonPrimitive
+                                                        ?.contentOrNull
+                                                val contentId =
+                                                    toolUse?.get(
+                                                        "contentId"
+                                                    )?.jsonPrimitive
+                                                        ?.contentOrNull
+                                                val arguments =
+                                                    toolUse?.get(
+                                                        "content"
+                                                    )?.jsonPrimitive
+                                                        ?.contentOrNull
+                                                        ?.let { content ->
+                                                            try {
+                                                                protocolJson
+                                                                    .parseToJsonElement(
+                                                                        content
+                                                                    )
+                                                                    .jsonObject
+                                                            } catch (
+                                                                _: Throwable
+                                                            ) {
+                                                                null
+                                                            }
+                                                        }
+                                                if (name != null &&
+                                                    callId != null
+                                                ) {
+                                                    toolCall =
+                                                        BugReportMachine
+                                                            .ToolCall(
+                                                                name = name,
+                                                                callId = callId,
+                                                                contentId =
+                                                                    contentId,
+                                                                title =
+                                                                    arguments
+                                                                        ?.get(
+                                                                            "title"
+                                                                        )
+                                                                        ?.jsonPrimitive
+                                                                        ?.contentOrNull
+                                                                        .orEmpty(),
+                                                                description =
+                                                                    arguments
+                                                                        ?.get(
+                                                                            "description"
+                                                                        )
+                                                                        ?.jsonPrimitive
+                                                                        ?.contentOrNull
+                                                                        .orEmpty()
+                                                            )
+                                                }
                                             }
                                             event?.get(
                                                 "completionEnd"
@@ -864,6 +953,98 @@ class LiveConversationMachine(
                                                             .getDecoder()
                                                             .decode(it)
                                                     }
+                                        "tool_call" -> {
+                                            val name =
+                                                root["name"]
+                                                    ?.jsonPrimitive
+                                                    ?.contentOrNull
+                                            val callId =
+                                                root["callId"]
+                                                    ?.jsonPrimitive
+                                                    ?.contentOrNull
+                                            val arguments =
+                                                root["arguments"]
+                                                    ?.jsonObject
+                                            if (name != null &&
+                                                callId != null
+                                            ) {
+                                                toolCall =
+                                                    BugReportMachine
+                                                        .ToolCall(
+                                                            name = name,
+                                                            callId = callId,
+                                                            title =
+                                                                arguments
+                                                                    ?.get(
+                                                                        "title"
+                                                                    )
+                                                                    ?.jsonPrimitive
+                                                                    ?.contentOrNull
+                                                                    .orEmpty(),
+                                                            description =
+                                                                arguments
+                                                                    ?.get(
+                                                                        "description"
+                                                                    )
+                                                                    ?.jsonPrimitive
+                                                                    ?.contentOrNull
+                                                                    .orEmpty()
+                                                        )
+                                            }
+                                        }
+                                        "response.function_call_arguments.done" -> {
+                                            val name =
+                                                root["name"]
+                                                    ?.jsonPrimitive
+                                                    ?.contentOrNull
+                                            val callId =
+                                                root["call_id"]
+                                                    ?.jsonPrimitive
+                                                    ?.contentOrNull
+                                            val arguments =
+                                                root["arguments"]
+                                                    ?.jsonPrimitive
+                                                    ?.contentOrNull
+                                                    ?.let { value ->
+                                                        try {
+                                                            protocolJson
+                                                                .parseToJsonElement(
+                                                                    value
+                                                                )
+                                                                .jsonObject
+                                                        } catch (
+                                                            _: Throwable
+                                                        ) {
+                                                            null
+                                                        }
+                                                    }
+                                            if (name != null &&
+                                                callId != null
+                                            ) {
+                                                toolCall =
+                                                    BugReportMachine
+                                                        .ToolCall(
+                                                            name = name,
+                                                            callId = callId,
+                                                            title =
+                                                                arguments
+                                                                    ?.get(
+                                                                        "title"
+                                                                    )
+                                                                    ?.jsonPrimitive
+                                                                    ?.contentOrNull
+                                                                    .orEmpty(),
+                                                            description =
+                                                                arguments
+                                                                    ?.get(
+                                                                        "description"
+                                                                    )
+                                                                    ?.jsonPrimitive
+                                                                    ?.contentOrNull
+                                                                    .orEmpty()
+                                                        )
+                                            }
+                                        }
                                         "transcript" -> {
                                             transcriptRole =
                                                 when (
@@ -945,6 +1126,13 @@ class LiveConversationMachine(
                                     }
                                 }
                                 when {
+                                    toolCall != null ->
+                                        Transition(
+                                            from,
+                                            Effect.EmitToolCall(
+                                                requireNotNull(toolCall)
+                                            )
+                                        )
                                     audio != null ->
                                         Transition(
                                             State.Speaking(
@@ -1449,9 +1637,67 @@ private var webRtcInitialized = false
 private sealed interface OutboundAwsEvent {
     data class Audio(val pcm16: ByteArray) : OutboundAwsEvent
     data class Text(val text: String) : OutboundAwsEvent
+    data class ToolResponse(
+        val response: BugReportMachine.ToolResponse
+    ) : OutboundAwsEvent
     data object Interrupt : OutboundAwsEvent
     data object End : OutboundAwsEvent
 }
+
+private val awsPromptStartJson =
+    """
+    {
+      "event": {
+        "promptStart": {
+          "promptName": "prompt",
+          "textOutputConfiguration": {
+            "mediaType": "text/plain"
+          },
+          "audioOutputConfiguration": {
+            "mediaType": "audio/lpcm",
+            "sampleRateHertz": 24000,
+            "sampleSizeBits": 16,
+            "channelCount": 1,
+            "voiceId": "tiffany",
+            "encoding": "base64",
+            "audioType": "SPEECH"
+          },
+          "toolUseOutputConfiguration": {
+            "mediaType": "application/json"
+          },
+          "toolConfiguration": {
+            "tools": [
+              {
+                "toolSpec": {
+                  "name": "report_bug",
+                  "description": "Create a bug report for the Agent Please team. Use only when the user explicitly asks to report a bug or issue. Collect a short title and a detailed description first. The user will review and confirm the report before it is submitted. The report is posted as a public GitHub issue, so it must not include sensitive information.",
+                  "inputSchema": {
+                    "json": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "description": "A short, specific issue title, at most 200 characters."
+                        },
+                        "description": {
+                          "type": "string",
+                          "description": "What happened, including steps to reproduce, expected behavior, and actual behavior."
+                        }
+                      },
+                      "required": ["title", "description"]
+                    }
+                  }
+                }
+              }
+            ],
+            "toolChoice": {
+              "auto": {}
+            }
+          }
+        }
+      }
+    }
+    """.trimIndent().encodeToByteArray()
 
 enum class LiveTransportPreference {
     Automatic,
@@ -2236,6 +2482,25 @@ fun liveConversationActors(
                             )
                         }
 
+                        override fun sendToolResponse(
+                            response: BugReportMachine.ToolResponse
+                        ) {
+                            val name =
+                                JsonPrimitive(response.name).toString()
+                            val callId =
+                                JsonPrimitive(response.callId).toString()
+                            webSocket?.send(
+                                """
+                                {
+                                  "type": "tool_response",
+                                  "name": $name,
+                                  "callId": $callId,
+                                  "response": ${response.responseJson}
+                                }
+                                """.trimIndent()
+                            )
+                        }
+
                         override suspend fun interrupt() {
                             webSocket?.send(
                                 """{"type":"interrupt"}"""
@@ -2317,28 +2582,7 @@ fun liveConversationActors(
                                                                 )
                                                         )
                                                         val promptStart =
-                                                            """
-                                                            {
-                                                              "event": {
-                                                                "promptStart": {
-                                                                  "promptName": "prompt",
-                                                                  "textOutputConfiguration": {
-                                                                    "mediaType": "text/plain"
-                                                                  },
-                                                                  "audioOutputConfiguration": {
-                                                                    "mediaType": "audio/lpcm",
-                                                                    "sampleRateHertz": 24000,
-                                                                    "sampleSizeBits": 16,
-                                                                    "channelCount": 1,
-                                                                    "voiceId": "tiffany",
-                                                                    "encoding": "base64",
-                                                                    "audioType": "SPEECH"
-                                                                  }
-                                                                }
-                                                              }
-                                                            }
-                                                            """.trimIndent()
-                                                                .encodeToByteArray()
+                                                            awsPromptStartJson
                                                         input.send(
                                                             InvokeModelWithBidirectionalStreamInput
                                                                 .Chunk(
@@ -2656,28 +2900,7 @@ fun liveConversationActors(
                                                                 )
                                                         )
                                                         val promptStart =
-                                                            """
-                                                            {
-                                                              "event": {
-                                                                "promptStart": {
-                                                                  "promptName": "prompt",
-                                                                  "textOutputConfiguration": {
-                                                                    "mediaType": "text/plain"
-                                                                  },
-                                                                  "audioOutputConfiguration": {
-                                                                    "mediaType": "audio/lpcm",
-                                                                    "sampleRateHertz": 24000,
-                                                                    "sampleSizeBits": 16,
-                                                                    "channelCount": 1,
-                                                                    "voiceId": "tiffany",
-                                                                    "encoding": "base64",
-                                                                    "audioType": "SPEECH"
-                                                                  }
-                                                                }
-                                                              }
-                                                            }
-                                                            """.trimIndent()
-                                                                .encodeToByteArray()
+                                                            awsPromptStartJson
                                                         input.send(
                                                             InvokeModelWithBidirectionalStreamInput
                                                                 .Chunk(
@@ -2862,6 +3085,47 @@ fun liveConversationActors(
                                                             )
                                                     )
                                                 }
+                                                is OutboundAwsEvent
+                                                    .ToolResponse -> {
+                                                    val contentName =
+                                                        JsonPrimitive(
+                                                            event.response
+                                                                .contentId
+                                                                ?: event.response
+                                                                    .callId
+                                                        ).toString()
+                                                    val toolUseId =
+                                                        JsonPrimitive(
+                                                            event.response
+                                                                .callId
+                                                        ).toString()
+                                                    val content =
+                                                        JsonPrimitive(
+                                                            event.response
+                                                                .responseJson
+                                                        ).toString()
+                                                    input.send(
+                                                        InvokeModelWithBidirectionalStreamInput
+                                                            .Chunk(
+                                                                BidirectionalInputPayloadPart {
+                                                                    bytes =
+                                                                        """
+                                                                        {
+                                                                          "event": {
+                                                                            "toolResult": {
+                                                                              "promptName": "prompt",
+                                                                              "contentName": $contentName,
+                                                                              "toolUseId": $toolUseId,
+                                                                              "content": $content
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                        """.trimIndent()
+                                                                            .encodeToByteArray()
+                                                                }
+                                                            )
+                                                    )
+                                                }
                                                 OutboundAwsEvent
                                                     .Interrupt -> Unit
                                                 OutboundAwsEvent
@@ -3029,6 +3293,14 @@ fun liveConversationActors(
                             )
                         }
 
+                        override fun sendToolResponse(
+                            response: BugReportMachine.ToolResponse
+                        ) {
+                            outbound.trySend(
+                                OutboundAwsEvent.ToolResponse(response)
+                            )
+                        }
+
                         override suspend fun interrupt() {
                             outbound.trySend(
                                 OutboundAwsEvent.Interrupt
@@ -3153,6 +3425,51 @@ fun liveConversationActors(
                             dataChannel.send(
                                 DataChannel.Buffer(
                                     ByteBuffer.wrap(bytes),
+                                    false
+                                )
+                            )
+                        }
+
+                        override fun sendToolResponse(
+                            response: BugReportMachine.ToolResponse
+                        ) {
+                            if (dataChannel.state() !=
+                                DataChannel.State.OPEN
+                            ) {
+                                return
+                            }
+                            val callId =
+                                JsonPrimitive(response.callId).toString()
+                            val output =
+                                JsonPrimitive(
+                                    response.responseJson
+                                ).toString()
+                            val outputBytes =
+                                """
+                                {
+                                  "type": "conversation.item.create",
+                                  "item": {
+                                    "type": "function_call_output",
+                                    "call_id": $callId,
+                                    "output": $output
+                                  }
+                                }
+                                """.trimIndent()
+                                    .encodeToByteArray()
+                            dataChannel.send(
+                                DataChannel.Buffer(
+                                    ByteBuffer.wrap(outputBytes),
+                                    false
+                                )
+                            )
+                            val responseBytes =
+                                """
+                                {"type":"response.create"}
+                                """.trimIndent()
+                                    .encodeToByteArray()
+                            dataChannel.send(
+                                DataChannel.Buffer(
+                                    ByteBuffer.wrap(responseBytes),
                                     false
                                 )
                             )

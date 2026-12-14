@@ -187,6 +187,7 @@ These are brand behaviors, not just visual rules:
 | `brand/explorations/nano-banana-3-account-settings-01/` | Transparent account-card-and-key pose for WebAuthn account settings, with prompts and review provenance; exports are `agent-p-3d-account-settings.webp` and the native settings assets. |
 | `brand/explorations/nano-banana-3-account-deletion-01/` | Transparent card-erasing pose for account deletion, with prompts and review provenance; the web export is `agent-p-3d-account-deletion.webp`. |
 | `brand/explorations/nano-banana-3-app-update-01/` | Transparent friendly app-update pose with prompts and review provenance; the web export is `agent-p-3d-app-update.webp`. |
+| `brand/explorations/nano-banana-3-bug-report-01/` | Transparent bug-report pose with prompts and review provenance; the web export is `agent-p-3d-bug-report.webp`. |
 | `brand/explorations/nano-banana-3-panda-face-icons-01/` | Dedicated panda-face app-icon artwork and exports for web, iOS, Android, and macOS, with generation and vision-review provenance. |
 | `brand/explorations/omni-1.2-flash-motion-01/` | Four Omni 1.2 Flash motion studies for the state vocabulary, with prompts and interaction provenance. |
 | `brand/explorations/omni-1.2-flash-playful-01/` | Two playful Omni 1.2 Flash motion studies: paws-for-approval and a secret-agent entrance. |

@@ -29,6 +29,10 @@ Native apps check for updates on cold start and present recommended-only, dismis
 
 `.github/workflows/checks.yml` gates pull requests and main with web, Durable Object, Android, Swift package, and iOS app checks. `.github/dependabot.yml` and `renovate.json` manage this repository's dependencies; Renovate auto-merges only after reported checks pass.
 
+## Voice bug reports
+
+Users can report bugs from a live conversation. The agent calls the `report_bug` tool with a short title and detailed description; the client opens a native/web confirmation form, submits `bug.report.submitted` through the authenticated user transition, and returns the tool response to the provider. The Worker creates the GitHub issue server-side with `GITHUB_ISSUE_TOKEN` and returns `issueNumber`/`issueUrl`; clients never see the token. `GITHUB_ISSUE_REPOSITORY` defaults to the public `agent-please/agent-please` repository, so every confirmation surface must warn users not to include sensitive information. `bugReportTool.ts` is the shared live-agent tool declaration (`report_bug`) consumed by Vertex and Azure session setup and mirrored by the native/AWS client transports. Clients confirm the collected title/description before submitting. The form is also available from the live controls when the agent does not call the tool.
+
 ## Local Validation First
 
 Run the owning app's mise tasks locally before pushing and use those results as the validation gate. Do not wait for GitHub Actions to catch compile, test, or runtime failures; CI is a required-check backstop, not the primary test loop. Still run post-push Flux reconciliation and production health checks after deployment. See the **Local Browser Validation Before Push** rule in the parent repository for UI flows.

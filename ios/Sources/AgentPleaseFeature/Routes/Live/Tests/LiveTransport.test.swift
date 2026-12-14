@@ -279,6 +279,51 @@ struct LiveTransportTests {
         #expect(userAudioStart?["contentName"] as? String == "audio")
     }
 
+    @Test func toolCallsAreParsedAcrossProviders() {
+        let relay = frameTransition(
+            from: .listening(relaySession()),
+            session: relaySession(),
+            json: #"{"type":"tool_call","name":"report_bug","callId":"call-1","arguments":{"title":"Bug title","description":"Bug description"}}"#
+        )
+        #expect(relay.effect == .emitToolCall(
+            BugReportMachine.ToolCall(
+                name: "report_bug",
+                callId: "call-1",
+                title: "Bug title",
+                description: "Bug description"
+            )
+        ))
+
+        let realtime = frameTransition(
+            from: .listening(realtimeSession()),
+            session: realtimeSession(),
+            json: #"{"type":"response.function_call_arguments.done","name":"report_bug","call_id":"call-2","arguments":"{\"title\":\"Bug title\",\"description\":\"Bug description\"}"}"#
+        )
+        #expect(realtime.effect == .emitToolCall(
+            BugReportMachine.ToolCall(
+                name: "report_bug",
+                callId: "call-2",
+                title: "Bug title",
+                description: "Bug description"
+            )
+        ))
+
+        let bedrock = frameTransition(
+            from: .listening(bedrockSession()),
+            session: bedrockSession(),
+            json: #"{"event":{"toolUse":{"toolName":"report_bug","toolUseId":"call-3","contentId":"content-3","content":"{\"title\":\"Bug title\",\"description\":\"Bug description\"}"}}}"#
+        )
+        #expect(bedrock.effect == .emitToolCall(
+            BugReportMachine.ToolCall(
+                name: "report_bug",
+                callId: "call-3",
+                contentId: "content-3",
+                title: "Bug title",
+                description: "Bug description"
+            )
+        ))
+    }
+
     @Test func bedrockPreambleUsesDefaultSystemInstructions() throws {
         let events = try AWSConnectionResource.preambleEvents(
             promptName: "prompt",

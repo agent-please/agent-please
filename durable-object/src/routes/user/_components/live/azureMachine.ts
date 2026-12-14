@@ -15,6 +15,11 @@ import {
   type LiveTransport,
   type LiveWebSocketConnectOptions
 } from './protocolMachine.js';
+import {
+  BUG_REPORT_TOOL_DESCRIPTION,
+  BUG_REPORT_TOOL_NAME,
+  BUG_REPORT_TOOL_PARAMETERS
+} from '../bugReportTool.js';
 export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1';
 
 const AZURE_PROVIDER: LiveProvider = 'azure-gpt-live';
@@ -114,7 +119,15 @@ export const azureMachine = setup({
           output: {
             voice: 'gleam'
           }
-        }
+        },
+        tools: [
+          {
+            type: 'function',
+            name: BUG_REPORT_TOOL_NAME,
+            description: BUG_REPORT_TOOL_DESCRIPTION,
+            parameters: BUG_REPORT_TOOL_PARAMETERS
+          }
+        ]
       };
       const instructions = [
         input.environment.LIVE_SYSTEM_INSTRUCTIONS?.trim(),

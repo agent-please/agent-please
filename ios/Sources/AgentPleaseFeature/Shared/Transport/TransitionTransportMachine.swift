@@ -36,6 +36,12 @@ public nonisolated enum UserTransition: Sendable {
     case sessionEnded
     case accountProfileUpdate(name: String, displayName: String)
     case accountDelete
+    case bugReportSubmitted(
+        title: String,
+        description: String,
+        platform: String,
+        appVersion: String?
+    )
     case liveSessionRequested(
         LiveConversationMachine.SessionRequest,
         sdpOffer: String?
@@ -63,6 +69,7 @@ public nonisolated enum UserTransitionResult: Sendable {
     case sessionEnded
     case accountProfileUpdated(AuthMachine.User)
     case accountDeleted
+    case bugReportSubmitted(issueUrl: String, issueNumber: Int)
     case liveSessionCreated(LiveConversationMachine.Session)
     case liveSessionFailed(LiveConversationMachine.TransportFailure)
     case pairingStarted(DeviceEnrollmentMachine.StartedPairing)
@@ -310,6 +317,23 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
                     payload: .init()
                 )
             )
+        case let .bugReportSubmitted(
+            title,
+            description,
+            platform,
+            appVersion
+        ):
+            .bug_period_report_period_submitted(
+                Components.Schemas.BugReportSubmittedRequest(
+                    _type: .bug_period_report_period_submitted,
+                    payload: .init(
+                        title: title,
+                        description: description,
+                        platform: platform,
+                        appVersion: appVersion
+                    )
+                )
+            )
         case let .liveSessionRequested(request, sdpOffer):
             .live_period_session_period_requested(
                 Components.Schemas.LiveSessionRequestedRequest(
@@ -408,6 +432,11 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
             .accountProfileUpdated(user(from: value.payload.user))
         case .account_period_deleted:
             .accountDeleted
+        case let .bug_period_report_period_submitted(value):
+            .bugReportSubmitted(
+                issueUrl: value.payload.issueUrl,
+                issueNumber: Int(value.payload.issueNumber)
+            )
         case let .live_period_session_period_created(value):
             .liveSessionCreated(try liveSession(from: value.payload, request: request))
         case let .live_period_session_period_failed(value):

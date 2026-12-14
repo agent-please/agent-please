@@ -56,6 +56,8 @@ declare global {
       DECISION_AZURE_DEPLOYMENT?: string;
       DECISION_ALIBABA_ENDPOINT?: string;
       DECISION_ALIBABA_API_KEY?: string;
+      GITHUB_ISSUE_TOKEN?: string;
+      GITHUB_ISSUE_REPOSITORY?: string;
     }
   }
 }

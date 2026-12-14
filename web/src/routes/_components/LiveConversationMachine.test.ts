@@ -201,6 +201,79 @@ describe('live conversation machine', () => {
     });
   });
 
+  test('parses relay tool calls and clears them after handling', async () => {
+    const harness = createHarness();
+    await startToListening(harness);
+
+    harness.emit({
+      type: 'transport.message',
+      payload: textPayload({
+        type: 'tool_call',
+        name: 'report_bug',
+        callId: 'call-1',
+        arguments: {
+          title: 'Bug title',
+          description: 'Bug description'
+        }
+      })
+    });
+    await waitFor(
+      harness.actor,
+      (state) =>
+        state.context.pendingToolCall?.callId === 'call-1'
+    );
+    expect(harness.actor.getSnapshot().context.pendingToolCall).toEqual({
+      name: 'report_bug',
+      callId: 'call-1',
+      arguments: {
+        title: 'Bug title',
+        description: 'Bug description'
+      }
+    });
+
+    harness.actor.send({ type: 'bugReport.toolCallHandled' });
+    await waitFor(
+      harness.actor,
+      (state) => state.context.pendingToolCall === null
+    );
+  });
+
+  test('parses AWS tool use events', async () => {
+    const harness = createHarness();
+    await startToListening(harness, awsSession());
+
+    harness.emit({
+      type: 'transport.message',
+      payload: textPayload({
+        event: {
+          toolUse: {
+            toolName: 'report_bug',
+            toolUseId: 'call-2',
+            contentId: 'content-2',
+            content: JSON.stringify({
+              title: 'Bug title',
+              description: 'Bug description'
+            })
+          }
+        }
+      })
+    });
+    await waitFor(
+      harness.actor,
+      (state) =>
+        state.context.pendingToolCall?.callId === 'call-2'
+    );
+    expect(harness.actor.getSnapshot().context.pendingToolCall).toEqual({
+      name: 'report_bug',
+      callId: 'call-2',
+      contentId: 'content-2',
+      arguments: {
+        title: 'Bug title',
+        description: 'Bug description'
+      }
+    });
+  });
+
   test('maps relay transcripts and turn completion', async () => {
     const harness = createHarness();
     await startToListening(harness);

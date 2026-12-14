@@ -115,6 +115,14 @@ describe('relay websocket transport', () => {
     connection.sendAudio(new Uint8Array([1, 2, 3]));
     connection.sendVideo?.(new Uint8Array([4, 5, 6]), 'image/jpeg');
     connection.sendText('Hello');
+    connection.sendToolResponse({
+      name: 'report_bug',
+      callId: 'call-1',
+      response: {
+        status: 'submitted',
+        issueUrl: 'https://example.test/issues/42'
+      }
+    });
     await connection.interrupt();
     await connection.end();
 
@@ -122,6 +130,15 @@ describe('relay websocket transport', () => {
       { type: 'input_audio', audio: 'AQID' },
       { type: 'input_video', video: 'BAUG', mimeType: 'image/jpeg' },
       { type: 'input_text', text: 'Hello' },
+      {
+        type: 'tool_response',
+        name: 'report_bug',
+        callId: 'call-1',
+        response: {
+          status: 'submitted',
+          issueUrl: 'https://example.test/issues/42'
+        }
+      },
       { type: 'interrupt' },
       { type: 'end' }
     ]);
@@ -287,7 +304,17 @@ describe('AWS websocket transport', () => {
     const audioStart = await nextInput(iterator);
 
     expect(sessionStart.event.sessionStart).toBeDefined();
-    expect(promptStart.event.promptStart).toBeDefined();
+    expect(promptStart.event.promptStart).toMatchObject({
+      toolConfiguration: {
+        tools: [
+          {
+            toolSpec: {
+              name: 'report_bug'
+            }
+          }
+        ]
+      }
+    });
     expect(systemStart.event.contentStart).toMatchObject({
       role: 'SYSTEM',
       interactive: false

@@ -879,10 +879,30 @@ public final class LiveConversationMachine {
         case remoteAudioStarted
     }
 
+    public nonisolated struct ToolResponse: Equatable, Sendable {
+        public let name: String
+        public let callId: String
+        public let contentId: String?
+        public let responseJSON: String
+
+        public init(
+            name: String,
+            callId: String,
+            contentId: String? = nil,
+            responseJSON: String
+        ) {
+            self.name = name
+            self.callId = callId
+            self.contentId = contentId
+            self.responseJSON = responseJSON
+        }
+    }
+
     public nonisolated struct ConnectionResource: Sendable {
         public let nextFrame: @Sendable () async throws -> TransportFrame?
         public let sendAudio: @Sendable (Data) async throws -> Void
         public let sendText: @Sendable (String) async throws -> Void
+        public let sendToolResponse: @Sendable (ToolResponse) async throws -> Void
         public let sendVideo: @Sendable (Data, String) async throws -> Void
         public let interrupt: @Sendable () async throws -> Void
         public let end: @Sendable () async -> Void
@@ -892,6 +912,7 @@ public final class LiveConversationMachine {
             nextFrame: @escaping @Sendable () async throws -> TransportFrame?,
             sendAudio: @escaping @Sendable (Data) async throws -> Void,
             sendText: @escaping @Sendable (String) async throws -> Void,
+            sendToolResponse: @escaping @Sendable (ToolResponse) async throws -> Void = { _ in },
             sendVideo: @escaping @Sendable (Data, String) async throws -> Void = { _, _ in },
             interrupt: @escaping @Sendable () async throws -> Void,
             end: @escaping @Sendable () async -> Void,
@@ -900,6 +921,7 @@ public final class LiveConversationMachine {
             self.nextFrame = nextFrame
             self.sendAudio = sendAudio
             self.sendText = sendText
+            self.sendToolResponse = sendToolResponse
             self.sendVideo = sendVideo
             self.interrupt = interrupt
             self.end = end
@@ -1389,6 +1411,7 @@ public final class LiveConversationMachine {
 
     public nonisolated enum TransportEvent: Equatable, Sendable {
         case audio(Data)
+        case toolCall(BugReportMachine.ToolCall)
         case remoteAudioStarted
         case transcript(Transcript)
         case userSpeechStarted
@@ -1434,6 +1457,7 @@ public final class LiveConversationMachine {
         )
         case audioFailed(sessionID: String, String)
         case textSubmitted(String)
+        case toolResponseSubmitted(ToolResponse)
         case interruptRequested
         case endRequested
         case dismissed
@@ -1446,6 +1470,8 @@ public final class LiveConversationMachine {
         case startAudio(Session)
         case sendAudio(Data)
         case sendText(String)
+        case sendToolResponse(ToolResponse)
+        case emitToolCall(BugReportMachine.ToolCall)
         case sendVideo(Data, mimeType: String)
         case playAudio(Data)
         case flushAudio
@@ -1499,6 +1525,10 @@ public final class LiveConversationMachine {
         public var sendText: @Sendable (
             _ connection: ConnectionResource,
             _ text: String
+        ) async -> Void
+        public var sendToolResponse: @Sendable (
+            _ connection: ConnectionResource,
+            _ response: ToolResponse
         ) async -> Void
         public var sendVideo: @Sendable (
             _ connection: ConnectionResource,
@@ -1583,6 +1613,10 @@ public final class LiveConversationMachine {
                 _ connection: ConnectionResource,
                 _ text: String
             ) async -> Void = { _, _ in },
+            sendToolResponse: @escaping @Sendable (
+                _ connection: ConnectionResource,
+                _ response: ToolResponse
+            ) async -> Void = { _, _ in },
             sendVideo: @escaping @Sendable (
                 _ connection: ConnectionResource,
                 _ data: Data,
@@ -1621,6 +1655,7 @@ public final class LiveConversationMachine {
             self.startAudio = startAudio
             self.sendAudio = sendAudio
             self.sendText = sendText
+            self.sendToolResponse = sendToolResponse
             self.sendVideo = sendVideo
             self.playAudio = playAudio
             self.flushAudio = flushAudio
@@ -1651,6 +1686,8 @@ public final class LiveConversationMachine {
 
     public let userID: String
     public private(set) var state: State
+    public var onToolCall:
+        (@MainActor (BugReportMachine.ToolCall) -> Void)?
 
     private let actors: Actors
     private var context = Context()
@@ -2013,6 +2050,31 @@ public final class LiveConversationMachine {
                                         )
                                     )
                                 }
+                            case "tool_call":
+                                if let name = message["name"] as? String,
+                                   let callId = message["callId"] as? String {
+                                    let arguments = message["arguments"]
+                                        as? [String: Any]
+                                    transportEventValue = .toolCall(
+                                        BugReportMachine.ToolCall(
+                                            name: name,
+                                            callId: callId,
+                                            title: arguments?["title"]
+                                                as? String ?? "",
+                                            description:
+                                                arguments?["description"]
+                                                as? String ?? ""
+                                        )
+                                    )
+                                } else {
+                                    transportEventValue = .error(
+                                        TransportFailure(
+                                            code: "invalid_transport_message",
+                                            message: "The relay tool call was incomplete.",
+                                            retryable: false
+                                        )
+                                    )
+                                }
                             case "turn_complete":
                                 transportEventValue = .turnComplete
                             case "session_ended":
@@ -2115,6 +2177,30 @@ public final class LiveConversationMachine {
                             transportEventValue = .userSpeechStarted
                         case "input_audio_buffer.speech_stopped":
                             transportEventValue = .userSpeechEnded
+                        case "response.function_call_arguments.done":
+                            if let name = event["name"] as? String,
+                               let callId = event["call_id"] as? String {
+                                var arguments: [String: Any] = [:]
+                                if let argumentsText = event["arguments"]
+                                    as? String,
+                                   let data = argumentsText.data(using: .utf8),
+                                   let parsed = (try? JSONSerialization
+                                    .jsonObject(with: data))
+                                    as? [String: Any] {
+                                    arguments = parsed
+                                }
+                                transportEventValue = .toolCall(
+                                    BugReportMachine.ToolCall(
+                                        name: name,
+                                        callId: callId,
+                                        title: arguments["title"]
+                                            as? String ?? "",
+                                        description:
+                                            arguments["description"]
+                                            as? String ?? ""
+                                    )
+                                )
+                            }
                         case "response.done":
                             if let response = event["response"] as? [String: Any],
                                response["status"] as? String == "failed" {
@@ -2233,6 +2319,34 @@ public final class LiveConversationMachine {
                                         appendsWithSpace: true
                                     )
                                 )
+                            } else if let toolUse = event["toolUse"]
+                                as? [String: Any],
+                                          let name = toolUse["toolName"]
+                                              as? String,
+                                          let callId = toolUse["toolUseId"]
+                                              as? String {
+                                var arguments: [String: Any] = [:]
+                                if let content = toolUse["content"]
+                                    as? String,
+                                   let data = content.data(using: .utf8),
+                                   let parsed = (try? JSONSerialization
+                                    .jsonObject(with: data))
+                                    as? [String: Any] {
+                                    arguments = parsed
+                                }
+                                transportEventValue = .toolCall(
+                                    BugReportMachine.ToolCall(
+                                        name: name,
+                                        callId: callId,
+                                        contentId: toolUse["contentId"]
+                                            as? String,
+                                        title: arguments["title"]
+                                            as? String ?? "",
+                                        description:
+                                            arguments["description"]
+                                            as? String ?? ""
+                                    )
+                                )
                             } else if let contentStart = event["contentStart"]
                                 as? [String: Any],
                                           (contentStart["role"] as? String)?
@@ -2268,6 +2382,12 @@ public final class LiveConversationMachine {
 
             var updatedSession = session
             switch transportEventValue {
+            case let .toolCall(call):
+                return Transition(
+                    state: state,
+                    effect: .emitToolCall(call)
+                )
+
             case let .audio(audioData):
                 updatedSession.hasAssistantAudioStarted = true
                 var effect: Effect?
@@ -2454,6 +2574,14 @@ public final class LiveConversationMachine {
             return Transition(
                 state: .thinking(session),
                 effect: .sendText(trimmed)
+            )
+
+        case (.listening, let .toolResponseSubmitted(response)),
+             (.thinking, let .toolResponseSubmitted(response)),
+             (.speaking, let .toolResponseSubmitted(response)):
+            return Transition(
+                state: state,
+                effect: .sendToolResponse(response)
             )
 
         case let (.listening(session), .interruptRequested),
@@ -2730,6 +2858,19 @@ public final class LiveConversationMachine {
                 await actors.sendText(connection, text)
             }
 
+        case let .sendToolResponse(response):
+            guard let connection = context.connection else {
+                return
+            }
+            let previousTask = context.audioSendTask
+            context.audioSendTask = Task { [actors] in
+                await previousTask?.value
+                await actors.sendToolResponse(connection, response)
+            }
+
+        case let .emitToolCall(call):
+            onToolCall?(call)
+
         case let .sendVideo(data, mimeType):
             guard let connection = context.connection else {
                 return
@@ -2882,6 +3023,28 @@ final class RelayConnectionResource: @unchecked Sendable {
         try await sendJSON([
             "type": "input_text",
             "text": text,
+        ])
+    }
+
+    func sendToolResponse(_ response: Machine.ToolResponse) async throws {
+        guard let responseData = response.responseJSON.data(using: .utf8),
+              let payload = (try? JSONSerialization.jsonObject(
+                with: responseData
+              )) as? [String: Any]
+        else {
+            throw LiveTransportError(
+                failure: .init(
+                    code: "invalid_tool_response",
+                    message: "The tool response could not be encoded.",
+                    retryable: false
+                )
+            )
+        }
+        try await sendJSON([
+            "type": "tool_response",
+            "name": response.name,
+            "callId": response.callId,
+            "response": payload,
         ])
     }
 
@@ -3052,6 +3215,24 @@ public final class AWSConnectionResource: @unchecked Sendable {
         )
     }
 
+    func sendToolResponse(_ response: Machine.ToolResponse) async {
+        inputContinuation.yield(
+            .chunk(
+                BedrockRuntimeClientTypes.BidirectionalInputPayloadPart(
+                    bytes: Self.eventData([
+                        "toolResult": [
+                            "promptName": promptName,
+                            "contentName":
+                                response.contentId ?? response.callId,
+                            "toolUseId": response.callId,
+                            "content": response.responseJSON,
+                        ],
+                    ])
+                )
+            )
+        )
+    }
+
     func sendText(_ text: String) async {
         let contentName = UUID().uuidString
         for event in [
@@ -3161,7 +3342,36 @@ public final class AWSConnectionResource: @unchecked Sendable {
                         "mediaType": "application/json",
                     ],
                     "toolConfiguration": [
-                        "tools": [],
+                        "tools": [
+                            [
+                                "toolSpec": [
+                                    "name": "report_bug",
+                                    "description": "Create a bug report for the Agent Please team. Use only when the user explicitly asks to report a bug or issue. Collect a short title and a detailed description first. The user will review and confirm the report before it is submitted. The report is posted as a public GitHub issue, so it must not include sensitive information.",
+                                    "inputSchema": [
+                                        "json": [
+                                            "type": "object",
+                                            "properties": [
+                                                "title": [
+                                                    "type": "string",
+                                                    "description": "A short, specific issue title, at most 200 characters.",
+                                                ],
+                                                "description": [
+                                                    "type": "string",
+                                                    "description": "What happened, including steps to reproduce, expected behavior, and actual behavior.",
+                                                ],
+                                            ],
+                                            "required": [
+                                                "title",
+                                                "description",
+                                            ],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                        "toolChoice": [
+                            "auto": [:],
+                        ],
                     ],
                 ],
             ]),
@@ -3454,6 +3664,9 @@ extension Machine.Actors {
                         nextFrame: { try await resource.nextFrame() },
                         sendAudio: { try await resource.sendAudio($0) },
                         sendText: { try await resource.sendText($0) },
+                        sendToolResponse: {
+                            try await resource.sendToolResponse($0)
+                        },
                         sendVideo: { data, mimeType in
                             try await resource.sendVideo(
                                 data,
@@ -3482,6 +3695,9 @@ extension Machine.Actors {
                         nextFrame: { try await resource.nextFrame() },
                         sendAudio: { await resource.sendAudio($0) },
                         sendText: { await resource.sendText($0) },
+                        sendToolResponse: {
+                            await resource.sendToolResponse($0)
+                        },
                         interrupt: {},
                         end: { resource.end() },
                         close: { resource.close() }
@@ -3563,6 +3779,23 @@ extension Machine.Actors {
                             try sendData(createItem)
                             try sendData(createResponse)
                         },
+                        sendToolResponse: { response in
+                            let output = try JSONSerialization.data(
+                                withJSONObject: [
+                                    "type": "conversation.item.create",
+                                    "item": [
+                                        "type": "function_call_output",
+                                        "call_id": response.callId,
+                                        "output": response.responseJSON,
+                                    ],
+                                ]
+                            )
+                            let createResponse = try JSONSerialization.data(
+                                withJSONObject: ["type": "response.create"]
+                            )
+                            try sendData(output)
+                            try sendData(createResponse)
+                        },
                         interrupt: {
                             let cancel = try JSONSerialization.data(
                                 withJSONObject: ["type": "response.cancel"]
@@ -3612,6 +3845,9 @@ extension Machine.Actors {
             },
             sendText: { connection, text in
                 try? await connection.sendText(text)
+            },
+            sendToolResponse: { connection, response in
+                try? await connection.sendToolResponse(response)
             },
             sendVideo: { connection, data, mimeType in
                 try? await connection.sendVideo(data, mimeType)
