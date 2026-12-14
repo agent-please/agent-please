@@ -9,7 +9,7 @@ state machines mirroring the web/iOS architecture. The application ID is
 Mirror the web route hierarchy and iOS feature folders:
 
 - `MainActivity.kt` — activity entry point, deep links, and composition root.
-- `app/AgentPleaseRootScreen.kt` — root navigation and machine composition.
+- `app/AgentPleaseRootScreen.kt` — root navigation and machine composition. The root Scaffold consumes only bottom insets; each destination's Scaffold/TopAppBar owns the top inset so status-bar padding is not applied twice.
 - `app/AppUpdateMachine.kt` — Play flexible-update state machine and I/O actors.
 - `app/AppUpdateNudge.kt` — dismissible update/restart snackbar UI and preview.
 - `routes/auth/` — auth machine, actors, passkey ceremonies, QR scanner.
