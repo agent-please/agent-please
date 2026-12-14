@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.AgentPlease" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand_accent</item>
+        <item name="colorOnPrimary">@color/brand_accent_text</item>
+        <item name="android:colorBackground">@color/brand_page_background</item>
+        <item name="android:fontFamily">sans</item>
+        <!-- ! The launch splash zooms this icon ~1.5x beyond the launcher
+             scale; the pre-zoomed foreground keeps the full face inside the
+             splash mask while the drawer icon keeps its approved scale. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_splash</item>
+        <item name="android:windowSplashScreenBackground">@color/brand_icon_teal</item>
+    </style>
+</resources>

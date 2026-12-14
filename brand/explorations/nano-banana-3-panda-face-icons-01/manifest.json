@@ -15,6 +15,19 @@
     ],
     "ios": "apps/agent-please/ios/agent-please-ios/Assets.xcassets/AppIcon.appiconset",
     "android": "apps/agent-please/android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground_image.png",
-    "macos": "apps/agent-please/macos/agent-please-macos/Assets.xcassets/AppIcon.appiconset"
+    "macos": "apps/agent-please/macos/agent-please-macos/Assets.xcassets/AppIcon.appiconset",
+    "android_splash": "apps/agent-please/android/app/src/main/res/drawable-xxxhdpi/ic_splash_foreground_image.png"
+  },
+  "sizing": {
+    "source_center": [
+      509,
+      508
+    ],
+    "source_face_width": 774,
+    "android_launcher": "original approved scale; face ~69% of the visible icon (300px of 432px foreground)",
+    "android_splash_fill": 0.84,
+    "android_splash_note": "ic_splash_foreground_image.png compensates for the ~1.5x zoom Android 12+ applies to windowSplashScreenAnimatedIcon",
+    "ios_macos_web_fill": 0.96,
+    "web_maskable_fill": 0.78
   }
 }
