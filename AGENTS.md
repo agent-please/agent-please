@@ -45,7 +45,7 @@ Users can report bugs, request features, or give general feedback from a live co
 
 ## Local Validation First
 
-Run the owning app's mise tasks locally before pushing and use those results as the validation gate. Do not wait for GitHub Actions to catch compile, test, or runtime failures; CI is a required-check backstop, not the primary test loop. Still run post-push Flux reconciliation and production health checks after deployment. See the **Local Browser Validation Before Push** rule in the parent repository for UI flows.
+Run the owning app's mise tasks locally before pushing and use those results as the validation gate. Do not wait for GitHub Actions or release workflows to finish before continuing with other work; CI is a backstop, not the primary test loop. Inspect CI only when the operator asks or a failure is reported. Post-push Flux reconciliation and production health checks remain required and are not CI-waiting. See the **Local Browser Validation Before Push** rule in the parent repository for UI flows.
 
 SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore the private key with `mise run agent-please-signing-key-restore`; the task reads it from the cluster repository's Ansible vault. Restore the Android upload keystore and App Store Connect key with their platform signing tasks. For the local mise age secrets, run `mise run agent-please-machine-identity-restore` once to copy the SSH identity from the cluster checkout; it is the decryption recipient for those values.
 
