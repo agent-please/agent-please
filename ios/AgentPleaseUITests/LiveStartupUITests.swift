@@ -47,8 +47,29 @@ final class LiveStartupUITests: XCTestCase {
         startLiveConversation.tap()
 
         let shareScreen = app.buttons["Share screen"]
+        let shareScreenExists = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true"),
+            object: shareScreen
+        )
+        let insufficientCredits = app.staticTexts[
+            "This live session requires 100 credits. "
+                + "Your balance is 0 credits."
+        ]
+        let insufficientCreditsExists = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true"),
+            object: insufficientCredits
+        )
+        _ = XCTWaiter.wait(
+            for: [shareScreenExists, insufficientCreditsExists],
+            timeout: 90
+        )
+        if insufficientCredits.exists {
+            throw XCTSkip(
+                "The shared UI-test account has no prepaid credits."
+            )
+        }
         XCTAssertTrue(
-            shareScreen.waitForExistence(timeout: 90),
+            shareScreen.exists,
             "The live conversation did not become ready"
         )
         XCTAssertLessThanOrEqual(

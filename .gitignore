@@ -17,3 +17,5 @@ android/local.properties
 macos/agent-please-macos.xcodeproj/xcuserdata/
 ios/agent-please-ios.xcodeproj/xcuserdata/
 **/*.xcodeproj/project.xcworkspace/xcshareddata/
+ios/signing/SubscriptionKey_*.p8
+android/signing/*-service-account.json

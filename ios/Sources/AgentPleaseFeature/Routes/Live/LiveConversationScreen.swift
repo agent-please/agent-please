@@ -403,13 +403,13 @@ public struct LiveConversationScreen: View {
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(sendDraft)
 
-                    CompactActionButton(
-                        "Send",
-                        systemImage: "paperplane.fill",
-                        role: .primary
-                    ) {
+                    Button {
                         sendDraft()
+                    } label: {
+                        Label("Send", systemImage: "paperplane.fill")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
                     .disabled(
                         draft.trimmingCharacters(
                             in: .whitespacesAndNewlines

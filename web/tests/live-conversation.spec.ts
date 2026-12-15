@@ -274,6 +274,16 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
 
   await page.getByRole('link', { name: 'History', exact: true }).click();
   await expect(page.getByText('Ongoing', { exact: true })).toBeVisible();
+  const globalMute = page.getByRole('button', {
+    name: 'Mute microphone'
+  });
+  await expect(globalMute).toBeVisible();
+  await globalMute.click();
+  const globalUnmute = page.getByRole('button', {
+    name: 'Unmute microphone'
+  });
+  await expect(globalUnmute).toBeVisible();
+  await globalUnmute.click();
   await page.getByRole('link', { name: 'Live conversation', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'End', exact: true })

@@ -75,6 +75,57 @@ public struct AgentPleaseRootView: View {
         )
     }
 
+    private var showsGlobalMute: Bool {
+        guard let machine = liveConversationCoordinator.activeMachine else {
+            return false
+        }
+        switch machine.state {
+        case .idle, .failed, .ended:
+            return false;
+        default:
+            break
+        }
+        return !navigationMachine.path.contains { destination in
+            switch destination {
+            case .liveConversation, .liveConversationContinuation:
+                true
+            default:
+                false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var globalMuteButton: some View {
+        if let machine = liveConversationCoordinator.activeMachine,
+           showsGlobalMute {
+            Button {
+                machine.send(.microphoneMuteToggled)
+            } label: {
+                Label(
+                    machine.isMicrophoneMuted ? "Unmute" : "Mute",
+                    systemImage: machine.isMicrophoneMuted
+                        ? "mic.slash.fill"
+                        : "mic.fill"
+                )
+                .font(.headline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(machine.isMicrophoneMuted ? .red : .accentColor)
+            .padding(.trailing, 20)
+            .padding(.bottom, 90)
+            .accessibilityLabel(
+                machine.isMicrophoneMuted
+                    ? "Unmute microphone"
+                    : "Mute microphone"
+            )
+            .accessibilityHint("Controls the active conversation")
+        }
+    }
+
     private func openLiveConversation(
         userID: String,
         continuation: SavedConversation? = nil
@@ -324,6 +375,9 @@ public struct AgentPleaseRootView: View {
             } else {
                 AuthScreen(machine: authMachine)
             }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            globalMuteButton
         }
         .appUpdateNudge(appUpdateMachine)
         .task {

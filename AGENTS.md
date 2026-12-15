@@ -41,6 +41,8 @@ Android update nudges rely on Play In-App Updates. They are available only for a
 
 **Keep conversation actions anchored at the bottom (Hard Preference).** On a conversation detail or live-conversation surface, keep the primary actions (continue, mute, camera, screen share, send, end, delete) visible at the bottom within thumb reach. The transcript or history scrolls independently inside the remaining space; never place actions only after a long transcript. Use a safe-area-aware bottom container with a subtle separator, and keep the same arrangement on web, iOS, and Android.
 
+**Expose a global mute control only while a conversation is active (Hard Preference).** When a live conversation continues while the user navigates elsewhere in the app, show a persistent floating mute/unmute control on non-live surfaces. Hide it on the live-conversation surface (where the primary controls already exist) and when no conversation is active; never show a disabled always-on microphone button. The control reflects the actual microphone mode and is a shortcut to the same state machine, not a second source of truth. On iOS, prefer the existing Live Activity/Dynamic Island for system-level control; on Android, the foreground-service notification is the equivalent system surface.
+
 ## Billing and credits
 
 Paid cloud usage is prepaid. iOS uses StoreKit 2 and Android uses Google Play

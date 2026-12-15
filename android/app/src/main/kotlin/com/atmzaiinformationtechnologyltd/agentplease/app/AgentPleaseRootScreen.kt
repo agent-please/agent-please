@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -52,6 +55,7 @@ import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationDe
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHistoryRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationCoordinator
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.rememberLiveConversationCoordinator
 import com.atmzaiinformationtechnologyltd.agentplease.routes.settings.AccountSettingsRoute
@@ -64,6 +68,7 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.infrastructure.ApiClient
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 
 @Composable
@@ -219,6 +224,32 @@ fun AgentPleaseRootRoute(
         }
     }
 
+    val activeLiveMachine =
+        when (val current = coordinatorState) {
+            is LiveConversationCoordinator.State.Ongoing -> current.machine
+            is LiveConversationCoordinator.State.Ended -> current.machine
+            LiveConversationCoordinator.State.Idle -> null
+        }
+    val activeLiveMachineState by
+        remember(activeLiveMachine) {
+            activeLiveMachine?.state
+                ?: MutableStateFlow(LiveConversationMachine.State.Idle)
+        }.collectAsStateWithLifecycle()
+    val globalMuteMachine = activeLiveMachine?.takeIf {
+        authenticatedUserId != null &&
+            currentRoute?.startsWith("live") != true &&
+            when (activeLiveMachineState) {
+                LiveConversationMachine.State.RequestingPermission,
+                is LiveConversationMachine.State.CreatingSession,
+                is LiveConversationMachine.State.Active -> true
+                else -> false
+            }
+    }
+    val isMicrophoneMuted =
+        (activeLiveMachineState as? LiveConversationMachine.State.Active)
+            ?.conversation
+            ?.microphoneMuted == true
+
     fun presentLiveConversation(
         presentation: LiveConversationCoordinator.Presentation?
     ) {
@@ -297,6 +328,32 @@ fun AgentPleaseRootRoute(
                         label = { Text("Settings") }
                     )
                 }
+            }
+        },
+        floatingActionButton = {
+            globalMuteMachine?.let { machine ->
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        machine.send(
+                            LiveConversationMachine
+                                .Event
+                                .MicrophoneMuteToggled
+                        )
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = if (isMicrophoneMuted) {
+                                Icons.Filled.MicOff
+                            } else {
+                                Icons.Filled.Mic
+                            },
+                            contentDescription = null
+                        )
+                    },
+                    text = {
+                        Text(if (isMicrophoneMuted) "Unmute" else "Mute")
+                    }
+                )
             }
         }
     ) { contentPadding ->
