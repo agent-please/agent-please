@@ -209,11 +209,12 @@ describe('live conversation machine', () => {
       type: 'transport.message',
       payload: textPayload({
         type: 'tool_call',
-        name: 'report_bug',
+        name: 'submit_feedback',
         callId: 'call-1',
         arguments: {
-          title: 'Bug title',
-          description: 'Bug description'
+          kind: 'bug',
+          title: 'Feedback title',
+          description: 'Feedback description'
         }
       })
     });
@@ -223,15 +224,16 @@ describe('live conversation machine', () => {
         state.context.pendingToolCall?.callId === 'call-1'
     );
     expect(harness.actor.getSnapshot().context.pendingToolCall).toEqual({
-      name: 'report_bug',
+      name: 'submit_feedback',
       callId: 'call-1',
       arguments: {
-        title: 'Bug title',
-        description: 'Bug description'
+        kind: 'bug',
+        title: 'Feedback title',
+        description: 'Feedback description'
       }
     });
 
-    harness.actor.send({ type: 'bugReport.toolCallHandled' });
+    harness.actor.send({ type: 'feedback.toolCallHandled' });
     await waitFor(
       harness.actor,
       (state) => state.context.pendingToolCall === null
@@ -247,12 +249,13 @@ describe('live conversation machine', () => {
       payload: textPayload({
         event: {
           toolUse: {
-            toolName: 'report_bug',
+            toolName: 'submit_feedback',
             toolUseId: 'call-2',
             contentId: 'content-2',
             content: JSON.stringify({
-              title: 'Bug title',
-              description: 'Bug description'
+              kind: 'feature',
+              title: 'Feedback title',
+              description: 'Feedback description'
             })
           }
         }
@@ -264,12 +267,13 @@ describe('live conversation machine', () => {
         state.context.pendingToolCall?.callId === 'call-2'
     );
     expect(harness.actor.getSnapshot().context.pendingToolCall).toEqual({
-      name: 'report_bug',
+      name: 'submit_feedback',
       callId: 'call-2',
       contentId: 'content-2',
       arguments: {
-        title: 'Bug title',
-        description: 'Bug description'
+        kind: 'feature',
+        title: 'Feedback title',
+        description: 'Feedback description'
       }
     });
   });

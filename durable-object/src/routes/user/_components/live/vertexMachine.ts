@@ -11,10 +11,10 @@ import {
 import type { WorkerEnvironment } from '../../../../lib/types.js';
 import type { PasskeyUser } from '../userMachine.js';
 import {
-  BUG_REPORT_TOOL_DESCRIPTION,
-  BUG_REPORT_TOOL_NAME,
-  BUG_REPORT_TOOL_PARAMETERS
-} from '../bugReportTool.js';
+  FEEDBACK_TOOL_DESCRIPTION,
+  FEEDBACK_TOOL_NAME,
+  FEEDBACK_TOOL_PARAMETERS
+} from '../feedbackTool.js';
 import {
   LiveProviderError,
   protocolTransition,
@@ -634,9 +634,9 @@ export const vertexMachine = setup({
           {
             functionDeclarations: [
               {
-                name: BUG_REPORT_TOOL_NAME,
-                description: BUG_REPORT_TOOL_DESCRIPTION,
-                parameters: BUG_REPORT_TOOL_PARAMETERS,
+                name: FEEDBACK_TOOL_NAME,
+                description: FEEDBACK_TOOL_DESCRIPTION,
+                parameters: FEEDBACK_TOOL_PARAMETERS,
                 behavior: 'BLOCKING'
               }
             ]

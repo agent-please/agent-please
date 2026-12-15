@@ -1,65 +1,78 @@
 import { assign, fromPromise, setup } from 'xstate';
 import {
-  BUG_REPORT_TOOL_NAME,
-  type BugReportToolCall,
-  type BugReportToolResponse
-} from './bugReportTool.js';
+  FEEDBACK_KINDS,
+  FEEDBACK_TOOL_NAME,
+  type FeedbackKind,
+  type FeedbackToolCall,
+  type FeedbackToolResponse
+} from './feedbackTool.js';
 
-export type BugReportInput = {
+export type FeedbackInput = {
   userId: string;
   fetch?: typeof fetch;
   appVersion?: string;
-  onToolResponse?: (response: BugReportToolResponse) => void;
+  onToolResponse?: (response: FeedbackToolResponse) => void;
 };
 
-type BugReportContext = {
+type FeedbackContext = {
   userId: string;
   fetch: typeof fetch;
   appVersion?: string;
-  onToolResponse?: (response: BugReportToolResponse) => void;
+  onToolResponse?: (response: FeedbackToolResponse) => void;
+  kind: FeedbackKind;
   title: string;
   description: string;
-  toolCall: BugReportToolCall | null;
+  toolCall: FeedbackToolCall | null;
   issueUrl: string | null;
   issueNumber: number | null;
+  supportId: string | null;
   errorMessage: string | null;
 };
 
-export type BugReportEvent =
+export type FeedbackEvent =
   | {
       type: 'opened';
+      kind?: FeedbackKind;
       title?: string;
       description?: string;
-      toolCall?: BugReportToolCall;
+      toolCall?: FeedbackToolCall;
     }
+  | { type: 'kind.changed'; value: FeedbackKind }
   | { type: 'title.changed'; value: string }
   | { type: 'description.changed'; value: string }
   | { type: 'submit.requested' }
   | { type: 'cancelled' }
   | { type: 'closed' };
 
-type SubmitBugReportInput = {
+type SubmitFeedbackInput = {
   userId: string;
   fetch: typeof fetch;
+  kind: FeedbackKind;
   title: string;
   description: string;
   appVersion?: string;
 };
 
-type SubmitBugReportResult =
-  | { ok: true; issueUrl: string; issueNumber: number }
+type SubmitFeedbackResult =
+  | {
+      ok: true;
+      issueUrl: string;
+      issueNumber: number;
+      kind: FeedbackKind;
+      supportId: string;
+    }
   | { ok: false; message: string };
 
-export const bugReportMachine = setup({
+export const feedbackMachine = setup({
   types: {
-    context: {} as BugReportContext,
-    input: {} as BugReportInput,
-    events: {} as BugReportEvent
+    context: {} as FeedbackContext,
+    input: {} as FeedbackInput,
+    events: {} as FeedbackEvent
   },
   actors: {
-    submitBugReport: fromPromise<
-      SubmitBugReportResult,
-      SubmitBugReportInput
+    submitFeedback: fromPromise<
+      SubmitFeedbackResult,
+      SubmitFeedbackInput
     >(async ({ input }) => {
       const title = input.title.trim();
       const description = input.description.trim();
@@ -76,6 +89,12 @@ export const bugReportMachine = setup({
             'The description must be between 1 and 20,000 characters.'
         };
       }
+      if (!FEEDBACK_KINDS.includes(input.kind)) {
+        return {
+          ok: false,
+          message: 'The feedback type must be bug, feature, or feedback.'
+        };
+      }
       let response: Response;
       try {
         response = await input.fetch(
@@ -87,8 +106,9 @@ export const bugReportMachine = setup({
               'content-type': 'application/json'
             },
             body: JSON.stringify({
-              type: 'bug.report.submitted',
+              type: 'feedback.submitted',
               payload: {
+                kind: input.kind,
                 title,
                 description,
                 platform: 'web',
@@ -105,49 +125,58 @@ export const bugReportMachine = setup({
           message:
             error instanceof Error
               ? error.message
-              : 'The bug report could not be submitted.'
+              : 'The feedback could not be submitted.'
         };
       }
       const body = (await response.json().catch(() => null)) as {
         type?: string;
         payload?: {
+          kind?: string;
           issueUrl?: string;
           issueNumber?: number;
+          supportId?: string;
           error?: { message?: string };
         };
       } | null;
+      const responseKind = body?.payload?.kind;
       if (
         !response.ok ||
-        body?.type !== 'bug.report.submitted' ||
+        body?.type !== 'feedback.submitted' ||
+        !FEEDBACK_KINDS.includes(responseKind as FeedbackKind) ||
         typeof body.payload?.issueUrl !== 'string' ||
-        typeof body.payload.issueNumber !== 'number'
+        typeof body.payload.issueNumber !== 'number' ||
+        typeof body.payload.supportId !== 'string'
       ) {
         return {
           ok: false,
           message:
             body?.payload?.error?.message ??
-            `Bug report submission returned HTTP ${response.status}.`
+            `Feedback submission returned HTTP ${response.status}.`
         };
       }
       return {
         ok: true,
         issueUrl: body.payload.issueUrl,
-        issueNumber: body.payload.issueNumber
+        issueNumber: body.payload.issueNumber,
+        kind: responseKind as FeedbackKind,
+        supportId: body.payload.supportId
       };
     })
   }
 }).createMachine({
-  id: 'bugReport',
+  id: 'feedback',
   context: ({ input }) => ({
     userId: input.userId,
     fetch: input.fetch ?? globalThis.fetch.bind(globalThis),
     appVersion: input.appVersion,
     onToolResponse: input.onToolResponse,
+    kind: 'feedback',
     title: '',
     description: '',
     toolCall: null,
     issueUrl: null,
     issueNumber: null,
+    supportId: null,
     errorMessage: null
   }),
   initial: 'closed',
@@ -157,11 +186,13 @@ export const bugReportMachine = setup({
         opened: {
           target: 'editing',
           actions: assign({
+            kind: ({ event }) => event.kind ?? 'feedback',
             title: ({ event }) => event.title?.trim() ?? '',
             description: ({ event }) => event.description?.trim() ?? '',
             toolCall: ({ event }) => event.toolCall ?? null,
             issueUrl: () => null,
             issueNumber: () => null,
+            supportId: () => null,
             errorMessage: () => null
           })
         }
@@ -169,6 +200,9 @@ export const bugReportMachine = setup({
     },
     editing: {
       on: {
+        'kind.changed': {
+          actions: assign({ kind: ({ event }) => event.value })
+        },
         'title.changed': {
           actions: assign({ title: ({ event }) => event.value })
         },
@@ -186,10 +220,10 @@ export const bugReportMachine = setup({
           actions: ({ context }) => {
             if (!context.toolCall) return;
             context.onToolResponse?.({
-              name: BUG_REPORT_TOOL_NAME,
+              name: FEEDBACK_TOOL_NAME,
               callId: context.toolCall.callId,
               contentId: context.toolCall.contentId,
-              response: { status: 'cancelled' }
+              response: { status: 'cancelled', kind: context.kind }
             });
           }
         }
@@ -197,10 +231,11 @@ export const bugReportMachine = setup({
     },
     submitting: {
       invoke: {
-        src: 'submitBugReport',
+        src: 'submitFeedback',
         input: ({ context }) => ({
           userId: context.userId,
           fetch: context.fetch,
+          kind: context.kind,
           title: context.title,
           description: context.description,
           appVersion: context.appVersion
@@ -213,7 +248,9 @@ export const bugReportMachine = setup({
               issueUrl: ({ event }) =>
                 event.output.ok ? event.output.issueUrl : null,
               issueNumber: ({ event }) =>
-                event.output.ok ? event.output.issueNumber : null
+                event.output.ok ? event.output.issueNumber : null,
+              supportId: ({ event }) =>
+                event.output.ok ? event.output.supportId : null
             })
           },
           {
@@ -222,11 +259,12 @@ export const bugReportMachine = setup({
               ({ context, event }) => {
                 if (!context.toolCall) return;
                 context.onToolResponse?.({
-                  name: BUG_REPORT_TOOL_NAME,
+                  name: FEEDBACK_TOOL_NAME,
                   callId: context.toolCall.callId,
                   contentId: context.toolCall.contentId,
                   response: {
                     status: 'failed',
+                    kind: context.kind,
                     error: event.output.ok
                       ? null
                       : event.output.message
@@ -247,15 +285,16 @@ export const bugReportMachine = setup({
             ({ context, event }) => {
               if (!context.toolCall) return;
               context.onToolResponse?.({
-                name: BUG_REPORT_TOOL_NAME,
+                name: FEEDBACK_TOOL_NAME,
                 callId: context.toolCall.callId,
                 contentId: context.toolCall.contentId,
                 response: {
                   status: 'failed',
+                  kind: context.kind,
                   error:
                     event.error instanceof Error
                       ? event.error.message
-                      : 'The bug report could not be submitted.'
+                      : 'The feedback could not be submitted.'
                 }
               });
             },
@@ -263,7 +302,7 @@ export const bugReportMachine = setup({
               errorMessage: ({ event }) =>
                 event.error instanceof Error
                   ? event.error.message
-                  : 'The bug report could not be submitted.',
+                  : 'The feedback could not be submitted.',
               toolCall: () => null
             })
           ]
@@ -274,13 +313,15 @@ export const bugReportMachine = setup({
       entry: ({ context }) => {
         if (!context.toolCall) return;
         context.onToolResponse?.({
-          name: BUG_REPORT_TOOL_NAME,
+          name: FEEDBACK_TOOL_NAME,
           callId: context.toolCall.callId,
           contentId: context.toolCall.contentId,
           response: {
             status: 'submitted',
+            kind: context.kind,
             issueUrl: context.issueUrl,
-            issueNumber: context.issueNumber
+            issueNumber: context.issueNumber,
+            supportId: context.supportId
           }
         });
       },
@@ -299,11 +340,12 @@ export const bugReportMachine = setup({
           actions: ({ context }) => {
             if (!context.toolCall) return;
             context.onToolResponse?.({
-              name: BUG_REPORT_TOOL_NAME,
+              name: FEEDBACK_TOOL_NAME,
               callId: context.toolCall.callId,
               contentId: context.toolCall.contentId,
               response: {
                 status: 'failed',
+                kind: context.kind,
                 error: context.errorMessage
               }
             });

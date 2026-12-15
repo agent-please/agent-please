@@ -19,7 +19,7 @@
         'Account and passkey data: a generated user identifier and WebAuthn user handle, your account name and display name, passkey public keys and credential identifiers, signature counters, transport hints, device type, backup status, and creation timestamps. We never receive your device unlock PIN, biometric data, or private passkey key.',
         'Live conversation content: microphone audio while a conversation is active and not muted, transcripts returned during the session, and any continuation context you choose to carry into a new session.',
         'Camera and screen content: only after you explicitly start sharing, sampled camera or display frames are sent to a video-capable provider. The current implementations sample at approximately one frame per second. Sharing stops when you stop it, switch source, end the conversation, or close the shared surface.',
-        'Support requests: the email address, message, attachments, and diagnostic details you choose to send us. Bug reports you submit through the voice agent are created as issues in our public GitHub repository and may include the title and description you provide. Do not include sensitive information in a bug report.'
+        'Support requests: the email address, message, attachments, and diagnostic details you choose to send us. Feedback submissions you make through the voice agent are created as issues in our public GitHub repository and may include the feedback type, title, and description you provide. Do not include sensitive information in a feedback submission.'
       ]
     },
     {
@@ -61,7 +61,7 @@
         'We use service providers to operate Agent Please and deliver the features you request. Depending on configuration, live conversation and visual context may be processed by Google Cloud Vertex AI (Gemini), Amazon Web Services (Bedrock), or Microsoft Azure. When a provider uses an Agent Please relay, the relay forwards live traffic to that provider; when the provider supports a direct connection, your device connects to the provider directly.',
         'These providers process audio, video frames, prompts, continuation context, and connection metadata to return model output. Their handling and retention of that content are governed by their own terms and privacy notices. We do not promise that provider processing is end-to-end encrypted: the provider must be able to process the content to generate a response.',
         'Agent Please signaling and account services run on Cloudflare Workers and Durable Objects. Direct WebRTC connections may use a STUN service, including Google’s public STUN service, to discover a network path. STUN and network providers can process IP addresses and connection metadata. Prompts, screenshots, tool calls, and media on direct desktop-control connections stay on the peer connection rather than being stored by the signaling service.',
-        'Bug reports submitted through the voice agent are stored as issues in the public Agent Please GitHub repository. The report title, description, platform, and app version are visible to anyone who can access the repository. Do not include sensitive information in a report. GitHub processes those reports under its own privacy terms.',
+        'Feedback submissions made through the voice agent are stored as issues in the public Agent Please GitHub repository. The feedback type, title, description, platform, and app version are visible to anyone who can access the repository. Do not include sensitive information in a feedback submission. GitHub processes those submissions under its own privacy terms.',
         'Google Play and Apple process app-update checks under their own platform terms. These store update paths are not used for advertising or cross-app tracking.',
         'We may also disclose information when required by law, to protect users and the service, or as part of a business transfer with appropriate safeguards.'
       ],
@@ -97,14 +97,14 @@
       title: 'Retention',
       paragraphs: [
         'Account profiles and passkeys remain until you delete the account. Sessions expire after 30 days, pairing records after five minutes, desktop handoffs after two minutes, and live relay tickets after 60 seconds. Expired records may remain until cleanup or account deletion.',
-        'Local transcripts remain on each device until you delete them, delete the account from that device, or clear the app or browser storage. Support correspondence is retained as long as needed to resolve the request and meet legal obligations. Bug reports submitted to GitHub remain in the public repository until they are removed. AI provider retention is controlled by the provider and the configuration we use; contact us if you need the active provider identified.'
+        'Local transcripts remain on each device until you delete them, delete the account from that device, or clear the app or browser storage. Support correspondence is retained as long as needed to resolve the request and meet legal obligations. Feedback submissions made to GitHub remain in the public repository until they are removed. AI provider retention is controlled by the provider and the configuration we use; contact us if you need the active provider identified.'
       ]
     },
     {
       title: 'Security',
       paragraphs: [
         'We use passkeys instead of passwords, HTTPS and secure WebSockets, encrypted WebRTC media paths, short-lived one-time pairing and handoff codes, HttpOnly session cookies, and app-private storage. No method of transmission or storage is perfectly secure, so please protect your devices and use the stop, mute, and sharing controls when needed.',
-        'If you believe your account or device has been compromised, stop active sharing, sign out where possible, and contact us. Deleting your account revokes its stored sessions and passkeys from our service; it cannot remotely erase data already exported by an AI provider or another device. It also does not delete bug reports already submitted to the public GitHub repository; contact us if you need a report removed.'
+        'If you believe your account or device has been compromised, stop active sharing, sign out where possible, and contact us. Deleting your account revokes its stored sessions and passkeys from our service; it cannot remotely erase data already exported by an AI provider or another device. It also does not delete feedback submissions already made to the public GitHub repository; contact us if you need a submission removed.'
       ]
     },
     {

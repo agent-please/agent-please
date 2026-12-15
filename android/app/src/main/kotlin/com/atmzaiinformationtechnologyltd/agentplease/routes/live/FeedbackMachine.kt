@@ -10,7 +10,21 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.UserTrans
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-class BugReportMachine(
+enum class FeedbackKind(
+    val wireValue: String,
+    val label: String
+) {
+    Bug("bug", "Bug report"),
+    Feature("feature", "Feature request"),
+    Feedback("feedback", "General feedback");
+
+    companion object {
+        fun fromWireValue(value: String?): FeedbackKind =
+            entries.firstOrNull { it.wireValue == value } ?: Feedback
+    }
+}
+
+class FeedbackMachine(
     private val userId: String,
     private val scope: CoroutineScope,
     private val transportActors: TransportActors,
@@ -21,6 +35,7 @@ class BugReportMachine(
         val name: String,
         val callId: String,
         val contentId: String? = null,
+        val kind: FeedbackKind = FeedbackKind.Feedback,
         val title: String = "",
         val description: String = ""
     )
@@ -35,7 +50,9 @@ class BugReportMachine(
     sealed interface Resolution {
         data class Submitted(
             val issueUrl: String,
-            val issueNumber: Int
+            val issueNumber: Int,
+            val kind: FeedbackKind,
+            val supportId: String
         ) : Resolution
         data object Cancelled : Resolution
         data class Failed(val message: String) : Resolution
@@ -47,17 +64,21 @@ class BugReportMachine(
         data object Submitting : State
         data class Submitted(
             val issueUrl: String,
-            val issueNumber: Int
+            val issueNumber: Int,
+            val kind: FeedbackKind,
+            val supportId: String
         ) : State
         data class Failed(val message: String) : State
     }
 
     sealed interface Event {
         data class Opened(
+            val kind: FeedbackKind = FeedbackKind.Feedback,
             val title: String = "",
             val description: String = "",
             val toolCall: ToolCall? = null
         ) : Event
+        data class KindChanged(val value: FeedbackKind) : Event
         data class TitleChanged(val value: String) : Event
         data class DescriptionChanged(val value: String) : Event
         data object SubmitRequested : Event
@@ -65,7 +86,9 @@ class BugReportMachine(
         data object Dismissed : Event
         data class SubmitSucceeded(
             val issueUrl: String,
-            val issueNumber: Int
+            val issueNumber: Int,
+            val kind: FeedbackKind,
+            val supportId: String
         ) : Event
         data class SubmitFailed(val message: String) : Event
     }
@@ -80,6 +103,7 @@ class BugReportMachine(
 
     data class Snapshot(
         val state: State = State.Closed,
+        val kind: FeedbackKind = FeedbackKind.Feedback,
         val title: String = "",
         val description: String = "",
         val toolCall: ToolCall? = null
@@ -92,6 +116,8 @@ class BugReportMachine(
 
     var state by mutableStateOf<State>(State.Closed)
         private set
+    var kind by mutableStateOf(FeedbackKind.Feedback)
+        private set
     var title by mutableStateOf("")
         private set
     var description by mutableStateOf("")
@@ -103,6 +129,7 @@ class BugReportMachine(
         val transition = transition(
             Snapshot(
                 state = state,
+                kind = kind,
                 title = title,
                 description = description,
                 toolCall = toolCall
@@ -110,6 +137,7 @@ class BugReportMachine(
             event
         )
         state = transition.snapshot.state
+        kind = transition.snapshot.kind
         title = transition.snapshot.title
         description = transition.snapshot.description
         toolCall = transition.snapshot.toolCall
@@ -119,13 +147,15 @@ class BugReportMachine(
     private fun run(effect: Effect) {
         when (effect) {
             Effect.Submit -> {
+                val submittedKind = kind
                 val submittedTitle = title
                 val submittedDescription = description
                 scope.launch {
                     val result = try {
                         TransitionTransportMachine.perform(
                             TransitionTransportMachine.Request.User(
-                                transition = UserTransition.BugReportSubmitted(
+                                transition = UserTransition.FeedbackSubmitted(
+                                    kind = submittedKind,
                                     title = submittedTitle,
                                     description = submittedDescription,
                                     platform = "android",
@@ -139,23 +169,25 @@ class BugReportMachine(
                         send(
                             Event.SubmitFailed(
                                 error.message
-                                    ?: "The bug report could not be submitted."
+                                    ?: "The feedback could not be submitted."
                             )
                         )
                         return@launch
                     }
                     when (result) {
-                        is UserTransitionResult.BugReportSubmitted ->
+                        is UserTransitionResult.FeedbackSubmitted ->
                             send(
                                 Event.SubmitSucceeded(
                                     issueUrl = result.issueUrl,
-                                    issueNumber = result.issueNumber
+                                    issueNumber = result.issueNumber,
+                                    kind = result.kind,
+                                    supportId = result.supportId
                                 )
                             )
                         else ->
                             send(
                                 Event.SubmitFailed(
-                                    "The bug report response was invalid."
+                                    "The feedback response was invalid."
                                 )
                             )
                     }
@@ -176,10 +208,18 @@ class BugReportMachine(
                 is Event.Opened -> {
                     next = next.copy(
                         state = State.Editing,
+                        kind = event.kind,
                         title = event.title,
                         description = event.description,
                         toolCall = event.toolCall
                     )
+                }
+                is Event.KindChanged -> {
+                    if (snapshot.state == State.Editing ||
+                        snapshot.state == State.Submitting
+                    ) {
+                        next = next.copy(kind = event.value)
+                    }
                 }
                 is Event.TitleChanged -> {
                     if (snapshot.state == State.Editing ||
@@ -209,7 +249,7 @@ class BugReportMachine(
                             next = next.copy(
                                 state = State.Failed(
                                     if (trimmedTitle.isEmpty()) {
-                                        "Add a short title for the bug."
+                                        "Add a short title for your feedback."
                                     } else {
                                         "The title must be 200 characters or fewer."
                                     }
@@ -221,7 +261,7 @@ class BugReportMachine(
                             next = next.copy(
                                 state = State.Failed(
                                     if (trimmedDescription.isEmpty()) {
-                                        "Describe what happened."
+                                        "Describe your feedback."
                                     } else {
                                         "The description must be 20,000 characters or fewer."
                                     }
@@ -244,7 +284,9 @@ class BugReportMachine(
                     next = next.copy(
                         state = State.Submitted(
                             issueUrl = event.issueUrl,
-                            issueNumber = event.issueNumber
+                            issueNumber = event.issueNumber,
+                            kind = event.kind,
+                            supportId = event.supportId
                         )
                     )
                     snapshot.toolCall?.let {
@@ -254,7 +296,9 @@ class BugReportMachine(
                                 it,
                                 Resolution.Submitted(
                                     issueUrl = event.issueUrl,
-                                    issueNumber = event.issueNumber
+                                    issueNumber = event.issueNumber,
+                                    kind = event.kind,
+                                    supportId = event.supportId
                                 )
                             )
                         )

@@ -812,17 +812,20 @@ components:
           enum: [account.delete]
         payload:
           $ref: "#/components/schemas/EmptyPayload"
-    BugReportSubmittedRequest:
+    FeedbackSubmittedRequest:
       type: object
       required: [type, payload]
       properties:
         type:
           type: string
-          enum: [bug.report.submitted]
+          enum: [feedback.submitted]
         payload:
           type: object
-          required: [title, description, platform]
+          required: [kind, title, description, platform]
           properties:
+            kind:
+              type: string
+              enum: [bug, feature, feedback]
             title:
               type: string
               minLength: 1
@@ -918,7 +921,7 @@ components:
         - $ref: "#/components/schemas/SessionReadRequest"
         - $ref: "#/components/schemas/AccountProfileUpdateRequest"
         - $ref: "#/components/schemas/AccountDeleteRequest"
-        - $ref: "#/components/schemas/BugReportSubmittedRequest"
+        - $ref: "#/components/schemas/FeedbackSubmittedRequest"
         - $ref: "#/components/schemas/SessionEndedRequest"
         - $ref: "#/components/schemas/LiveSessionRequestedRequest"
         - $ref: "#/components/schemas/ThinkingSessionRequestedRequest"
@@ -939,7 +942,7 @@ components:
           session.read: "#/components/schemas/SessionReadRequest"
           account.profile.update: "#/components/schemas/AccountProfileUpdateRequest"
           account.delete: "#/components/schemas/AccountDeleteRequest"
-          bug.report.submitted: "#/components/schemas/BugReportSubmittedRequest"
+          feedback.submitted: "#/components/schemas/FeedbackSubmittedRequest"
           session.ended: "#/components/schemas/SessionEndedRequest"
           live.session.requested: "#/components/schemas/LiveSessionRequestedRequest"
           thinking.session.requested: "#/components/schemas/ThinkingSessionRequestedRequest"
@@ -1066,22 +1069,27 @@ components:
           enum: [account.deleted]
         payload:
           $ref: "#/components/schemas/EmptyPayload"
-    BugReportSubmittedResponse:
+    FeedbackSubmittedResponse:
       type: object
       required: [type, payload]
       properties:
         type:
           type: string
-          enum: [bug.report.submitted]
+          enum: [feedback.submitted]
         payload:
           type: object
-          required: [issueNumber, issueUrl]
+          required: [issueNumber, issueUrl, kind, supportId]
           properties:
             issueNumber:
               type: number
             issueUrl:
               type: string
               format: uri
+            kind:
+              type: string
+              enum: [bug, feature, feedback]
+            supportId:
+              type: string
     PairingStartedResponse:
       type: object
       required: [type, payload]
@@ -1162,7 +1170,7 @@ components:
         - $ref: "#/components/schemas/SessionReadResponse"
         - $ref: "#/components/schemas/AccountProfileUpdatedResponse"
         - $ref: "#/components/schemas/AccountDeletedResponse"
-        - $ref: "#/components/schemas/BugReportSubmittedResponse"
+        - $ref: "#/components/schemas/FeedbackSubmittedResponse"
         - $ref: "#/components/schemas/SessionEndedResponse"
         - $ref: "#/components/schemas/LiveSessionCreatedResponse"
         - $ref: "#/components/schemas/LiveSessionFailedResponse"
@@ -1187,7 +1195,7 @@ components:
           session.read: "#/components/schemas/SessionReadResponse"
           account.profile.updated: "#/components/schemas/AccountProfileUpdatedResponse"
           account.deleted: "#/components/schemas/AccountDeletedResponse"
-          bug.report.submitted: "#/components/schemas/BugReportSubmittedResponse"
+          feedback.submitted: "#/components/schemas/FeedbackSubmittedResponse"
           session.ended: "#/components/schemas/SessionEndedResponse"
           live.session.created: "#/components/schemas/LiveSessionCreatedResponse"
           live.session.failed: "#/components/schemas/LiveSessionFailedResponse"

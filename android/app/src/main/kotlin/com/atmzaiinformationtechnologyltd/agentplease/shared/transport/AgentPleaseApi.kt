@@ -1,5 +1,6 @@
 package com.atmzaiinformationtechnologyltd.agentplease.shared.transport
 
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.FeedbackKind
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AuthenticationCredential as GeneratedAuthenticationCredential
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AuthenticationOptions as GeneratedAuthenticationOptions
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LiveAwsCredentials as GeneratedLiveAwsCredentials
@@ -72,7 +73,8 @@ sealed interface UserTransition {
         val displayName: String
     ) : UserTransition
     data object AccountDelete : UserTransition
-    data class BugReportSubmitted(
+    data class FeedbackSubmitted(
+        val kind: FeedbackKind,
         val title: String,
         val description: String,
         val platform: String,
@@ -118,9 +120,11 @@ sealed interface UserTransitionResult {
         val user: PasskeyUser
     ) : UserTransitionResult
     data object AccountDeleted : UserTransitionResult
-    data class BugReportSubmitted(
+    data class FeedbackSubmitted(
         val issueUrl: String,
-        val issueNumber: Int
+        val issueNumber: Int,
+        val kind: FeedbackKind,
+        val supportId: String
     ) : UserTransitionResult
     data class LiveSessionCreated(
         val session: LiveSessionResponse

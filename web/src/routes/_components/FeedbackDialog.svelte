@@ -1,31 +1,38 @@
 <script lang="ts">
   import type { SnapshotFrom } from 'xstate';
   import {
-    bugReportMachine,
-    type BugReportEvent
-  } from './BugReportMachine.js';
+    feedbackMachine,
+    type FeedbackEvent
+  } from './FeedbackMachine.js';
+  import {
+    FEEDBACK_KIND_LABELS,
+    type FeedbackKind
+  } from './feedbackTool.js';
 
-  type BugReportDialogProps = {
-    snapshot: SnapshotFrom<typeof bugReportMachine>;
-    send: (event: BugReportEvent) => void;
+  type FeedbackDialogProps = {
+    snapshot: SnapshotFrom<typeof feedbackMachine>;
+    send: (event: FeedbackEvent) => void;
   };
 
-  let { snapshot, send }: BugReportDialogProps = $props();
+  let { snapshot, send }: FeedbackDialogProps = $props();
 </script>
 
 {#if !snapshot.matches('closed')}
-  <div class="bug-report-backdrop">
+  <div class="feedback-backdrop">
     <div
-      class="bug-report-dialog"
+      class="feedback-dialog"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="bug-report-title"
+      aria-labelledby="feedback-title"
     >
       {#if snapshot.matches('submitted')}
-        <h2 id="bug-report-title">Bug report submitted</h2>
+        <h2 id="feedback-title">Feedback submitted</h2>
         <p>
-          Thanks — Agent P sent the report to the team.
+          Thanks — Agent P sent your feedback to the team.
         </p>
+        {#if snapshot.context.supportId}
+          <p>Support reference: {snapshot.context.supportId}</p>
+        {/if}
         {#if snapshot.context.issueUrl}
           <a
             href={snapshot.context.issueUrl}
@@ -35,7 +42,7 @@
             View issue #{snapshot.context.issueNumber}
           </a>
         {/if}
-        <div class="bug-report-actions">
+        <div class="feedback-actions">
           <button
             type="button"
             class="primary-button"
@@ -45,14 +52,14 @@
           </button>
         </div>
       {:else}
-        <h2 id="bug-report-title">Report a bug</h2>
-        <p class="bug-report-hint">
+        <h2 id="feedback-title">Send feedback</h2>
+        <p class="feedback-hint">
           Review the details Agent P collected, then send them to the
           team. This will be posted as a public GitHub issue, so do not
           include sensitive information.
         </p>
         {#if snapshot.context.errorMessage}
-          <p class="bug-report-error" role="alert">
+          <p class="feedback-error" role="alert">
             {snapshot.context.errorMessage}
           </p>
         {/if}
@@ -62,6 +69,22 @@
             send({ type: 'submit.requested' });
           }}
         >
+          <label>
+            <span>Feedback type</span>
+            <select
+              value={snapshot.context.kind}
+              onchange={(event) =>
+                send({
+                  type: 'kind.changed',
+                  value: event.currentTarget.value as FeedbackKind
+                })}
+              data-testid="feedback-kind"
+            >
+              {#each Object.entries(FEEDBACK_KIND_LABELS) as [kind, label] (kind)}
+                <option value={kind}>{label}</option>
+              {/each}
+            </select>
+          </label>
           <label>
             <span>Title</span>
             <input
@@ -74,11 +97,11 @@
                   type: 'title.changed',
                   value: event.currentTarget.value
                 })}
-              data-testid="bug-report-title"
+              data-testid="feedback-title"
             />
           </label>
           <label>
-            <span>What happened?</span>
+            <span>Description</span>
             <textarea
               rows="7"
               maxlength="20000"
@@ -89,10 +112,10 @@
                   type: 'description.changed',
                   value: event.currentTarget.value
                 })}
-              data-testid="bug-report-description"
+              data-testid="feedback-description"
             ></textarea>
           </label>
-          <div class="bug-report-actions">
+          <div class="feedback-actions">
             <button
               type="button"
               class="secondary-button"
@@ -104,11 +127,11 @@
               type="submit"
               class="primary-button"
               disabled={snapshot.matches('submitting')}
-              data-testid="bug-report-submit"
+              data-testid="feedback-submit"
             >
               {snapshot.matches('submitting')
                 ? 'Submitting…'
-                : 'Submit report'}
+                : 'Submit feedback'}
             </button>
           </div>
         </form>
@@ -118,7 +141,7 @@
 {/if}
 
 <style>
-  .bug-report-backdrop {
+  .feedback-backdrop {
     position: fixed;
     inset: 0;
     z-index: 20;
@@ -128,7 +151,7 @@
     background: rgb(0 0 0 / 45%);
   }
 
-  .bug-report-dialog {
+  .feedback-dialog {
     width: min(100%, 32rem);
     max-height: min(90vh, 42rem);
     overflow: auto;
@@ -140,40 +163,43 @@
     box-shadow: 0 1rem 3rem rgb(0 0 0 / 25%);
   }
 
-  .bug-report-dialog h2 {
+  .feedback-dialog h2 {
     margin-top: 0;
   }
 
-  .bug-report-hint {
+  .feedback-hint {
     color: var(--color-muted, #52615b);
   }
 
-  .bug-report-dialog form {
+  .feedback-dialog form {
     display: grid;
     gap: 0.875rem;
   }
 
-  .bug-report-dialog label {
+  .feedback-dialog label {
     display: grid;
     gap: 0.375rem;
     font-weight: 600;
   }
 
-  .bug-report-dialog input,
-  .bug-report-dialog textarea {
+  .feedback-dialog input,
+  .feedback-dialog select,
+  .feedback-dialog textarea {
     width: 100%;
     box-sizing: border-box;
     padding: 0.625rem;
     border: 1px solid var(--color-border, #b8c5bf);
     border-radius: 0.5rem;
+    background: var(--color-surface, #fff);
+    color: inherit;
     font: inherit;
   }
 
-  .bug-report-error {
+  .feedback-error {
     color: var(--color-error, #a32121);
   }
 
-  .bug-report-actions {
+  .feedback-actions {
     display: flex;
     justify-content: flex-end;
     gap: 0.75rem;

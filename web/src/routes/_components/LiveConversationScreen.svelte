@@ -9,9 +9,9 @@
     unlockSharedAudioContext,
     type LiveConversationPorts
   } from './LiveConversationMachine.js';
-  import { BUG_REPORT_TOOL_NAME } from './bugReportTool.js';
-  import { bugReportMachine } from './BugReportMachine.js';
-  import BugReportDialog from './BugReportDialog.svelte';
+  import { FEEDBACK_TOOL_NAME } from './feedbackTool.js';
+  import { feedbackMachine } from './FeedbackMachine.js';
+  import FeedbackDialog from './FeedbackDialog.svelte';
 
   type LiveConversationScreenProps = {
     userId: string;
@@ -35,9 +35,9 @@
   });
 
   const {
-    snapshot: bugReportSnapshot,
-    send: sendBugReport
-  } = useMachine(bugReportMachine, {
+    snapshot: feedbackSnapshot,
+    send: sendFeedback
+  } = useMachine(feedbackMachine, {
     input: untrack(() => ({
       userId,
       onToolResponse: (response) => {
@@ -51,21 +51,15 @@
 
   $effect(() => {
     const call = $snapshot.context.pendingToolCall;
-    if (call?.name !== BUG_REPORT_TOOL_NAME) return;
-    const args =
-      typeof call.arguments === 'object' &&
-      call.arguments !== null &&
-      !Array.isArray(call.arguments)
-        ? (call.arguments as Record<string, unknown>)
-        : {};
-    sendBugReport({
+    if (call?.name !== FEEDBACK_TOOL_NAME) return;
+    sendFeedback({
       type: 'opened',
-      title: typeof args.title === 'string' ? args.title : '',
-      description:
-        typeof args.description === 'string' ? args.description : '',
+      kind: call.arguments.kind,
+      title: call.arguments.title,
+      description: call.arguments.description,
       toolCall: call
     });
-    send({ type: 'bugReport.toolCallHandled' });
+    send({ type: 'feedback.toolCallHandled' });
   });
 
   let transcriptElement = $state<HTMLOListElement>();
@@ -289,9 +283,9 @@
           type="button"
           class="secondary-button"
           disabled={!interactive}
-          onclick={() => sendBugReport({ type: 'opened' })}
+          onclick={() => sendFeedback({ type: 'opened' })}
         >
-          Report a bug
+          Send feedback
         </button>
         <button
           type="button"
@@ -306,9 +300,9 @@
   </div>
 </section>
 
-<BugReportDialog
-  snapshot={$bugReportSnapshot}
-  send={sendBugReport}
+<FeedbackDialog
+  snapshot={$feedbackSnapshot}
+  send={sendFeedback}
 />
 
 <style>

@@ -63,19 +63,28 @@ const server = http.createServer((request, response) => {
       return;
     }
 
-    if (message.type === 'bug.report.submitted') {
+    if (message.type === 'feedback.submitted') {
       if (!authenticated) {
         response.writeHead(401);
         response.end('{}');
         return;
       }
+      const requestedKind = message.payload?.kind;
+      const kind =
+        requestedKind === 'bug' ||
+        requestedKind === 'feature' ||
+        requestedKind === 'feedback'
+          ? requestedKind
+          : 'feedback';
       response.end(
         JSON.stringify({
-          type: 'bug.report.submitted',
+          type: 'feedback.submitted',
           payload: {
             issueNumber: 42,
             issueUrl:
-              'https://github.com/agent-please/agent-please/issues/42'
+              'https://github.com/agent-please/agent-please/issues/42',
+            kind,
+            supportId: 'test-support-id'
           }
         })
       );

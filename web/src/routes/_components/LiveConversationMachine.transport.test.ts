@@ -116,11 +116,13 @@ describe('relay websocket transport', () => {
     connection.sendVideo?.(new Uint8Array([4, 5, 6]), 'image/jpeg');
     connection.sendText('Hello');
     connection.sendToolResponse({
-      name: 'report_bug',
+      name: 'submit_feedback',
       callId: 'call-1',
       response: {
         status: 'submitted',
-        issueUrl: 'https://example.test/issues/42'
+        kind: 'bug',
+        issueUrl: 'https://example.test/issues/42',
+        supportId: 'test-support-id'
       }
     });
     await connection.interrupt();
@@ -132,11 +134,13 @@ describe('relay websocket transport', () => {
       { type: 'input_text', text: 'Hello' },
       {
         type: 'tool_response',
-        name: 'report_bug',
+        name: 'submit_feedback',
         callId: 'call-1',
         response: {
           status: 'submitted',
-          issueUrl: 'https://example.test/issues/42'
+          kind: 'bug',
+          issueUrl: 'https://example.test/issues/42',
+          supportId: 'test-support-id'
         }
       },
       { type: 'interrupt' },
@@ -309,7 +313,7 @@ describe('AWS websocket transport', () => {
         tools: [
           {
             toolSpec: {
-              name: 'report_bug'
+              name: 'submit_feedback'
             }
           }
         ]

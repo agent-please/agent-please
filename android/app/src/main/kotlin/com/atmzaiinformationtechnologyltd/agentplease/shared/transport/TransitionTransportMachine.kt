@@ -6,9 +6,10 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdatedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdateRequest
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdateRequestPayload
-import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BugReportSubmittedRequest
-import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BugReportSubmittedRequestPayload
-import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BugReportSubmittedResponse
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.FeedbackKind
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.ErrorResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LoginCompletedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LoginOptionsIssuedResponse
@@ -297,12 +298,23 @@ class TransitionTransportMachine(
                                                 .accountPeriodDelete,
                                             payload = emptyMap<String, Any>()
                                         )
-                                    is UserTransition.BugReportSubmitted ->
-                                        BugReportSubmittedRequest(
-                                            type = BugReportSubmittedRequest
+                                    is UserTransition.FeedbackSubmitted ->
+                                        FeedbackSubmittedRequest(
+                                            type = FeedbackSubmittedRequest
                                                 .Type
-                                                .bugPeriodReportPeriodSubmitted,
-                                            payload = BugReportSubmittedRequestPayload(
+                                                .feedbackPeriodSubmitted,
+                                            payload = FeedbackSubmittedRequestPayload(
+                                                kind = when (request.transition.kind) {
+                                                    FeedbackKind.Bug ->
+                                                        FeedbackSubmittedRequestPayload
+                                                            .Kind.bug
+                                                    FeedbackKind.Feature ->
+                                                        FeedbackSubmittedRequestPayload
+                                                            .Kind.feature
+                                                    FeedbackKind.Feedback ->
+                                                        FeedbackSubmittedRequestPayload
+                                                            .Kind.feedback
+                                                },
                                                 title = request.transition.title,
                                                 description =
                                                     request.transition.description,
@@ -527,12 +539,12 @@ class TransitionTransportMachine(
                                                 )
                                             )
                                         )
-                                    is BugReportSubmittedResponse ->
+                                    is FeedbackSubmittedResponse ->
                                         Transition(
                                             State.Succeeded(
                                                 Result.User(
                                                     UserTransitionResult
-                                                        .BugReportSubmitted(
+                                                        .FeedbackSubmitted(
                                                             issueUrl =
                                                                 actual.payload
                                                                     .issueUrl
@@ -540,7 +552,16 @@ class TransitionTransportMachine(
                                                             issueNumber =
                                                                 actual.payload
                                                                     .issueNumber
-                                                                    .toInt()
+                                                                    .toInt(),
+                                                            kind =
+                                                                FeedbackKind
+                                                                    .fromWireValue(
+                                                                        actual.payload
+                                                                            .kind.value
+                                                                    ),
+                                                            supportId =
+                                                                actual.payload
+                                                                    .supportId
                                                         )
                                                 )
                                             )

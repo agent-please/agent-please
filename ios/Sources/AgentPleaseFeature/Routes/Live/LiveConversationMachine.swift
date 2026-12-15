@@ -1411,7 +1411,7 @@ public final class LiveConversationMachine {
 
     public nonisolated enum TransportEvent: Equatable, Sendable {
         case audio(Data)
-        case toolCall(BugReportMachine.ToolCall)
+        case toolCall(FeedbackMachine.ToolCall)
         case remoteAudioStarted
         case transcript(Transcript)
         case userSpeechStarted
@@ -1471,7 +1471,7 @@ public final class LiveConversationMachine {
         case sendAudio(Data)
         case sendText(String)
         case sendToolResponse(ToolResponse)
-        case emitToolCall(BugReportMachine.ToolCall)
+        case emitToolCall(FeedbackMachine.ToolCall)
         case sendVideo(Data, mimeType: String)
         case playAudio(Data)
         case flushAudio
@@ -1687,7 +1687,7 @@ public final class LiveConversationMachine {
     public let userID: String
     public private(set) var state: State
     public var onToolCall:
-        (@MainActor (BugReportMachine.ToolCall) -> Void)?
+        (@MainActor (FeedbackMachine.ToolCall) -> Void)?
 
     private let actors: Actors
     private var context = Context()
@@ -2056,9 +2056,14 @@ public final class LiveConversationMachine {
                                     let arguments = message["arguments"]
                                         as? [String: Any]
                                     transportEventValue = .toolCall(
-                                        BugReportMachine.ToolCall(
+                                        FeedbackMachine.ToolCall(
                                             name: name,
                                             callId: callId,
+                                            kind: FeedbackKind(
+                                                rawValue:
+                                                    arguments?["kind"]
+                                                    as? String ?? ""
+                                            ) ?? .feedback,
                                             title: arguments?["title"]
                                                 as? String ?? "",
                                             description:
@@ -2190,9 +2195,14 @@ public final class LiveConversationMachine {
                                     arguments = parsed
                                 }
                                 transportEventValue = .toolCall(
-                                    BugReportMachine.ToolCall(
+                                    FeedbackMachine.ToolCall(
                                         name: name,
                                         callId: callId,
+                                        kind: FeedbackKind(
+                                            rawValue:
+                                                arguments["kind"]
+                                                as? String ?? ""
+                                        ) ?? .feedback,
                                         title: arguments["title"]
                                             as? String ?? "",
                                         description:
@@ -2335,11 +2345,16 @@ public final class LiveConversationMachine {
                                     arguments = parsed
                                 }
                                 transportEventValue = .toolCall(
-                                    BugReportMachine.ToolCall(
+                                    FeedbackMachine.ToolCall(
                                         name: name,
                                         callId: callId,
                                         contentId: toolUse["contentId"]
                                             as? String,
+                                        kind: FeedbackKind(
+                                            rawValue:
+                                                arguments["kind"]
+                                                as? String ?? ""
+                                        ) ?? .feedback,
                                         title: arguments["title"]
                                             as? String ?? "",
                                         description:
@@ -3345,22 +3360,32 @@ public final class AWSConnectionResource: @unchecked Sendable {
                         "tools": [
                             [
                                 "toolSpec": [
-                                    "name": "report_bug",
-                                    "description": "Create a bug report for the Agent Please team. Use only when the user explicitly asks to report a bug or issue. Collect a short title and a detailed description first. The user will review and confirm the report before it is submitted. The report is posted as a public GitHub issue, so it must not include sensitive information.",
+                                    "name": "submit_feedback",
+                                    "description": "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information.",
                                     "inputSchema": [
                                         "json": [
                                             "type": "object",
                                             "properties": [
+                                                "kind": [
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "bug",
+                                                        "feature",
+                                                        "feedback",
+                                                    ],
+                                                    "description": "The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else.",
+                                                ],
                                                 "title": [
                                                     "type": "string",
                                                     "description": "A short, specific issue title, at most 200 characters.",
                                                 ],
                                                 "description": [
                                                     "type": "string",
-                                                    "description": "What happened, including steps to reproduce, expected behavior, and actual behavior.",
+                                                    "description": "What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant.",
                                                 ],
                                             ],
                                             "required": [
+                                                "kind",
                                                 "title",
                                                 "description",
                                             ],

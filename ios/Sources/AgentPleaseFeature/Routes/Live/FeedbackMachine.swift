@@ -1,13 +1,33 @@
 import Foundation
 import Observation
 
+public nonisolated enum FeedbackKind: String, CaseIterable, Equatable, Hashable, Sendable {
+    case bug
+    case feature
+    case feedback
+
+    public var displayName: String {
+        switch self {
+        case .bug:
+            "Bug report"
+        case .feature:
+            "Feature request"
+        case .feedback:
+            "General feedback"
+        }
+    }
+
+    public var label: String { displayName }
+}
+
 @MainActor
 @Observable
-public final class BugReportMachine {
+public final class FeedbackMachine {
     public nonisolated struct ToolCall: Equatable, Sendable {
         public let name: String
         public let callId: String
         public let contentId: String?
+        public let kind: FeedbackKind
         public let title: String
         public let description: String
 
@@ -15,19 +35,26 @@ public final class BugReportMachine {
             name: String,
             callId: String,
             contentId: String? = nil,
+            kind: FeedbackKind,
             title: String,
             description: String
         ) {
             self.name = name
             self.callId = callId
             self.contentId = contentId
+            self.kind = kind
             self.title = title
             self.description = description
         }
     }
 
     public nonisolated enum ToolResolution: Equatable, Sendable {
-        case submitted(issueUrl: String, issueNumber: Int)
+        case submitted(
+            issueUrl: String,
+            issueNumber: Int,
+            kind: FeedbackKind,
+            supportId: String
+        )
         case cancelled
         case failed(message: String)
     }
@@ -36,18 +63,34 @@ public final class BugReportMachine {
         case closed
         case editing
         case submitting
-        case submitted(issueUrl: String, issueNumber: Int)
+        case submitted(
+            issueUrl: String,
+            issueNumber: Int,
+            kind: FeedbackKind,
+            supportId: String
+        )
         case failed(message: String)
     }
 
     public nonisolated enum Event: Equatable, Sendable {
-        case opened(title: String, description: String, toolCall: ToolCall?)
+        case opened(
+            kind: FeedbackKind,
+            title: String,
+            description: String,
+            toolCall: ToolCall?
+        )
+        case kindChanged(FeedbackKind)
         case titleChanged(String)
         case descriptionChanged(String)
         case submitRequested
         case cancelRequested
         case dismissed
-        case submitSucceeded(issueUrl: String, issueNumber: Int)
+        case submitSucceeded(
+            issueUrl: String,
+            issueNumber: Int,
+            kind: FeedbackKind,
+            supportId: String
+        )
         case submitFailed(message: String)
     }
 
@@ -60,17 +103,20 @@ public final class BugReportMachine {
         public var state: State
         public var title: String
         public var description: String
+        public var kind: FeedbackKind
         public var toolCall: ToolCall?
 
         public init(
             state: State = .closed,
             title: String = "",
             description: String = "",
+            kind: FeedbackKind = .feedback,
             toolCall: ToolCall? = nil
         ) {
             self.state = state
             self.title = title
             self.description = description
+            self.kind = kind
             self.toolCall = toolCall
         }
     }
@@ -88,6 +134,7 @@ public final class BugReportMachine {
     public private(set) var state: State = .closed
     public private(set) var title = ""
     public private(set) var description = ""
+    public private(set) var kind: FeedbackKind = .feedback
 
     private let userID: String
     private let transport: TransitionTransport
@@ -120,6 +167,7 @@ public final class BugReportMachine {
                 state: state,
                 title: title,
                 description: description,
+                kind: kind,
                 toolCall: toolCall
             ),
             on: event
@@ -127,6 +175,7 @@ public final class BugReportMachine {
         state = transition.snapshot.state
         title = transition.snapshot.title
         description = transition.snapshot.description
+        kind = transition.snapshot.kind
         toolCall = transition.snapshot.toolCall
         if let effect = transition.effect {
             run(effect)
@@ -139,11 +188,20 @@ public final class BugReportMachine {
     ) -> Transition {
         var next = snapshot
         switch event {
-        case let .opened(title, description, toolCall):
+        case let .opened(kind, title, description, toolCall):
             next.state = .editing
+            next.kind = kind
             next.title = title
             next.description = description
             next.toolCall = toolCall
+        case let .kindChanged(value):
+            switch snapshot.state {
+            case .editing, .submitting, .failed:
+                break
+            default:
+                return Transition(snapshot: snapshot)
+            }
+            next.kind = value
         case let .titleChanged(value):
             guard snapshot.state == .editing || snapshot.state == .submitting
             else {
@@ -180,11 +238,11 @@ public final class BugReportMachine {
             else {
                 next.state = .failed(
                     message: trimmedTitle.isEmpty
-                        ? "Add a short title for the bug."
+                        ? "Add a short title for your feedback."
                         : trimmedTitle.count > 200
                             ? "The title must be 200 characters or fewer."
                             : trimmedDescription.isEmpty
-                                ? "Describe what happened."
+                                ? "Describe your feedback."
                                 : "The description must be 20,000 characters or fewer."
                 )
                 return Transition(snapshot: next)
@@ -193,11 +251,19 @@ public final class BugReportMachine {
             next.description = trimmedDescription
             next.state = .submitting
             return Transition(snapshot: next, effect: .submit)
-        case let .submitSucceeded(issueUrl, issueNumber):
+        case let .submitSucceeded(
+            issueUrl,
+            issueNumber,
+            kind,
+            supportId
+        ):
             next.state = .submitted(
                 issueUrl: issueUrl,
-                issueNumber: issueNumber
+                issueNumber: issueNumber,
+                kind: kind,
+                supportId: supportId
             )
+            next.kind = kind
             if let toolCall = snapshot.toolCall {
                 return Transition(
                     snapshot: next,
@@ -205,7 +271,9 @@ public final class BugReportMachine {
                         toolCall,
                         .submitted(
                             issueUrl: issueUrl,
-                            issueNumber: issueNumber
+                            issueNumber: issueNumber,
+                            kind: kind,
+                            supportId: supportId
                         )
                     )
                 )
@@ -241,12 +309,14 @@ public final class BugReportMachine {
         switch effect {
         case .submit:
             submitTask?.cancel()
+            let kind = kind
             let title = title
             let description = description
             submitTask = Task { [userID, transport, appVersion] in
                 do {
                     let result = try await transport.perform(
-                        .bugReportSubmitted(
+                        .feedbackSubmitted(
+                            kind: kind,
                             title: title,
                             description: description,
                             platform: "ios",
@@ -254,21 +324,25 @@ public final class BugReportMachine {
                         ),
                         userID: userID
                     )
-                    guard case let .bugReportSubmitted(
+                    guard case let .feedbackSubmitted(
                         issueUrl,
-                        issueNumber
+                        issueNumber,
+                        kind,
+                        supportId
                     ) = result else {
                         throw AgentPleaseAPIError(
                             statusCode: 200,
                             body: nil,
                             message:
-                                "The bug report response was invalid."
+                                "The feedback response was invalid."
                         )
                     }
                     send(
                         .submitSucceeded(
                             issueUrl: issueUrl,
-                            issueNumber: issueNumber
+                            issueNumber: issueNumber,
+                            kind: kind,
+                            supportId: supportId
                         )
                     )
                 } catch {

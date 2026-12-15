@@ -13,6 +13,10 @@ import type {
   DecisionJsonValue,
   DecisionQuestions
 } from './routes/user/_components/thinking/decisionProviderMachine.js';
+import {
+  FEEDBACK_KINDS,
+  type FeedbackKind
+} from './routes/user/_components/feedbackTool.js';
 
 export type TransitionRequest =
   | {
@@ -32,8 +36,9 @@ export type TransitionRequest =
     }
   | { type: 'account.delete'; payload: Record<string, never> }
   | {
-      type: 'bug.report.submitted';
+      type: 'feedback.submitted';
       payload: {
+        kind: FeedbackKind;
         title: string;
         description: string;
         platform: string;
@@ -264,8 +269,8 @@ export const transitionRequestMachine = setup({
         },
         {
           guard: ({ context }) =>
-            context.envelope?.type === 'bug.report.submitted',
-          target: 'validatingBugReport'
+            context.envelope?.type === 'feedback.submitted',
+          target: 'validatingFeedback'
         },
         {
           guard: ({ context }) => context.envelope?.type === 'session.ended',
@@ -537,11 +542,12 @@ export const transitionRequestMachine = setup({
         { target: 'invalid' }
       ]
     },
-    validatingBugReport: {
+    validatingFeedback: {
       always: [
         {
           guard: ({ context }) => {
             const payload = context.envelope?.payload ?? {};
+            const kind = payload.kind;
             const title = payload.title;
             const description = payload.description;
             const platform = payload.platform;
@@ -549,6 +555,8 @@ export const transitionRequestMachine = setup({
             const invalidControlCharacters =
               /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
             return (
+              typeof kind === 'string' &&
+              (FEEDBACK_KINDS as readonly string[]).includes(kind) &&
               typeof title === 'string' &&
               title.trim().length > 0 &&
               title.trim().length <= 200 &&
@@ -577,8 +585,9 @@ export const transitionRequestMachine = setup({
                   ? payload.appVersion.trim()
                   : undefined;
               return {
-                type: 'bug.report.submitted',
+                type: 'feedback.submitted',
                 payload: {
+                  kind: payload.kind as FeedbackKind,
                   title: (payload.title as string).trim(),
                   description: (payload.description as string).trim(),
                   platform: (payload.platform as string).trim(),

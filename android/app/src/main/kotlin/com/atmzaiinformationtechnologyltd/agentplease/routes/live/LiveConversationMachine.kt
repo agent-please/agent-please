@@ -123,7 +123,7 @@ class LiveConversationMachine(
         fun sendText(text: String)
 
         fun sendToolResponse(
-            response: BugReportMachine.ToolResponse
+            response: FeedbackMachine.ToolResponse
         ) = Unit
 
         suspend fun interrupt()
@@ -139,7 +139,7 @@ class LiveConversationMachine(
             val payload: ByteArray
         ) : TransportEvent
         data class ToolCall(
-            val call: BugReportMachine.ToolCall
+            val call: FeedbackMachine.ToolCall
         ) : TransportEvent
         data class Closed(
             val reason: String?
@@ -270,7 +270,7 @@ class LiveConversationMachine(
             val mimeType: String
         ) : Effect
         data class EmitToolCall(
-            val call: BugReportMachine.ToolCall
+            val call: FeedbackMachine.ToolCall
         ) : Effect
         data object Interrupt : Effect
         data object End : Effect
@@ -308,7 +308,7 @@ class LiveConversationMachine(
     val state: StateFlow<State> = _state.asStateFlow()
 
     private var transport: Transport? = null
-    var onToolCall: ((BugReportMachine.ToolCall) -> Unit)? = null
+    var onToolCall: ((FeedbackMachine.ToolCall) -> Unit)? = null
     private var transportEventsJob: Job? = null
     private var microphoneJob: Job? = null
     private var initialContext: String? = initialContext
@@ -337,7 +337,7 @@ class LiveConversationMachine(
     }
 
     fun sendToolResponse(
-        response: BugReportMachine.ToolResponse
+        response: FeedbackMachine.ToolResponse
     ) {
         transport?.sendToolResponse(response)
     }
@@ -756,7 +756,7 @@ class LiveConversationMachine(
                                     "The live provider reported an error."
                                 var errorRetryable = false
                                 var toolCall:
-                                    BugReportMachine.ToolCall? = null
+                                    FeedbackMachine.ToolCall? = null
                                 val text =
                                     on.payload.decodeToString()
                                 val isAws =
@@ -854,12 +854,22 @@ class LiveConversationMachine(
                                                     callId != null
                                                 ) {
                                                     toolCall =
-                                                        BugReportMachine
+                                                        FeedbackMachine
                                                             .ToolCall(
                                                                 name = name,
                                                                 callId = callId,
                                                                 contentId =
                                                                     contentId,
+                                                                kind =
+                                                                    FeedbackKind
+                                                                        .fromWireValue(
+                                                                            arguments
+                                                                                ?.get(
+                                                                                    "kind"
+                                                                                )
+                                                                                ?.jsonPrimitive
+                                                                                ?.contentOrNull
+                                                                        ),
                                                                 title =
                                                                     arguments
                                                                         ?.get(
@@ -969,10 +979,20 @@ class LiveConversationMachine(
                                                 callId != null
                                             ) {
                                                 toolCall =
-                                                    BugReportMachine
+                                                    FeedbackMachine
                                                         .ToolCall(
                                                             name = name,
                                                             callId = callId,
+                                                            kind =
+                                                                FeedbackKind
+                                                                    .fromWireValue(
+                                                                        arguments
+                                                                            ?.get(
+                                                                                "kind"
+                                                                            )
+                                                                            ?.jsonPrimitive
+                                                                            ?.contentOrNull
+                                                                    ),
                                                             title =
                                                                 arguments
                                                                     ?.get(
@@ -1022,10 +1042,20 @@ class LiveConversationMachine(
                                                 callId != null
                                             ) {
                                                 toolCall =
-                                                    BugReportMachine
+                                                    FeedbackMachine
                                                         .ToolCall(
                                                             name = name,
                                                             callId = callId,
+                                                            kind =
+                                                                FeedbackKind
+                                                                    .fromWireValue(
+                                                                        arguments
+                                                                            ?.get(
+                                                                                "kind"
+                                                                            )
+                                                                            ?.jsonPrimitive
+                                                                            ?.contentOrNull
+                                                                    ),
                                                             title =
                                                                 arguments
                                                                     ?.get(
@@ -1638,7 +1668,7 @@ private sealed interface OutboundAwsEvent {
     data class Audio(val pcm16: ByteArray) : OutboundAwsEvent
     data class Text(val text: String) : OutboundAwsEvent
     data class ToolResponse(
-        val response: BugReportMachine.ToolResponse
+        val response: FeedbackMachine.ToolResponse
     ) : OutboundAwsEvent
     data object Interrupt : OutboundAwsEvent
     data object End : OutboundAwsEvent
@@ -1669,22 +1699,27 @@ private val awsPromptStartJson =
             "tools": [
               {
                 "toolSpec": {
-                  "name": "report_bug",
-                  "description": "Create a bug report for the Agent Please team. Use only when the user explicitly asks to report a bug or issue. Collect a short title and a detailed description first. The user will review and confirm the report before it is submitted. The report is posted as a public GitHub issue, so it must not include sensitive information.",
+                  "name": "submit_feedback",
+                  "description": "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information.",
                   "inputSchema": {
                     "json": {
                       "type": "object",
                       "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["bug", "feature", "feedback"],
+                          "description": "The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else."
+                        },
                         "title": {
                           "type": "string",
                           "description": "A short, specific issue title, at most 200 characters."
                         },
                         "description": {
                           "type": "string",
-                          "description": "What happened, including steps to reproduce, expected behavior, and actual behavior."
+                          "description": "What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant."
                         }
                       },
-                      "required": ["title", "description"]
+                      "required": ["kind", "title", "description"]
                     }
                   }
                 }
@@ -2483,7 +2518,7 @@ fun liveConversationActors(
                         }
 
                         override fun sendToolResponse(
-                            response: BugReportMachine.ToolResponse
+                            response: FeedbackMachine.ToolResponse
                         ) {
                             val name =
                                 JsonPrimitive(response.name).toString()
@@ -3294,7 +3329,7 @@ fun liveConversationActors(
                         }
 
                         override fun sendToolResponse(
-                            response: BugReportMachine.ToolResponse
+                            response: FeedbackMachine.ToolResponse
                         ) {
                             outbound.trySend(
                                 OutboundAwsEvent.ToolResponse(response)
@@ -3431,7 +3466,7 @@ fun liveConversationActors(
                         }
 
                         override fun sendToolResponse(
-                            response: BugReportMachine.ToolResponse
+                            response: FeedbackMachine.ToolResponse
                         ) {
                             if (dataChannel.state() !=
                                 DataChannel.State.OPEN

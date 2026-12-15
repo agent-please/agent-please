@@ -1,29 +1,39 @@
 import SwiftUI
 
-public struct BugReportSheet: View {
-    @Bindable private var machine: BugReportMachine
+public struct FeedbackSheet: View {
+    @Bindable private var machine: FeedbackMachine
 
-    public init(machine: BugReportMachine) {
+    public init(machine: FeedbackMachine) {
         self.machine = machine
     }
 
     public var body: some View {
         NavigationStack {
             Group {
-                if case let .submitted(issueUrl, issueNumber) =
-                    machine.state
+                if case let .submitted(
+                    issueUrl,
+                    issueNumber,
+                    _,
+                    supportId
+                ) = machine.state
                 {
                     VStack(spacing: 16) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 44))
                             .foregroundStyle(BrandTheme.accent)
-                        Text("Bug report submitted")
+                        Text("Feedback submitted")
                             .font(.title2.weight(.semibold))
                         Text(
-                            "Thanks — Agent P sent the report to the team."
+                            "Thanks — Agent P sent your feedback to the team."
                         )
                         .multilineTextAlignment(.center)
                         .foregroundStyle(BrandTheme.secondaryText)
+                        Text("Support reference: \(supportId)")
+                            .font(.footnote)
+                            .foregroundStyle(BrandTheme.secondaryText)
+                            .accessibilityIdentifier(
+                                "feedback-support-reference"
+                            )
                         if let url = URL(string: issueUrl) {
                             Link(
                                 "View issue #\(issueNumber)",
@@ -39,6 +49,28 @@ public struct BugReportSheet: View {
                 } else {
                     Form {
                         Section {
+                            Picker(
+                                "Type",
+                                selection: Binding(
+                                    get: { machine.kind },
+                                    set: {
+                                        machine.send(
+                                            .kindChanged($0)
+                                        )
+                                    }
+                                )
+                            ) {
+                                ForEach(
+                                    FeedbackKind.allCases,
+                                    id: \.self
+                                ) { kind in
+                                    Text(kind.displayName)
+                                        .tag(kind)
+                                }
+                            }
+                            .accessibilityIdentifier(
+                                "feedback-kind"
+                            )
                             TextField(
                                 "Title",
                                 text: Binding(
@@ -51,7 +83,7 @@ public struct BugReportSheet: View {
                                 )
                             )
                             .accessibilityIdentifier(
-                                "bug-report-title"
+                                "feedback-title"
                             )
                             TextEditor(
                                 text: Binding(
@@ -65,13 +97,13 @@ public struct BugReportSheet: View {
                             )
                             .frame(minHeight: 140)
                             .accessibilityIdentifier(
-                                "bug-report-description"
+                                "feedback-description"
                             )
                         } header: {
-                            Text("What happened?")
+                            Text("Tell us more")
                         } footer: {
                             Text(
-                                "Agent P collected these details from your conversation. You can edit them before submitting. The report will be posted as a public GitHub issue, so do not include sensitive information."
+                                "Review and edit these details before submitting. Feedback is posted as a public GitHub issue, so do not include sensitive information."
                             )
                         }
 
@@ -82,12 +114,12 @@ public struct BugReportSheet: View {
                                         BrandTheme.errorText
                                     )
                                     .accessibilityIdentifier(
-                                        "bug-report-error"
+                                        "feedback-error"
                                     )
                             }
                         }
                     }
-                    .navigationTitle("Report a bug")
+                    .navigationTitle("Send feedback")
                     .toolbar {
                         ToolbarItem(
                             placement: .cancellationAction
@@ -106,7 +138,7 @@ public struct BugReportSheet: View {
                                     machine.send(.submitRequested)
                                 }
                                 .accessibilityIdentifier(
-                                    "bug-report-submit"
+                                    "feedback-submit"
                                 )
                             }
                         }
@@ -117,8 +149,8 @@ public struct BugReportSheet: View {
     }
 }
 
-#Preview("Bug report") {
-    BugReportSheet(
-        machine: BugReportMachine(userID: "preview-user")
+#Preview("Send feedback") {
+    FeedbackSheet(
+        machine: FeedbackMachine(userID: "preview-user")
     )
 }

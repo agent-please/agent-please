@@ -279,16 +279,49 @@ struct LiveTransportTests {
         #expect(userAudioStart?["contentName"] as? String == "audio")
     }
 
+    @Test func bedrockPreambleDeclaresTheFeedbackTool() throws {
+        let events = try AWSConnectionResource.preambleEvents(
+            promptName: "prompt",
+            audioContentName: "audio",
+            systemContentName: "system",
+            systemInstructions: nil
+        )
+        let promptStart = try eventPayload(events[1])["promptStart"]
+            as? [String: Any]
+        let toolConfiguration = promptStart?["toolConfiguration"]
+            as? [String: Any]
+        let tools = toolConfiguration?["tools"] as? [[String: Any]]
+        let toolSpec = tools?.first?["toolSpec"] as? [String: Any]
+
+        #expect(toolSpec?["name"] as? String == "submit_feedback")
+
+        let inputSchema = toolSpec?["inputSchema"] as? [String: Any]
+        let schema = inputSchema?["json"] as? [String: Any]
+        let properties = schema?["properties"] as? [String: Any]
+        let kind = properties?["kind"] as? [String: Any]
+        #expect(kind?["enum"] as? [String] == [
+            "bug",
+            "feature",
+            "feedback",
+        ])
+        #expect(schema?["required"] as? [String] == [
+            "kind",
+            "title",
+            "description",
+        ])
+    }
+
     @Test func toolCallsAreParsedAcrossProviders() {
         let relay = frameTransition(
             from: .listening(relaySession()),
             session: relaySession(),
-            json: #"{"type":"tool_call","name":"report_bug","callId":"call-1","arguments":{"title":"Bug title","description":"Bug description"}}"#
+            json: #"{"type":"tool_call","name":"submit_feedback","callId":"call-1","arguments":{"kind":"bug","title":"Bug title","description":"Bug description"}}"#
         )
         #expect(relay.effect == .emitToolCall(
-            BugReportMachine.ToolCall(
-                name: "report_bug",
+            FeedbackMachine.ToolCall(
+                name: "submit_feedback",
                 callId: "call-1",
+                kind: .bug,
                 title: "Bug title",
                 description: "Bug description"
             )
@@ -297,29 +330,31 @@ struct LiveTransportTests {
         let realtime = frameTransition(
             from: .listening(realtimeSession()),
             session: realtimeSession(),
-            json: #"{"type":"response.function_call_arguments.done","name":"report_bug","call_id":"call-2","arguments":"{\"title\":\"Bug title\",\"description\":\"Bug description\"}"}"#
+            json: #"{"type":"response.function_call_arguments.done","name":"submit_feedback","call_id":"call-2","arguments":"{\"kind\":\"feature\",\"title\":\"Feature title\",\"description\":\"Feature description\"}"}"#
         )
         #expect(realtime.effect == .emitToolCall(
-            BugReportMachine.ToolCall(
-                name: "report_bug",
+            FeedbackMachine.ToolCall(
+                name: "submit_feedback",
                 callId: "call-2",
-                title: "Bug title",
-                description: "Bug description"
+                kind: .feature,
+                title: "Feature title",
+                description: "Feature description"
             )
         ))
 
         let bedrock = frameTransition(
             from: .listening(bedrockSession()),
             session: bedrockSession(),
-            json: #"{"event":{"toolUse":{"toolName":"report_bug","toolUseId":"call-3","contentId":"content-3","content":"{\"title\":\"Bug title\",\"description\":\"Bug description\"}"}}}"#
+            json: #"{"event":{"toolUse":{"toolName":"submit_feedback","toolUseId":"call-3","contentId":"content-3","content":"{\"kind\":\"feedback\",\"title\":\"Feedback title\",\"description\":\"Feedback description\"}"}}}"#
         )
         #expect(bedrock.effect == .emitToolCall(
-            BugReportMachine.ToolCall(
-                name: "report_bug",
+            FeedbackMachine.ToolCall(
+                name: "submit_feedback",
                 callId: "call-3",
                 contentId: "content-3",
-                title: "Bug title",
-                description: "Bug description"
+                kind: .feedback,
+                title: "Feedback title",
+                description: "Feedback description"
             )
         ))
     }

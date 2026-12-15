@@ -7,12 +7,13 @@ import {
 } from 'xstate';
 import type { ActorRefFrom } from 'xstate';
 import {
-  BUG_REPORT_TOOL_DESCRIPTION,
-  BUG_REPORT_TOOL_NAME,
-  BUG_REPORT_TOOL_PARAMETERS,
-  type BugReportToolCall,
-  type BugReportToolResponse
-} from './bugReportTool.js';
+  FEEDBACK_TOOL_DESCRIPTION,
+  FEEDBACK_TOOL_NAME,
+  FEEDBACK_TOOL_PARAMETERS,
+  parseFeedbackToolArguments,
+  type FeedbackToolCall,
+  type FeedbackToolResponse
+} from './feedbackTool.js';
 
 export const LIVE_PROVIDERS = [
   'vertex-gemini',
@@ -275,7 +276,7 @@ export type LiveTransportEvent =
   | { type: 'opened' }
   | { type: 'message'; payload: Uint8Array }
   | { type: 'audio-started' }
-  | { type: 'tool-call'; call: BugReportToolCall }
+  | { type: 'tool-call'; call: FeedbackToolCall }
   | { type: 'closed'; reason: string | null }
   | {
       type: 'failed';
@@ -289,7 +290,7 @@ export type CameraFacingMode = 'user' | 'environment';
 
 export type LiveConversationActorCommand =
   | { type: 'requestPermission' }
-  | { type: 'sendToolResponse'; response: BugReportToolResponse }
+  | { type: 'sendToolResponse'; response: FeedbackToolResponse }
   | {
       type: 'createSession';
       excludedProviders: LiveProvider[];
@@ -340,8 +341,8 @@ export type LiveConversationEvent =
   | { type: 'transport.opened' }
   | { type: 'transport.message'; payload: Uint8Array }
   | { type: 'transport.audioStarted' }
-  | { type: 'transport.toolCall'; call: BugReportToolCall }
-  | { type: 'bugReport.toolCallHandled' }
+  | { type: 'transport.toolCall'; call: FeedbackToolCall }
+  | { type: 'feedback.toolCallHandled' }
   | { type: 'transport.closed'; reason: string | null }
   | {
       type: 'transport.failed';
@@ -391,7 +392,7 @@ export interface LiveConversationContext {
   visualError: string | null;
   cameraFacingMode: CameraFacingMode;
   assistantAudioStarted: boolean;
-  pendingToolCall: BugReportToolCall | null;
+  pendingToolCall: FeedbackToolCall | null;
   initialContext: string | null;
   pendingContext: string | null;
   conversationStartedAt: number | null;
@@ -814,7 +815,7 @@ export const liveConversationMachine = setup({
                       typeof toolUseRecord.contentId === 'string'
                         ? toolUseRecord.contentId
                         : undefined,
-                    arguments: argumentsValue
+                    arguments: parseFeedbackToolArguments(argumentsValue)
                   }
                 });
               }
@@ -874,7 +875,7 @@ export const liveConversationMachine = setup({
                 call: {
                   name: root.name,
                   callId,
-                  arguments: root.arguments ?? {}
+                  arguments: parseFeedbackToolArguments(root.arguments)
                 }
               });
             }
@@ -899,7 +900,7 @@ export const liveConversationMachine = setup({
               call: {
                 name: root.name,
                 callId: root.call_id,
-                arguments: argumentsValue
+                arguments: parseFeedbackToolArguments(argumentsValue)
               }
             });
             return;
@@ -1049,7 +1050,7 @@ export const liveConversationMachine = setup({
           event.type === 'transport.toolCall' ? event.call : null
       })
     },
-    'bugReport.toolCallHandled': {
+    'feedback.toolCallHandled': {
       actions: assign({ pendingToolCall: () => null })
     }
   },
@@ -2345,7 +2346,7 @@ export interface LiveTransportConnection {
   sendAudio(pcm16: Uint8Array): void;
   sendVideo?(video: Uint8Array, mimeType: string): void;
   sendText(text: string): void;
-  sendToolResponse(response: BugReportToolResponse): void;
+  sendToolResponse(response: FeedbackToolResponse): void;
   interrupt(): Promise<void>;
   end(): Promise<void>;
   close(): void;
@@ -2550,7 +2551,7 @@ export function createRelayWebSocketTransport(
         sendText(text: string) {
           lifecycle.send({ type: 'send', payload: { type: 'input_text', text } });
         },
-        sendToolResponse(response: BugReportToolResponse) {
+        sendToolResponse(response: FeedbackToolResponse) {
           lifecycle.send({
             type: 'send',
             payload: {
@@ -2735,10 +2736,10 @@ export function createAwsWebSocketTransport(
               tools: [
                 {
                   toolSpec: {
-                    name: BUG_REPORT_TOOL_NAME,
-                    description: BUG_REPORT_TOOL_DESCRIPTION,
+                    name: FEEDBACK_TOOL_NAME,
+                    description: FEEDBACK_TOOL_DESCRIPTION,
                     inputSchema: {
-                      json: BUG_REPORT_TOOL_PARAMETERS
+                      json: FEEDBACK_TOOL_PARAMETERS
                     }
                   }
                 }
@@ -2986,7 +2987,7 @@ export function createAwsWebSocketTransport(
         sendText(text: string) {
           lifecycle.send({ type: 'text', contentName: createId(), content: text });
         },
-        sendToolResponse(response: BugReportToolResponse) {
+        sendToolResponse(response: FeedbackToolResponse) {
           enqueue({
             event: {
               toolResult: {
@@ -3256,7 +3257,7 @@ export async function prepareWebRtcSession(
         sendText(text: string) {
           lifecycle.send({ type: 'text', content: text });
         },
-        sendToolResponse(response: BugReportToolResponse) {
+        sendToolResponse(response: FeedbackToolResponse) {
           send({
             type: 'conversation.item.create',
             item: {

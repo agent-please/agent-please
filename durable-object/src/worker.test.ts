@@ -19,6 +19,84 @@ import {
 
 const transitionBaseUrl = 'https://agentp.lease/user';
 
+function mcpEvent(payload: unknown): Response {
+  return new Response(
+    `event: message\ndata: ${JSON.stringify(payload)}\n\n`,
+    {
+      status: 200,
+      headers: {
+        'content-type': 'text/event-stream',
+        'mcp-session-id': 'test-session'
+      }
+    }
+  );
+}
+
+function hostedMcpResponse(url: string, body: string): Response {
+  if (url.endsWith('/access_tokens')) {
+    return Response.json(
+      {
+        token: 'installation-token',
+        expires_at: new Date(
+          Date.now() + 60 * 60 * 1000
+        ).toISOString(),
+        permissions: { issues: 'write' },
+        repository_selection: 'selected'
+      },
+      { status: 201 }
+    );
+  }
+  const request = JSON.parse(body);
+  if (request.method === 'initialize') {
+    return mcpEvent({ jsonrpc: '2.0', id: 1, result: {} });
+  }
+  if (request.method === 'tools/call') {
+    return mcpEvent({
+      jsonrpc: '2.0',
+      id: 2,
+      result: {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              id: 'issue-id',
+              url: 'https://github.com/agent-please/agent-please/issues/42'
+            })
+          }
+        ]
+      }
+    });
+  }
+  throw new Error(`Unexpected MCP method: ${request.method}`);
+}
+
+async function testPrivateKey(): Promise<string> {
+  const keyPair = await crypto.subtle.generateKey(
+    {
+      name: 'RSASSA-PKCS1-v1_5',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256'
+    },
+    true,
+    ['sign', 'verify']
+  );
+  const pkcs8 = await crypto.subtle.exportKey(
+    'pkcs8',
+    keyPair.privateKey
+  );
+  const bytes = new Uint8Array(pkcs8);
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  const base64 = btoa(binary);
+  const lines = base64.match(/.{1,64}/g)?.join('\n') ?? base64;
+  return `-----BEGIN PRIVATE KEY-----\n${lines}\n-----END PRIVATE KEY-----`;
+}
+
+const appPrivateKey = await testPrivateKey();
+
 async function registrationExpectedOrigins(
   environment: typeof env
 ): Promise<string[]> {
@@ -447,7 +525,7 @@ describe('worker transition endpoint', () => {
     });
   });
 
-  test('creates a GitHub issue for an authenticated bug report', async () => {
+  test('creates a GitHub issue for authenticated feedback', async () => {
     const userId = crypto.randomUUID();
     const currentTime = Date.now();
     const cookie = `agent_please_session=${await sealSessionValue(env, {
@@ -460,14 +538,7 @@ describe('worker transition endpoint', () => {
       'fetch',
       async (url: RequestInfo | URL, init?: RequestInit) => {
         requests.push({ url: String(url), init });
-        return Response.json(
-          {
-            number: 42,
-            html_url:
-              'https://github.com/agent-please/agent-please/issues/42'
-          },
-          { status: 201 }
-        );
+        return hostedMcpResponse(String(url), String(init?.body));
       }
     );
 
@@ -477,8 +548,9 @@ describe('worker transition endpoint', () => {
           method: 'POST',
           headers: { 'content-type': 'application/json', cookie },
           body: JSON.stringify({
-            type: 'bug.report.submitted',
+            type: 'feedback.submitted',
             payload: {
+              kind: 'bug',
               title: 'Camera preview is sideways',
               description:
                 'Switching cameras rotates the preview.',
@@ -489,29 +561,41 @@ describe('worker transition endpoint', () => {
         }),
         {
           ...env,
-          GITHUB_ISSUE_TOKEN: 'github-token',
+          GITHUB_APP_ID: 'test-app',
+          GITHUB_APP_INSTALLATION_ID: '123456789',
+          GITHUB_APP_PRIVATE_KEY: appPrivateKey,
           GITHUB_ISSUE_REPOSITORY: 'agent-please/agent-please'
         } as unknown as typeof env,
         currentTime
       );
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        type: 'bug.report.submitted',
+        type: 'feedback.submitted',
         payload: {
           issueNumber: 42,
           issueUrl:
-            'https://github.com/agent-please/agent-please/issues/42'
+            'https://github.com/agent-please/agent-please/issues/42',
+          kind: 'bug',
+          supportId: expect.any(String)
         }
       });
-      expect(requests[0]?.url).toBe(
-        'https://api.github.com/repos/agent-please/agent-please/issues'
+      expect(requests).toHaveLength(3);
+      expect(requests[0]?.url).toContain(
+        'https://api.github.com/app/installations/'
+      );
+      expect(requests[0]?.url).toContain('/access_tokens');
+      expect(requests[1]?.url).toBe(
+        'https://api.githubcopilot.com/mcp/x/issues'
+      );
+      expect(requests[2]?.url).toBe(
+        'https://api.githubcopilot.com/mcp/x/issues'
       );
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  test('rejects bug reports without a session or for another user', async () => {
+  test('rejects feedback without a session or for another user', async () => {
     const userId = crypto.randomUUID();
     const otherUserId = crypto.randomUUID();
     const currentTime = Date.now();
@@ -522,8 +606,9 @@ describe('worker transition endpoint', () => {
     })}`;
 
     const missingSession = await postTransition(userId, {
-      type: 'bug.report.submitted',
+      type: 'feedback.submitted',
       payload: {
+        kind: 'bug',
         title: 'Bug title',
         description: 'Bug description',
         platform: 'ios'
@@ -534,8 +619,9 @@ describe('worker transition endpoint', () => {
     const otherUser = await postTransition(
       otherUserId,
       {
-        type: 'bug.report.submitted',
+        type: 'feedback.submitted',
         payload: {
+          kind: 'bug',
           title: 'Bug title',
           description: 'Bug description',
           platform: 'ios'

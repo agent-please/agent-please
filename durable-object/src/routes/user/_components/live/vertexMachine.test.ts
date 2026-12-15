@@ -13,6 +13,11 @@ import {
   vertexWebSocketEndpoint
 } from './vertexMachine.js';
 import type { LiveWebSocketConnectOptions } from './protocolMachine.js';
+import {
+  FEEDBACK_TOOL_DESCRIPTION,
+  FEEDBACK_TOOL_NAME,
+  FEEDBACK_TOOL_PARAMETERS
+} from '../feedbackTool.js';
 
 function encodePcm16(samples: Int16Array): string {
   const bytes = new Uint8Array(samples.length * 2);
@@ -537,11 +542,11 @@ describe('Vertex protocol mapping', () => {
     });
   });
 
-  test('maps tool responses and declares the bug report tool', () => {
+  test('maps tool responses and declares the feedback tool', () => {
     expect(
       mapClientMessageToVertex({
         type: 'tool_response',
-        name: 'report_bug',
+        name: 'submit_feedback',
         callId: 'call-1',
         response: {
           status: 'submitted',
@@ -553,7 +558,7 @@ describe('Vertex protocol mapping', () => {
         functionResponses: [
           {
             id: 'call-1',
-            name: 'report_bug',
+            name: 'submit_feedback',
             response: {
               status: 'submitted',
               issueUrl: 'https://example.test/issues/42'
@@ -573,25 +578,9 @@ describe('Vertex protocol mapping', () => {
       {
         functionDeclarations: [
           {
-            name: 'report_bug',
-            description:
-              'Create a bug report for the Agent Please team. Use only when the user explicitly asks to report a bug or issue. Collect a short title and a detailed description first. The user will review and confirm the report before it is submitted. The report is posted as a public GitHub issue, so it must not include sensitive information.',
-            parameters: {
-              type: 'object',
-              properties: {
-                title: {
-                  type: 'string',
-                  description:
-                    'A short, specific issue title, at most 200 characters.'
-                },
-                description: {
-                  type: 'string',
-                  description:
-                    'What happened, including steps to reproduce, expected behavior, and actual behavior.'
-                }
-              },
-              required: ['title', 'description']
-            },
+            name: FEEDBACK_TOOL_NAME,
+            description: FEEDBACK_TOOL_DESCRIPTION,
+            parameters: FEEDBACK_TOOL_PARAMETERS,
             behavior: 'BLOCKING'
           }
         ]

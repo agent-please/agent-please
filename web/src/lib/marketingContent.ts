@@ -42,7 +42,7 @@ export const legalPages = {
     title: 'Privacy Policy — Agent Please',
     description:
       'How Agent Please handles passkeys, sessions, live audio and visual context, local transcripts, AI providers, retention, and account deletion.',
-    updatedAt: '2026-12-14'
+    updatedAt: '2026-12-15'
   },
   terms: {
     path: '/terms',
@@ -558,26 +558,26 @@ export const capabilities: Capability[] = [
     ]
   },
   {
-    slug: 'voice-bug-reports',
-    shortTitle: 'Voice bug reports',
-    title: 'Tell Agent P what went wrong',
+    slug: 'voice-feedback',
+    shortTitle: 'Voice feedback',
+    title: 'Tell Agent P what you think',
     summary:
-      'Report a bug during a live conversation. Agent P collects the details, shows you the report for review, and posts it as a public GitHub issue.',
+      'Report a bug, request a feature, or share general feedback during a live conversation. Agent P collects the details, shows them to you for review, and posts the submission as a public GitHub issue.',
     metaDescription:
-      'Agent Please lets you report bugs by voice during a live conversation, review the details, and submit them to the team as a public GitHub issue.',
+      'Agent Please lets you send bug reports, feature requests, and general feedback by voice during a live conversation, review the details, and submit them as a public GitHub issue.',
     status: 'available',
-    art: 'bugReport',
-    updatedAt: '2026-12-14',
+    art: 'feedback',
+    updatedAt: '2026-12-15',
     highlights: [
       {
-        title: 'Speak the details',
+        title: 'Choose the kind of feedback',
         description:
-          'Ask Agent P to report a bug. It collects a short title and a detailed description through the same live conversation.'
+          'Report a bug, request a feature, or share general feedback. Agent P collects the kind, a short title, and a detailed description through the same live conversation.'
       },
       {
         title: 'Review before sending',
         description:
-          'The app opens a native confirmation form with the collected details. Nothing is filed until you submit it.'
+          'The app opens a native confirmation form with the collected details and feedback type. Nothing is filed until you submit it.'
       },
       {
         title: 'Tracked where the work happens',
@@ -588,11 +588,11 @@ export const capabilities: Capability[] = [
     sections: [
       {
         title: 'A tool, not a transcript dump',
-        body: 'The report is a deliberate tool call with a title and description, not an automatic upload of your conversation. The agent waits for the submission result before confirming it.'
+        body: 'Feedback is a deliberate tool call with a kind, title, and description, not an automatic upload of your conversation. The agent waits for the submission result before confirming it.'
       },
       {
         title: 'The token stays server-side',
-        body: 'Clients never receive the GitHub credential. The Worker validates the signed-in session, uses a server-side GitHub credential, and returns the upstream error if GitHub rejects the report.'
+        body: 'Clients never receive the GitHub credential. The Worker validates the signed-in session, uses a server-side GitHub credential, and returns the upstream error if GitHub rejects the feedback.'
       }
     ]
   },

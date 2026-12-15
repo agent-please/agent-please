@@ -17,9 +17,10 @@ import type {
   UserResult
 } from './routes/user/_components/userMachine.js';
 import {
-  submitBugReport,
-  type BugReportResult
-} from './routes/user/_components/bugReportMachine.js';
+  submitFeedback,
+  type FeedbackResult
+} from './routes/user/_components/feedbackMachine.js';
+import type { FeedbackKind } from './routes/user/_components/feedbackTool.js';
 import type { ThinkingProvider } from './routes/user/_components/thinking/thinkingProviderMachine.js';
 import {
   createDecision,
@@ -265,8 +266,11 @@ type DecisionInput = SessionInput & {
   request: DecisionRequest;
 };
 
-type BugReportInput = {
+type FeedbackInput = {
   environment: WorkerEnvironment;
+  supportId: string;
+  userId: string;
+  kind: FeedbackKind;
   title: string;
   description: string;
   platform: string;
@@ -830,11 +834,14 @@ export const workerMachine = setup({
       async ({ input }) =>
         createDecision(input.environment, input.request)
     ),
-    submitBugReport: fromPromise<BugReportResult, BugReportInput>(
+    submitFeedback: fromPromise<FeedbackResult, FeedbackInput>(
       async ({ input }) =>
-        submitBugReport({
+        submitFeedback({
           environment: input.environment,
+          supportId: input.supportId,
+          userId: input.userId,
           draft: {
+            kind: input.kind,
             title: input.title,
             description: input.description,
             platform: input.platform,
@@ -1709,7 +1716,7 @@ export const workerMachine = setup({
             (context.transition?.type === 'session.read' ||
               context.transition?.type === 'account.profile.update' ||
               context.transition?.type === 'account.delete' ||
-              context.transition?.type === 'bug.report.submitted' ||
+              context.transition?.type === 'feedback.submitted' ||
               context.transition?.type === 'live.session.requested' ||
               context.transition?.type === 'thinking.session.requested' ||
               context.transition?.type === 'vision.session.requested' ||
@@ -3130,9 +3137,9 @@ export const workerMachine = setup({
         },
         {
           guard: ({ context }) =>
-            context.transition?.type === 'bug.report.submitted' &&
+            context.transition?.type === 'feedback.submitted' &&
             context.userId === context.sessionCookie?.userId,
-          target: 'submittingBugReport'
+          target: 'submittingFeedback'
         },
         {
           guard: ({ context }) =>
@@ -3886,18 +3893,21 @@ export const workerMachine = setup({
         }
       }
     },
-    submittingBugReport: {
+    submittingFeedback: {
       invoke: {
-        src: 'submitBugReport',
+        src: 'submitFeedback',
         input: ({ context }) => {
           if (
             !context.sessionCookie ||
-            context.transition?.type !== 'bug.report.submitted'
+            context.transition?.type !== 'feedback.submitted'
           ) {
-            throw new Error('A session and bug report are required.');
+            throw new Error('A session and feedback are required.');
           }
           return {
             environment: context.environment,
+            supportId: crypto.randomUUID(),
+            userId: context.sessionCookie.userId,
+            kind: context.transition.payload.kind,
             title: context.transition.payload.title,
             description: context.transition.payload.description,
             platform: context.transition.payload.platform,
@@ -3916,10 +3926,12 @@ export const workerMachine = setup({
               if (result.ok) {
                 return Response.json(
                   {
-                    type: 'bug.report.submitted',
+                    type: 'feedback.submitted',
                     payload: {
                       issueNumber: result.issueNumber,
-                      issueUrl: result.issueUrl
+                      issueUrl: result.issueUrl,
+                      kind: result.kind,
+                      supportId: result.supportId
                     }
                   },
                   { headers: jsonHeaders }
@@ -3927,12 +3939,12 @@ export const workerMachine = setup({
               }
               return Response.json(
                 {
-                  type: 'bug.report.failed',
+                  type: 'feedback.failed',
                   payload: { error: result.error }
                 },
                 {
                   status:
-                    result.error.code === 'bug_report_not_configured' ||
+                    result.error.code === 'feedback_not_configured' ||
                     result.error.retryable
                       ? 503
                       : 400,
@@ -3948,14 +3960,14 @@ export const workerMachine = setup({
             response: ({ event }) =>
               Response.json(
                 {
-                  type: 'bug.report.failed',
+                  type: 'feedback.failed',
                   payload: {
                     error: {
-                      code: 'bug_report_failed',
+                      code: 'feedback_failed',
                       message:
                         event.error instanceof Error
                           ? event.error.message
-                          : 'The bug report could not be submitted.',
+                          : 'The feedback could not be submitted.',
                       retryable: true
                     }
                   }

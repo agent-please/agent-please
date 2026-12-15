@@ -7,6 +7,10 @@ import {
 import { createLiveProviderSession } from './providerSelectionMachine.js';
 import { LiveProviderError } from './protocolMachine.js';
 import type { LiveWebSocketConnectOptions } from './protocolMachine.js';
+import {
+  FEEDBACK_TOOL_DESCRIPTION,
+  FEEDBACK_TOOL_PARAMETERS
+} from '../feedbackTool.js';
 
 type SocketListener = (event: any) => void;
 
@@ -138,7 +142,11 @@ describe('Azure GPT Live sessions', () => {
       String(capturedInit?.body)
     ) as {
       session: {
-        tools?: { name: string }[];
+        tools?: {
+          name: string;
+          description: string;
+          parameters: unknown;
+        }[];
         model: string;
         delegation: { type: string };
         audio: { output: { voice: string } };
@@ -159,7 +167,11 @@ describe('Azure GPT Live sessions', () => {
       },
       transport: { type: 'webrtc', sdp: 'offer-sdp' }
     });
-    expect(requestBody.session.tools?.[0]?.name).toBe('report_bug');
+    expect(requestBody.session.tools?.[0]).toMatchObject({
+      name: 'submit_feedback',
+      description: FEEDBACK_TOOL_DESCRIPTION,
+      parameters: FEEDBACK_TOOL_PARAMETERS
+    });
 
     expect(result.transport).toEqual({
       type: 'webrtc',

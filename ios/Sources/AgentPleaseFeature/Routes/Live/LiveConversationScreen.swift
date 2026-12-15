@@ -14,7 +14,7 @@ public struct LiveConversationScreen: View {
     @State private var draft = ""
     @State private var screenCaptureMachine = ScreenCaptureMachine()
     @State private var cameraMachine = CameraCaptureMachine()
-    @State private var bugReportMachine: BugReportMachine
+    @State private var feedbackMachine: FeedbackMachine
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -27,16 +27,23 @@ public struct LiveConversationScreen: View {
         self.startOnAppear = startOnAppear
         self.initialContext = initialContext
         self.onDismiss = onDismiss
-        let bugReportMachine = BugReportMachine(
+        let feedbackMachine = FeedbackMachine(
             userID: machine.userID
         ) { [machine] call, resolution in
             let payload: [String: Any]
             switch resolution {
-            case let .submitted(issueUrl, issueNumber):
+            case let .submitted(
+                issueUrl,
+                issueNumber,
+                kind,
+                supportId
+            ):
                 payload = [
                     "status": "submitted",
                     "issueUrl": issueUrl,
                     "issueNumber": issueNumber,
+                    "kind": kind.rawValue,
+                    "supportId": supportId,
                 ]
             case .cancelled:
                 payload = ["status": "cancelled"]
@@ -63,8 +70,8 @@ public struct LiveConversationScreen: View {
                 )
             )
         }
-        _bugReportMachine = State(
-            initialValue: bugReportMachine
+        _feedbackMachine = State(
+            initialValue: feedbackMachine
         )
     }
 
@@ -117,10 +124,11 @@ public struct LiveConversationScreen: View {
         .toolbar(.hidden, for: .tabBar)
         #endif
         .onAppear {
-            let bugReport = bugReportMachine
+            let feedback = feedbackMachine
             machine.onToolCall = { call in
-                bugReport.send(
+                feedback.send(
                     .opened(
+                        kind: call.kind,
                         title: call.title,
                         description: call.description,
                         toolCall: call
@@ -133,15 +141,15 @@ public struct LiveConversationScreen: View {
         }
         .sheet(
             isPresented: Binding(
-                get: { bugReportMachine.state != .closed },
+                get: { feedbackMachine.state != .closed },
                 set: { isPresented in
                     if !isPresented {
-                        bugReportMachine.send(.dismissed)
+                        feedbackMachine.send(.dismissed)
                     }
                 }
             )
         ) {
-            BugReportSheet(machine: bugReportMachine)
+            FeedbackSheet(machine: feedbackMachine)
         }
         .task(id: screenCaptureMachine.state) {
             guard case .capturing = screenCaptureMachine.state else {
@@ -389,9 +397,10 @@ public struct LiveConversationScreen: View {
                 }
                 .buttonStyle(BrandSecondaryButton())
 
-                Button("Report a bug") {
-                    bugReportMachine.send(
+                Button("Send feedback") {
+                    feedbackMachine.send(
                         .opened(
+                            kind: .feedback,
                             title: "",
                             description: "",
                             toolCall: nil

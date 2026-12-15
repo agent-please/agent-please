@@ -1301,7 +1301,7 @@ class LiveConversationMachineTest {
     }
 
     @Test
-    fun relayToolCallIsDeliveredToBugReportHandler() = runTest {
+    fun relayToolCallIsDeliveredToFeedbackHandler() = runTest {
         val machine = LiveConversationMachine(
             initialState =
                 LiveConversationMachine.State.Listening(
@@ -1310,7 +1310,7 @@ class LiveConversationMachineTest {
             actors = noopActors,
             scope = this
         )
-        var received: BugReportMachine.ToolCall? = null
+        var received: FeedbackMachine.ToolCall? = null
         machine.onToolCall = { received = it }
 
         machine.send(
@@ -1318,11 +1318,12 @@ class LiveConversationMachineTest {
                 """
                 {
                   "type": "tool_call",
-                  "name": "report_bug",
+                  "name": "submit_feedback",
                   "callId": "call-1",
                   "arguments": {
-                    "title": "Bug title",
-                    "description": "Bug description"
+                    "kind": "feature",
+                    "title": "Feature title",
+                    "description": "Feature description"
                   }
                 }
                 """.trimIndent().encodeToByteArray()
@@ -1331,11 +1332,12 @@ class LiveConversationMachineTest {
         advanceUntilIdle()
 
         assertEquals(
-            BugReportMachine.ToolCall(
-                name = "report_bug",
+            FeedbackMachine.ToolCall(
+                name = "submit_feedback",
                 callId = "call-1",
-                title = "Bug title",
-                description = "Bug description"
+                kind = FeedbackKind.Feature,
+                title = "Feature title",
+                description = "Feature description"
             ),
             received
         )

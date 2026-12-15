@@ -198,7 +198,9 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(844);
   await expect(page.getByRole('button', { name: 'Mute' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Interrupt' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'End' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'End', exact: true })
+  ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Share screen' })
   ).toBeVisible();
@@ -252,7 +254,7 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
   await expect(page.locator('.visual-preview')).toHaveCount(0);
 });
 
-test('voice bug reports open a confirmation form and submit', async ({
+test('voice feedback opens a confirmation form and submits', async ({
   context,
   page
 }) => {
@@ -296,9 +298,10 @@ test('voice bug reports open a confirmation form and submit', async ({
       new MessageEvent('message', {
         data: JSON.stringify({
           type: 'tool_call',
-          name: 'report_bug',
+          name: 'submit_feedback',
           callId: 'call-1',
           arguments: {
+            kind: 'bug',
             title: 'Camera preview is sideways',
             description:
               'Switching cameras rotates the preview.'
@@ -308,16 +311,17 @@ test('voice bug reports open a confirmation form and submit', async ({
     );
   });
 
-  await expect(page.getByTestId('bug-report-title')).toHaveValue(
+  await expect(page.getByTestId('feedback-kind')).toHaveValue('bug');
+  await expect(page.getByTestId('feedback-title')).toHaveValue(
     'Camera preview is sideways'
   );
   await expect(
-    page.getByTestId('bug-report-description')
+    page.getByTestId('feedback-description')
   ).toHaveValue('Switching cameras rotates the preview.');
 
-  await page.getByTestId('bug-report-submit').click();
+  await page.getByTestId('feedback-submit').click();
   await expect(
-    page.getByText('Bug report submitted')
+    page.getByText('Feedback submitted')
   ).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'View issue #42' })
@@ -325,6 +329,9 @@ test('voice bug reports open a confirmation form and submit', async ({
     'href',
     'https://github.com/agent-please/agent-please/issues/42'
   );
+  await expect(
+    page.getByText('Support reference: test-support-id')
+  ).toBeVisible();
 
   const toolResponse = await page.evaluate(() => {
     const socket = (
@@ -338,4 +345,6 @@ test('voice bug reports open a confirmation form and submit', async ({
   });
   expect(toolResponse).toContain('"callId":"call-1"');
   expect(toolResponse).toContain('"status":"submitted"');
+  expect(toolResponse).toContain('"kind":"bug"');
+  expect(toolResponse).toContain('"supportId":"test-support-id"');
 });

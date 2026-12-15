@@ -16,10 +16,10 @@ import {
   type LiveWebSocketConnectOptions
 } from './protocolMachine.js';
 import {
-  BUG_REPORT_TOOL_DESCRIPTION,
-  BUG_REPORT_TOOL_NAME,
-  BUG_REPORT_TOOL_PARAMETERS
-} from '../bugReportTool.js';
+  FEEDBACK_TOOL_DESCRIPTION,
+  FEEDBACK_TOOL_NAME,
+  FEEDBACK_TOOL_PARAMETERS
+} from '../feedbackTool.js';
 export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1';
 
 const AZURE_PROVIDER: LiveProvider = 'azure-gpt-live';
@@ -123,9 +123,9 @@ export const azureMachine = setup({
         tools: [
           {
             type: 'function',
-            name: BUG_REPORT_TOOL_NAME,
-            description: BUG_REPORT_TOOL_DESCRIPTION,
-            parameters: BUG_REPORT_TOOL_PARAMETERS
+            name: FEEDBACK_TOOL_NAME,
+            description: FEEDBACK_TOOL_DESCRIPTION,
+            parameters: FEEDBACK_TOOL_PARAMETERS
           }
         ]
       };

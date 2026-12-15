@@ -1,5 +1,5 @@
 {
-  "batch": "nano-banana-3-bug-report-01",
+  "batch": "nano-banana-3-feedback-01",
   "generatedAt": "2026-12-14T21:58:00Z",
   "provider": "Google Cloud Gemini Enterprise Agent Platform (Vertex AI)",
   "account": "agent-please-live@saikat-1-510608.iam.gserviceaccount.com",
@@ -21,7 +21,7 @@
   },
   "assets": [
     {
-      "path": "agent-p-3d-bug-report.png",
+      "path": "agent-p-3d-feedback.png",
       "width": 2048,
       "height": 2048,
       "hasAlpha": true,
@@ -36,7 +36,7 @@
       }
     },
     {
-      "path": "apps/agent-please/web/static/agent-p/agent-p-3d-bug-report.webp",
+      "path": "apps/agent-please/web/static/agent-p/agent-p-3d-feedback.webp",
       "width": 1024,
       "height": 1024,
       "hasAlpha": true,

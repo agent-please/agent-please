@@ -118,7 +118,7 @@ fun LiveConversationRoute(
     }
     val state by machine.state.collectAsStateWithLifecycle()
 
-    val bugReportMachine = remember(
+    val feedbackMachine = remember(
         transportActors,
         userId,
         scope
@@ -130,24 +130,26 @@ fun LiveConversationRoute(
         } catch (_: Throwable) {
             null
         }
-        BugReportMachine(
+        FeedbackMachine(
             userId = userId,
             scope = scope,
             transportActors = transportActors,
             appVersion = appVersion,
             onResolved = { call, resolution ->
                 val responseJson = when (resolution) {
-                    is BugReportMachine.Resolution.Submitted ->
+                    is FeedbackMachine.Resolution.Submitted ->
                         """
                         {
                           "status": "submitted",
                           "issueUrl": ${JsonPrimitive(resolution.issueUrl)},
-                          "issueNumber": ${resolution.issueNumber}
+                          "issueNumber": ${resolution.issueNumber},
+                          "kind": ${JsonPrimitive(resolution.kind.wireValue)},
+                          "supportId": ${JsonPrimitive(resolution.supportId)}
                         }
                         """.trimIndent()
-                    BugReportMachine.Resolution.Cancelled ->
+                    FeedbackMachine.Resolution.Cancelled ->
                         """{"status":"cancelled"}"""
-                    is BugReportMachine.Resolution.Failed ->
+                    is FeedbackMachine.Resolution.Failed ->
                         """
                         {
                           "status": "failed",
@@ -156,7 +158,7 @@ fun LiveConversationRoute(
                         """.trimIndent()
                 }
                 machine.sendToolResponse(
-                    BugReportMachine.ToolResponse(
+                    FeedbackMachine.ToolResponse(
                         name = call.name,
                         callId = call.callId,
                         contentId = call.contentId,
@@ -168,8 +170,9 @@ fun LiveConversationRoute(
     }
     SideEffect {
         machine.onToolCall = { call ->
-            bugReportMachine.send(
-                BugReportMachine.Event.Opened(
+            feedbackMachine.send(
+                FeedbackMachine.Event.Opened(
+                    kind = call.kind,
                     title = call.title,
                     description = call.description,
                     toolCall = call
@@ -340,13 +343,13 @@ fun LiveConversationRoute(
         onVisualEvent = visualMachine::send,
         onAttachCameraPreview =
             visualMachine::attachCameraPreview,
-        onReportBug = {
-            bugReportMachine.send(
-                BugReportMachine.Event.Opened()
+        onFeedback = {
+            feedbackMachine.send(
+                FeedbackMachine.Event.Opened()
             )
         }
     )
-    BugReportSheet(machine = bugReportMachine)
+    FeedbackSheet(machine = feedbackMachine)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -362,7 +365,7 @@ fun LiveConversationScreen(
     cameraPreview: CameraPreview? = null,
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit = {},
     onAttachCameraPreview: (PreviewView) -> Unit = {},
-    onReportBug: () -> Unit = {}
+    onFeedback: () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -475,7 +478,7 @@ fun LiveConversationScreen(
                         onAttachCameraPreview =
                             onAttachCameraPreview,
                         onEvent = onEvent,
-                        onReportBug = onReportBug
+                        onFeedback = onFeedback
                     )
                 } else {
                     when (state) {
@@ -584,7 +587,7 @@ private fun ActiveConversationContent(
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit,
     onAttachCameraPreview: (PreviewView) -> Unit,
     onEvent: (LiveConversationMachine.Event) -> Unit,
-    onReportBug: () -> Unit
+    onFeedback: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -650,8 +653,8 @@ private fun ActiveConversationContent(
             )
         }
         BrandSecondaryButton(
-            text = "Report a bug",
-            onClick = onReportBug
+            text = "Send feedback",
+            onClick = onFeedback
         )
         BrandPrimaryButton(
             text = "End conversation",

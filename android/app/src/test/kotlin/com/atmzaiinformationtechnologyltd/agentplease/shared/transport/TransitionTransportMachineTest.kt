@@ -1,5 +1,10 @@
 package com.atmzaiinformationtechnologyltd.agentplease.shared.transport
 
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.FeedbackKind
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedResponse
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedResponsePayload
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.SessionReadRequest
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.RegistrationCompletedResponsePayload
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.SessionReadResponse
@@ -59,6 +64,59 @@ class TransitionTransportMachineTest {
     }
 
     @Test
+    fun feedbackRequestMapsKindAndPayload() {
+        val transition = TransitionTransportMachine.transition(
+            TransitionTransportMachine.State.Idle(
+                TransitionTransportMachine.Request.User(
+                    UserTransition.FeedbackSubmitted(
+                        kind = FeedbackKind.Feature,
+                        title = "Add widgets",
+                        description = "Please add home-screen widgets.",
+                        platform = "android",
+                        appVersion = "9"
+                    ),
+                    userId = "user-id"
+                )
+            ),
+            TransitionTransportMachine.Event.Start
+        )
+
+        val expectedRequest = UserTransitionRequest(
+            actualInstance = FeedbackSubmittedRequest(
+                type = FeedbackSubmittedRequest
+                    .Type
+                    .feedbackPeriodSubmitted,
+                payload = FeedbackSubmittedRequestPayload(
+                    kind = FeedbackSubmittedRequestPayload
+                        .Kind.feature,
+                    title = "Add widgets",
+                    description = "Please add home-screen widgets.",
+                    platform = "android",
+                    appVersion = "9"
+                )
+            )
+        )
+        assertEquals(
+            TransitionTransportMachine.State.Sending(
+                TransitionTransportMachine.HttpRequest.User(
+                    userId = "user-id",
+                    request = expectedRequest
+                )
+            ),
+            transition.state
+        )
+        assertEquals(
+            TransitionTransportMachine.Effect.Send(
+                TransitionTransportMachine.HttpRequest.User(
+                    userId = "user-id",
+                    request = expectedRequest
+                )
+            ),
+            transition.effect
+        )
+    }
+
+    @Test
     fun userResponseMapsToTheDomainResult() {
         val response = UserTransitionResponse(
             actualInstance = SessionReadResponse(
@@ -88,6 +146,66 @@ class TransitionTransportMachineTest {
             TransitionTransportMachine.State.Succeeded(
                 TransitionTransportMachine.Result.User(
                     UserTransitionResult.SessionRead(user)
+                )
+            ),
+            transition.state
+        )
+    }
+
+    @Test
+    fun feedbackResponseMapsKindToTheDomainResult() {
+        val response = UserTransitionResponse(
+            actualInstance = FeedbackSubmittedResponse(
+                type = FeedbackSubmittedResponse
+                    .Type
+                    .feedbackPeriodSubmitted,
+                payload = FeedbackSubmittedResponsePayload(
+                    issueNumber = java.math.BigDecimal.valueOf(42),
+                    issueUrl = java.net.URI.create(
+                        "https://example.test/issues/42"
+                    ),
+                    kind = FeedbackSubmittedResponsePayload
+                        .Kind.feature,
+                    supportId = "support-42"
+                )
+            )
+        )
+
+        val transition = TransitionTransportMachine.transition(
+            TransitionTransportMachine.State.Sending(
+                TransitionTransportMachine.HttpRequest.User(
+                    userId = "user-id",
+                    request = UserTransitionRequest(
+                        actualInstance = FeedbackSubmittedRequest(
+                            type = FeedbackSubmittedRequest
+                                .Type
+                                .feedbackPeriodSubmitted,
+                            payload = FeedbackSubmittedRequestPayload(
+                                kind = FeedbackSubmittedRequestPayload
+                                    .Kind.feature,
+                                title = "Add widgets",
+                                description = "Please add home-screen widgets.",
+                                platform = "android",
+                                appVersion = "9"
+                            )
+                        )
+                    )
+                )
+            ),
+            TransitionTransportMachine.Event.ResponseReceived(
+                TransitionTransportMachine.HttpResponse.UserSuccess(response)
+            )
+        )
+
+        assertEquals(
+            TransitionTransportMachine.State.Succeeded(
+                TransitionTransportMachine.Result.User(
+                    UserTransitionResult.FeedbackSubmitted(
+                        issueUrl = "https://example.test/issues/42",
+                        issueNumber = 42,
+                        kind = FeedbackKind.Feature,
+                        supportId = "support-42"
+                    )
                 )
             ),
             transition.state

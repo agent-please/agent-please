@@ -36,7 +36,8 @@ public nonisolated enum UserTransition: Sendable {
     case sessionEnded
     case accountProfileUpdate(name: String, displayName: String)
     case accountDelete
-    case bugReportSubmitted(
+    case feedbackSubmitted(
+        kind: FeedbackKind,
         title: String,
         description: String,
         platform: String,
@@ -69,7 +70,12 @@ public nonisolated enum UserTransitionResult: Sendable {
     case sessionEnded
     case accountProfileUpdated(AuthMachine.User)
     case accountDeleted
-    case bugReportSubmitted(issueUrl: String, issueNumber: Int)
+    case feedbackSubmitted(
+        issueUrl: String,
+        issueNumber: Int,
+        kind: FeedbackKind,
+        supportId: String
+    )
     case liveSessionCreated(LiveConversationMachine.Session)
     case liveSessionFailed(LiveConversationMachine.TransportFailure)
     case pairingStarted(DeviceEnrollmentMachine.StartedPairing)
@@ -317,16 +323,27 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
                     payload: .init()
                 )
             )
-        case let .bugReportSubmitted(
+        case let .feedbackSubmitted(
+            kind,
             title,
             description,
             platform,
             appVersion
         ):
-            .bug_period_report_period_submitted(
-                Components.Schemas.BugReportSubmittedRequest(
-                    _type: .bug_period_report_period_submitted,
+            .feedback_period_submitted(
+                Components.Schemas.FeedbackSubmittedRequest(
+                    _type: .feedback_period_submitted,
                     payload: .init(
+                        kind: {
+                            switch kind {
+                            case .bug:
+                                .bug
+                            case .feature:
+                                .feature
+                            case .feedback:
+                                .feedback
+                            }
+                        }(),
                         title: title,
                         description: description,
                         platform: platform,
@@ -432,10 +449,21 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
             .accountProfileUpdated(user(from: value.payload.user))
         case .account_period_deleted:
             .accountDeleted
-        case let .bug_period_report_period_submitted(value):
-            .bugReportSubmitted(
+        case let .feedback_period_submitted(value):
+            .feedbackSubmitted(
                 issueUrl: value.payload.issueUrl,
-                issueNumber: Int(value.payload.issueNumber)
+                issueNumber: Int(value.payload.issueNumber),
+                kind: {
+                    switch value.payload.kind {
+                    case .bug:
+                        .bug
+                    case .feature:
+                        .feature
+                    case .feedback:
+                        .feedback
+                    }
+                }(),
+                supportId: value.payload.supportId
             )
         case let .live_period_session_period_created(value):
             .liveSessionCreated(try liveSession(from: value.payload, request: request))

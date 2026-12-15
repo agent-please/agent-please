@@ -1,25 +1,27 @@
 import { createActor, waitFor } from 'xstate';
 import { describe, expect, test } from 'vitest';
 import {
-  bugReportMachine,
-  type BugReportInput
-} from './BugReportMachine.js';
-import type { BugReportToolResponse } from './bugReportTool.js';
+  feedbackMachine,
+  type FeedbackInput
+} from './FeedbackMachine.js';
+import type { FeedbackToolResponse } from './feedbackTool.js';
 
 function startMachine(
-  overrides: Partial<BugReportInput> = {}
+  overrides: Partial<FeedbackInput> = {}
 ) {
-  return createActor(bugReportMachine, {
+  return createActor(feedbackMachine, {
     input: {
       userId: 'user-1',
       fetch: async () =>
         Response.json(
           {
-            type: 'bug.report.submitted',
+            type: 'feedback.submitted',
             payload: {
               issueNumber: 42,
               issueUrl:
-                'https://github.com/agent-please/agent-please/issues/42'
+                'https://github.com/agent-please/agent-please/issues/42',
+              kind: 'feedback',
+              supportId: 'test-support-id'
             }
           },
           { status: 200 }
@@ -29,8 +31,18 @@ function startMachine(
   }).start();
 }
 
-describe('bugReportMachine', () => {
-  test('submits the report and exposes the issue', async () => {
+describe('feedbackMachine', () => {
+  test('defaults to general feedback and changes kind', () => {
+    const actor = startMachine();
+    actor.send({ type: 'opened' });
+    expect(actor.getSnapshot().context.kind).toBe('feedback');
+
+    actor.send({ type: 'kind.changed', value: 'feature' });
+    expect(actor.getSnapshot().context.kind).toBe('feature');
+    actor.stop();
+  });
+
+  test('submits the feedback and exposes the issue', async () => {
     const requests: { url: string; body: unknown }[] = [];
     const actor = startMachine({
       fetch: async (url, init) => {
@@ -40,11 +52,13 @@ describe('bugReportMachine', () => {
         });
         return Response.json(
           {
-            type: 'bug.report.submitted',
+            type: 'feedback.submitted',
             payload: {
               issueNumber: 42,
               issueUrl:
-                'https://github.com/agent-please/agent-please/issues/42'
+                'https://github.com/agent-please/agent-please/issues/42',
+              kind: 'bug',
+              supportId: 'test-support-id'
             }
           },
           { status: 200 }
@@ -53,6 +67,7 @@ describe('bugReportMachine', () => {
     });
     actor.send({
       type: 'opened',
+      kind: 'bug',
       title: 'Camera preview is sideways',
       description: 'Switching cameras rotates the preview.'
     });
@@ -61,8 +76,9 @@ describe('bugReportMachine', () => {
 
     expect(requests[0]?.url).toBe('/user/user-1/transition');
     expect(requests[0]?.body).toEqual({
-      type: 'bug.report.submitted',
+      type: 'feedback.submitted',
       payload: {
+        kind: 'bug',
         title: 'Camera preview is sideways',
         description: 'Switching cameras rotates the preview.',
         platform: 'web'
@@ -72,6 +88,9 @@ describe('bugReportMachine', () => {
     expect(actor.getSnapshot().context.issueUrl).toBe(
       'https://github.com/agent-please/agent-please/issues/42'
     );
+    expect(actor.getSnapshot().context.supportId).toBe(
+      'test-support-id'
+    );
     actor.stop();
   });
 
@@ -80,7 +99,7 @@ describe('bugReportMachine', () => {
       fetch: async () =>
         Response.json(
           {
-            type: 'bug.report.failed',
+            type: 'feedback.failed',
             payload: {
               error: { message: 'GitHub is unavailable.' }
             }
@@ -102,20 +121,39 @@ describe('bugReportMachine', () => {
     actor.stop();
   });
 
-  test('returns the tool response after a voice-triggered report', async () => {
-    const responses: BugReportToolResponse[] = [];
+  test('returns the tool response after voice-triggered feedback', async () => {
+    const responses: FeedbackToolResponse[] = [];
     const actor = startMachine({
+      fetch: async () =>
+        Response.json(
+          {
+            type: 'feedback.submitted',
+            payload: {
+              issueNumber: 42,
+              issueUrl:
+                'https://github.com/agent-please/agent-please/issues/42',
+              kind: 'feature',
+              supportId: 'test-support-id'
+            }
+          },
+          { status: 200 }
+        ),
       onToolResponse: (response) => responses.push(response)
     });
     actor.send({
       type: 'opened',
-      title: 'Voice report',
-      description: 'The voice agent collected this report.',
+      kind: 'feature',
+      title: 'Voice feedback',
+      description: 'The voice agent collected this feedback.',
       toolCall: {
-        name: 'report_bug',
+        name: 'submit_feedback',
         callId: 'call-1',
         contentId: 'content-1',
-        arguments: {}
+        arguments: {
+          kind: 'feature',
+          title: 'Voice feedback',
+          description: 'The voice agent collected this feedback.'
+        }
       }
     });
     actor.send({ type: 'submit.requested' });
@@ -123,14 +161,16 @@ describe('bugReportMachine', () => {
 
     expect(responses).toEqual([
       {
-        name: 'report_bug',
+        name: 'submit_feedback',
         callId: 'call-1',
         contentId: 'content-1',
         response: {
           status: 'submitted',
+          kind: 'feature',
           issueUrl:
             'https://github.com/agent-please/agent-please/issues/42',
-          issueNumber: 42
+          issueNumber: 42,
+          supportId: 'test-support-id'
         }
       }
     ]);
@@ -138,25 +178,34 @@ describe('bugReportMachine', () => {
   });
 
   test('cancelling returns a tool response so the agent is not left waiting', async () => {
-    const responses: BugReportToolResponse[] = [];
+    const responses: FeedbackToolResponse[] = [];
     const actor = startMachine({
       onToolResponse: (response) => responses.push(response)
     });
     actor.send({
       type: 'opened',
-      title: 'Voice report',
-      description: 'The voice agent collected this report.',
-      toolCall: { name: 'report_bug', callId: 'call-1', arguments: {} }
+      kind: 'bug',
+      title: 'Voice feedback',
+      description: 'The voice agent collected this feedback.',
+      toolCall: {
+        name: 'submit_feedback',
+        callId: 'call-1',
+        arguments: {
+          kind: 'bug',
+          title: 'Voice feedback',
+          description: 'The voice agent collected this feedback.'
+        }
+      }
     });
     actor.send({ type: 'cancelled' });
     await waitFor(actor, (snapshot) => snapshot.matches('closed'));
 
     expect(responses).toEqual([
       {
-        name: 'report_bug',
+        name: 'submit_feedback',
         callId: 'call-1',
         contentId: undefined,
-        response: { status: 'cancelled' }
+        response: { status: 'cancelled', kind: 'bug' }
       }
     ]);
     actor.stop();
