@@ -197,7 +197,7 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
   expect(bounds).not.toBeNull();
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(844);
   await expect(page.getByRole('button', { name: 'Mute' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Interrupt' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Interrupt' })).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'End', exact: true })
   ).toBeVisible();

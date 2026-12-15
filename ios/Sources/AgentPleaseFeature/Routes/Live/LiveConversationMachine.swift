@@ -1707,6 +1707,9 @@ public final class LiveConversationMachine {
         (@MainActor (FeedbackMachine.ToolCall) -> Void)?
 
     private let actors: Actors
+    #if os(iOS)
+    private let liveActivityCoordinator = LiveActivityCoordinator()
+    #endif
     private var context = Context()
     private var initialContext: String?
 
@@ -1770,6 +1773,87 @@ public final class LiveConversationMachine {
             || isTerminal) {
             run(.saveConversation(currentSession))
         }
+        syncLiveActivity()
+    }
+
+    public func observeLiveActivity() {
+        #if os(iOS)
+        Task { [weak self] in
+            await self?.liveActivityCoordinator.observe { [weak self] state in
+                guard let self else {
+                    return
+                }
+                if state.isMuted != isMicrophoneMuted {
+                    send(.microphoneMuteToggled)
+                }
+                if state.endRequested {
+                    send(.endRequested)
+                }
+            }
+        }
+        #endif
+    }
+
+    public func updateLiveActivityVisual(
+        isScreenSharing: Bool,
+        isCameraSharing: Bool
+    ) {
+        #if os(iOS)
+        Task {
+            await liveActivityCoordinator.updateVisual(
+                isScreenSharing: isScreenSharing,
+                isCameraSharing: isCameraSharing
+            )
+        }
+        #endif
+    }
+
+    private func syncLiveActivity() {
+        #if os(iOS)
+        let status: String
+        let isActive: Bool
+        switch state {
+        case .idle:
+            status = "Ready"
+            isActive = false
+        case .requestingPermission, .creatingSession:
+            status = "Starting…"
+            isActive = true
+        case .connecting:
+            status = "Connecting…"
+            isActive = true
+        case .listening:
+            status = "Listening"
+            isActive = true
+        case .thinking:
+            status = "Thinking…"
+            isActive = true
+        case .speaking:
+            status = "Speaking"
+            isActive = true
+        case .reconnecting:
+            status = "Reconnecting…"
+            isActive = true
+        case .failed:
+            status = "Connection failed"
+            isActive = false
+        case .ended:
+            status = "Ended"
+            isActive = false
+        }
+        if isActive {
+            Task {
+                await liveActivityCoordinator.updateStatus(
+                    status,
+                    isMuted: context.microphoneMode == .muted
+                )
+            }
+        } else {
+            Task {
+                await liveActivityCoordinator.end()
+            }
+        }
+        #endif
     }
 
     public var activeSession: Session? {

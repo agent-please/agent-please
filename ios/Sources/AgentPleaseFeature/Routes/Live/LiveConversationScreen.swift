@@ -138,6 +138,8 @@ public struct LiveConversationScreen: View {
             if startOnAppear, machine.state == .idle {
                 machine.send(.startRequested)
             }
+            machine.observeLiveActivity()
+            syncLiveActivityVisual()
         }
         .sheet(
             isPresented: Binding(
@@ -197,6 +199,13 @@ public struct LiveConversationScreen: View {
             default:
                 break
             }
+            syncLiveActivityVisual()
+        }
+        .onChange(of: screenCaptureMachine.state) { _, _ in
+            syncLiveActivityVisual()
+        }
+        .onChange(of: cameraMachine.state) { _, _ in
+            syncLiveActivityVisual()
         }
         .onChange(of: machine.activeSession?.provider) { _, provider in
             if provider != .vertexGemini {
@@ -213,6 +222,27 @@ public struct LiveConversationScreen: View {
             screenCaptureMachine.send(.stopRequested)
             cameraMachine.send(.stopRequested)
         }
+    }
+
+    private func syncLiveActivityVisual() {
+        let isScreenSharing: Bool
+        switch screenCaptureMachine.state {
+        case .capturing:
+            isScreenSharing = true
+        default:
+            isScreenSharing = false
+        }
+        let isCameraSharing: Bool
+        switch cameraMachine.state {
+        case .capturing:
+            isCameraSharing = true
+        default:
+            isCameraSharing = false
+        }
+        machine.updateLiveActivityVisual(
+            isScreenSharing: isScreenSharing,
+            isCameraSharing: isCameraSharing
+        )
     }
 
     @ViewBuilder
@@ -377,13 +407,6 @@ public struct LiveConversationScreen: View {
                         machine.send(.microphoneMuteToggled)
                     }
                     .buttonStyle(BrandSecondaryButton())
-
-                    if case .speaking = machine.state {
-                        Button("Interrupt") {
-                            machine.send(.interruptRequested)
-                        }
-                        .buttonStyle(BrandSecondaryButton())
-                    }
                 }
 
                 screenSharingControls

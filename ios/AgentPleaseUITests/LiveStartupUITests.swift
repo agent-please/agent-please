@@ -94,14 +94,77 @@ final class LiveStartupUITests: XCTestCase {
             "Unmuting did not restore the microphone control"
         )
 
-        app.buttons["End conversation"].tap()
-        app.buttons["Done"].tap()
-
-        XCTAssertTrue(
-            app.tabBars.buttons["Settings"]
-                .waitForExistence(timeout: 10),
-            "The tab bar did not return after ending the conversation"
+        XCUIDevice.shared.press(.home)
+        let springBoard = XCUIApplication(
+            bundleIdentifier: "com.apple.springboard"
         )
+        let liveActivityControl = springBoard.otherElements["regular.view"]
+        let hasDynamicIsland = liveActivityControl.waitForExistence(
+            timeout: 5
+        )
+        if hasDynamicIsland {
+            liveActivityControl.press(forDuration: 1.0)
+            let muteFromIsland = springBoard.buttons["Mute"]
+            XCTAssertTrue(
+                muteFromIsland.waitForExistence(timeout: 10),
+                "The expanded Dynamic Island did not offer mute"
+            )
+            muteFromIsland.tap()
+            app.activate()
+            XCTAssertTrue(
+                app.buttons["Unmute microphone"].waitForExistence(
+                    timeout: 20
+                ),
+                "Muting from the Dynamic Island did not update the app"
+            )
+        }
+        if !hasDynamicIsland {
+            app.activate()
+        }
+
+        XCTAssertFalse(
+            app.buttons["Interrupt"].exists,
+            "The live conversation should not expose an interrupt button"
+        )
+
+        if hasDynamicIsland {
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(
+                liveActivityControl.waitForExistence(timeout: 10),
+                "The Dynamic Island did not remain available"
+            )
+            liveActivityControl.press(forDuration: 1.0)
+            let endFromIsland = springBoard.buttons["End"]
+            XCTAssertTrue(
+                endFromIsland.waitForExistence(timeout: 10),
+                "The expanded Dynamic Island did not offer end"
+            )
+            endFromIsland.tap()
+            let activityDisappeared = expectation(
+                for: NSPredicate(format: "exists == false"),
+                evaluatedWith: liveActivityControl
+            )
+            wait(for: [activityDisappeared], timeout: 10)
+            app.activate()
+            if app.buttons["Done"].waitForExistence(timeout: 10) {
+                app.buttons["Done"].tap()
+            }
+            XCTAssertTrue(
+                app.tabBars.buttons["Settings"].waitForExistence(
+                    timeout: 20
+                ),
+                "Ending from the Dynamic Island did not end the conversation"
+            )
+        } else {
+            app.buttons["End conversation"].tap()
+            app.buttons["Done"].tap()
+            XCTAssertTrue(
+                app.tabBars.buttons["Settings"].waitForExistence(
+                    timeout: 10
+                ),
+                "The tab bar did not return after ending the conversation"
+            )
+        }
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(
             app.textFields["Account name"].waitForExistence(timeout: 10),

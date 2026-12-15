@@ -7,6 +7,10 @@ let package = Package(
     platforms: [.iOS("27.0"), .macOS("26.6"), .visionOS("26.6")],
     products: [
         .library(name: "AgentPleaseFeature", targets: ["AgentPleaseFeature"]),
+        .library(
+            name: "AgentPleaseLiveActivity",
+            targets: ["AgentPleaseLiveActivity"]
+        ),
     ],
     dependencies: [
         .package(path: "../apple-transport"),
@@ -20,6 +24,7 @@ let package = Package(
         .target(
             name: "AgentPleaseFeature",
             dependencies: [
+                "AgentPleaseLiveActivity",
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
                 .product(name: "AWSBedrockRuntime", package: "aws-sdk-swift"),
@@ -41,6 +46,10 @@ let package = Package(
             plugins: [
                 .plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator"),
             ]
+        ),
+        .target(
+            name: "AgentPleaseLiveActivity",
+            path: "Sources/AgentPleaseLiveActivity"
         ),
         .testTarget(
             name: "AgentPleaseFeatureAuthTests",

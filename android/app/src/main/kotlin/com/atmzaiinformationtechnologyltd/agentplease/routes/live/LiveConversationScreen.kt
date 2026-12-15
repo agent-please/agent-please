@@ -416,8 +416,7 @@ fun LiveConversationScreen(
                                 conversation = state.conversation,
                                 status = "Connecting…",
                                 isSpeaking = false,
-                                showProgress = true,
-                                interruptEnabled = false
+                                showProgress = true
                             )
 
                         is LiveConversationMachine.State.Listening ->
@@ -425,8 +424,7 @@ fun LiveConversationScreen(
                                 conversation = state.conversation,
                                 status = "Listening",
                                 isSpeaking = false,
-                                showProgress = false,
-                                interruptEnabled = false
+                                showProgress = false
                             )
 
                         is LiveConversationMachine.State.Thinking ->
@@ -434,8 +432,7 @@ fun LiveConversationScreen(
                                 conversation = state.conversation,
                                 status = "Thinking…",
                                 isSpeaking = false,
-                                showProgress = true,
-                                interruptEnabled = false
+                                showProgress = true
                             )
 
                         is LiveConversationMachine.State.Speaking ->
@@ -443,8 +440,7 @@ fun LiveConversationScreen(
                                 conversation = state.conversation,
                                 status = "Speaking",
                                 isSpeaking = true,
-                                showProgress = false,
-                                interruptEnabled = true
+                                showProgress = false
                             )
 
                         is LiveConversationMachine.State.Reconnecting ->
@@ -452,8 +448,7 @@ fun LiveConversationScreen(
                                 conversation = state.conversation,
                                 status = "Reconnecting…",
                                 isSpeaking = false,
-                                showProgress = true,
-                                interruptEnabled = false
+                                showProgress = true
                             )
 
                         else -> null
@@ -466,8 +461,6 @@ fun LiveConversationScreen(
                         isSpeaking = activePresentation.isSpeaking,
                         showProgress =
                             activePresentation.showProgress,
-                        interruptEnabled =
-                            activePresentation.interruptEnabled,
                         supportsVisualContext =
                             activePresentation.conversation
                                 .session.provider ==
@@ -570,8 +563,7 @@ private data class ActiveConversationPresentation(
     val conversation: LiveConversationMachine.State.Conversation,
     val status: String,
     val isSpeaking: Boolean,
-    val showProgress: Boolean,
-    val interruptEnabled: Boolean
+    val showProgress: Boolean
 )
 
 @Composable
@@ -580,7 +572,6 @@ private fun ActiveConversationContent(
     status: String,
     isSpeaking: Boolean,
     showProgress: Boolean,
-    interruptEnabled: Boolean,
     supportsVisualContext: Boolean,
     visualState: VisualCaptureMachine.State,
     cameraPreview: CameraPreview?,
@@ -641,17 +632,6 @@ private fun ActiveConversationContent(
                 )
             }
         )
-        if (interruptEnabled) {
-            BrandSecondaryButton(
-                text = "Interrupt",
-                onClick = {
-                    onEvent(
-                        LiveConversationMachine
-                            .Event.InterruptRequested
-                    )
-                }
-            )
-        }
         BrandSecondaryButton(
             text = "Send feedback",
             onClick = onFeedback

@@ -275,14 +275,6 @@
           type="button"
           class="secondary-button"
           disabled={!interactive}
-          onclick={() => send({ type: 'conversation.interrupt' })}
-        >
-          Interrupt
-        </button>
-        <button
-          type="button"
-          class="secondary-button"
-          disabled={!interactive}
           onclick={() => sendFeedback({ type: 'opened' })}
         >
           Send feedback
