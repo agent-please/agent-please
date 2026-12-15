@@ -43,6 +43,8 @@ SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore th
 
 The SvelteKit apps stay on TypeScript 6 until TypeScript 7.1 is stable. SvelteKit 3.5+ supports TypeScript 7.1+ for sync, and svelte-check 4.8.0 supports its content-mapper mode; TypeScript 7.0.2 does not provide the compiler API SvelteKit needs. The Durable Object has no SvelteKit dependency and uses TypeScript 7 directly.
 
+`web/tsconfig.json` must keep `"extends": "$app/tsconfig"`. SvelteKit generates that configuration at `node_modules/$app/tsconfig.json` during `svelte-kit sync` and validates the exact module id. A VS Code `File '$app/tsconfig' not found` diagnostic is stale or appears before sync has run; run `mise run agent-please-web-checks` or `npx svelte-kit sync`, then refresh the file or TypeScript server. Do not replace it with a relative path, which makes SvelteKit warn.
+
 When this repository is used as the cluster's submodule, the parent `mise.toml` supplies provider credentials and daemon environment. In a standalone checkout, provide those values through the environment or an untracked `mise.local.toml`; do not copy plaintext secrets into the repository.
 
 ## Public product narrative

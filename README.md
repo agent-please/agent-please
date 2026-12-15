@@ -47,9 +47,11 @@ Passkeys replace reusable passwords, sessions use platform credential storage, a
 
 Live audio, visual frames, prompts, and continuation context are processed by the configured AI provider to deliver the conversation. Agent Please does not claim end-to-end encryption, and provider retention is governed by the provider contract and configuration. Feedback submitted through the voice agent becomes a **public GitHub issue** containing the feedback kind, title, description, platform, and app version; do not include sensitive information. See the [privacy policy](https://agentp.lease/privacy) for the full data map.
 
-## Repository layout
+## Explore the source
 
-| Path | Purpose |
+The repository is public so you can inspect how Agent Please works, from passkey ceremonies and provider routing to native capture and remote-control state machines.
+
+| Path | What to look at |
 | --- | --- |
 | `web/` | SvelteKit product, marketing site, and PWA |
 | `durable-object/` | Worker, Durable Objects, OpenAPI contract, and backend tests |
@@ -62,37 +64,11 @@ Live audio, visual frames, prompts, and continuation context are processed by th
 | `brand/` | Brand rules, tokens, source artwork, motion contracts, and generation provenance |
 | `store/` | Store privacy declarations and submission notes |
 
-## Develop and validate
+Agent Please is designed, built, and maintained by a single developer at ATMZ AI Information Technology Ltd. The source is available under MIT for transparency and learning, not as a community-developed project or an invitation to contribute. There is no contributor onboarding or pull-request workflow; product direction and implementation stay with the maintainer.
 
-Tool versions and recurring workflows are declared in `mise.toml` and `mise/tasks/`. Install the declared tools with `mise install`, then run the owning checks locally before opening a pull request:
+## Tell Agent P what you think
 
-```sh
-mise run agent-please-web-checks
-mise run agent-please-durable-object-checks
-mise run agent-please-android-checks
-mise run agent-please-ios-checks
-mise run agent-please-macos-checks
-mise run agent-please-apple-transport-test
-mise run agent-please-windows-checks
-mise run agent-please-linux-checks
-```
-
-Use the platform-specific run tasks to exercise the apps locally:
-
-```sh
-mise run agent-please-web-run
-mise run agent-please-ios-app-run
-mise run agent-please-macos-run
-mise run agent-please-android-build
-mise run agent-please-windows-run
-mise run agent-please-linux-run
-```
-
-Read [AGENTS.md](AGENTS.md) before changing the repository and [brand/AGENTS.md](brand/AGENTS.md) before changing product UI or imagery. Every user-facing change must keep the marketing pages, capability documentation, and this README aligned.
-
-## Feedback and support
-
-Open an [issue](https://github.com/agent-please/agent-please/issues) for a bug, feature request, or general feedback. You can also submit feedback from a live conversation; the same public issue tracker is used either way.
+Use the feedback tool in a live conversation to report a bug, request a feature, or share general feedback. You review the kind, title, and description before it becomes a public GitHub issue, and the app gives you a support reference for follow-up.
 
 For account or product help, visit [agentp.lease/support](https://agentp.lease/support). Security and privacy questions are covered in the [privacy policy](https://agentp.lease/privacy).
 

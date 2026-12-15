@@ -1,0 +1,9 @@
+{
+  "asset": "agent-please-avatar-transparent-512.png",
+  "purpose": "Backgroundless GitHub App logo and organization avatar",
+  "dimensions": [512, 512],
+  "source": "brand/explorations/nano-banana-3-panda-face-icons-01/agent-p-face-transparent-1024.png",
+  "generator": "Pillow resize of the approved transparent panda-face master",
+  "created": "2026-12-15",
+  "notes": "Keep alpha transparency. Prefer this asset wherever a platform accepts a backgroundless image; use opaque or brand-background variants only when the platform requires them or a composed surface needs one for legibility."
+}

@@ -116,6 +116,7 @@ Use sentence case. Avoid all-caps paragraphs, aggressive tracking, and condensed
 - Soft ambient shadows and subtle depth, like a well-made physical toy rather than glassmorphism or neon.
 - Character artwork uses clean silhouettes, soft cel-shaded fur, crisp black-and-white shapes, and one tiny metallic accent. Keep the eyes and spy-mask patches readable before adding lighting detail.
 - **3D imagery is the default in product UI and marketing.** Use the transparent Nano Banana 3 renders for heroes, capability cards, empty states, and product storytelling. Reserve the flat 2D sketches and SVG artwork for favicons, app icons, and small product icons; do not use flat illustrations as the primary art on a screen.
+- **Prefer backgroundless icons (Hard Preference).** Use transparent Agent P artwork for app icons, favicons, avatars, and other icon or logo surfaces wherever the platform accepts transparency. Use an opaque or brand-colored background only when the platform requires it (for example, iOS app icons). Composed non-icon surfaces such as the social-sharing card may keep their designed background. GitHub App logos and organization avatars use the transparent panda-face asset, not the teal-background app icon.
 - Product screenshots and generated scenes should feel warm, tactile, and optimistic. Avoid dark server rooms, holographic HUD clutter, and anonymous terminal windows.
 - Leave clear space around the mark equal to at least one quarter of its width. Never stretch, bevel, or recolor it outside the token palette.
 
@@ -176,6 +177,7 @@ These are brand behaviors, not just visual rules:
 | `brand/logo/agent-please-mark.svg` | Primary panda-face mark for light backgrounds and app/fav icons. |
 | `brand/logo/agent-please-mark-mono.svg` | Single-color panda-face mark for small sizes, engraving, and platform masks. |
 | `brand/logo/agent-please-social-preview.png` | 1280×640 GitHub repository social preview, README banner, and website social-sharing image, composed from the approved mark and welcome pose; provenance in `agent-please-social-preview.json`. The web copy is `web/static/social-preview.png`. |
+| `brand/logo/agent-please-avatar-transparent-512.png` | Backgroundless panda-face avatar for the GitHub App logo and organization avatar; provenance in `agent-please-avatar-transparent-512.json`. |
 | `brand/agent-p/agent-p-concept.svg` | Editable flat vector source retained for icon and future vector work; no longer the primary screen illustration. |
 | `brand/agent-p/agent-p-reference.jpg` | Provisional 3D reference for future imagery and motion. |
 | `brand/agent-p/agent-p-expressions.svg` | Four editable expressions using the same face geometry and tuxedo as the full-body vector. |
