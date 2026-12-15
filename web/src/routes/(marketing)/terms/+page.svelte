@@ -62,7 +62,7 @@
       title: 'Availability, changes, and fees',
       paragraphs: [
         'We may modify, suspend, or discontinue features as the product evolves. We aim to make material changes visible, but we do not guarantee uninterrupted availability or that a particular AI model, provider, or platform feature will remain available.',
-        'If we introduce paid features, we will present the price and billing terms before you choose to use them. Any app-store purchase will also be subject to the store’s terms.'
+        'Paid cloud sessions use prepaid credits. The app shows the credit price before a paid session starts. Credits are purchased through the Apple App Store or Google Play, verified server-side, and used for flat-priced live, thinking, vision, and decision sessions. A new account receives a one-time starter credit. Purchased credits do not expire and have no cash value. Refunds are handled by the store that processed the purchase, and the wallet is adjusted after the store confirms a refund. Any app-store purchase is also subject to the store’s terms.'
       ]
     },
     {

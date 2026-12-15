@@ -238,6 +238,21 @@ final class LiveStartupUITests: XCTestCase {
             localNetworkRationale.exists,
             "The local network rationale should be dismissible"
         )
+
+        app.tabBars.buttons["Settings"].tap()
+        let creditsButton = app.buttons["Credits and billing"]
+        if !creditsButton.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(
+            creditsButton.waitForExistence(timeout: 5),
+            "The credits and billing entry was not available"
+        )
+        creditsButton.tap()
+        XCTAssertTrue(
+            app.navigationBars["Credits"].waitForExistence(timeout: 10),
+            "The credits screen did not open"
+        )
         #endif
     }
 }

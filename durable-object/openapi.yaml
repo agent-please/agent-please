@@ -570,6 +570,63 @@ components:
           properties:
             error:
               $ref: "#/components/schemas/ErrorDetail"
+    BillingWallet:
+      type: object
+      required: [availableCredits, starterCredits, starterGrantedAt, updatedAt]
+      properties:
+        availableCredits:
+          type: integer
+        starterCredits:
+          type: integer
+        starterGrantedAt:
+          type: integer
+        updatedAt:
+          type: integer
+    BillingPurchase:
+      type: object
+      required:
+        [id, store, productId, credits, amountCents, currency, status, purchasedAt]
+      properties:
+        id:
+          type: string
+        store:
+          type: string
+          enum: [apple, google]
+        productId:
+          type: string
+        credits:
+          type: integer
+        amountCents:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [completed, refunded]
+        purchasedAt:
+          type: integer
+        refundedAt:
+          type: integer
+          nullable: true
+    BillingSessionReceipt:
+      type: object
+      required: [id, operation, credits, status, createdAt]
+      properties:
+        id:
+          type: string
+        operation:
+          type: string
+          enum: [live, thinking, vision, decision]
+        credits:
+          type: integer
+        status:
+          type: string
+          enum: [charged, refunded]
+        createdAt:
+          type: integer
+        refundedAt:
+          type: integer
+          nullable: true
     PublicKeyCredentialDescriptor:
       type: object
       required: [id, type]
@@ -803,6 +860,58 @@ components:
           enum: [session.ended]
         payload:
           $ref: "#/components/schemas/EmptyPayload"
+    BillingWalletReadRequest:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.wallet.read]
+        payload:
+          $ref: "#/components/schemas/EmptyPayload"
+    BillingHistoryReadRequest:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.history.read]
+        payload:
+          type: object
+          properties:
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 100
+    BillingPurchaseVerifyRequest:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.purchase.verify]
+        payload:
+          oneOf:
+            - type: object
+              required: [store, productId, transactionId]
+              properties:
+                store:
+                  type: string
+                  enum: [apple]
+                productId:
+                  type: string
+                transactionId:
+                  type: string
+            - type: object
+              required: [store, productId, purchaseToken]
+              properties:
+                store:
+                  type: string
+                  enum: [google]
+                productId:
+                  type: string
+                purchaseToken:
+                  type: string
     AccountDeleteRequest:
       type: object
       required: [type, payload]
@@ -922,6 +1031,9 @@ components:
         - $ref: "#/components/schemas/AccountProfileUpdateRequest"
         - $ref: "#/components/schemas/AccountDeleteRequest"
         - $ref: "#/components/schemas/FeedbackSubmittedRequest"
+        - $ref: "#/components/schemas/BillingWalletReadRequest"
+        - $ref: "#/components/schemas/BillingHistoryReadRequest"
+        - $ref: "#/components/schemas/BillingPurchaseVerifyRequest"
         - $ref: "#/components/schemas/SessionEndedRequest"
         - $ref: "#/components/schemas/LiveSessionRequestedRequest"
         - $ref: "#/components/schemas/ThinkingSessionRequestedRequest"
@@ -943,6 +1055,9 @@ components:
           account.profile.update: "#/components/schemas/AccountProfileUpdateRequest"
           account.delete: "#/components/schemas/AccountDeleteRequest"
           feedback.submitted: "#/components/schemas/FeedbackSubmittedRequest"
+          billing.wallet.read: "#/components/schemas/BillingWalletReadRequest"
+          billing.history.read: "#/components/schemas/BillingHistoryReadRequest"
+          billing.purchase.verify: "#/components/schemas/BillingPurchaseVerifyRequest"
           session.ended: "#/components/schemas/SessionEndedRequest"
           live.session.requested: "#/components/schemas/LiveSessionRequestedRequest"
           thinking.session.requested: "#/components/schemas/ThinkingSessionRequestedRequest"
@@ -1047,6 +1162,66 @@ components:
           enum: [session.ended]
         payload:
           $ref: "#/components/schemas/EmptyPayload"
+    BillingWalletResponse:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.wallet]
+        payload:
+          type: object
+          required: [wallet]
+          properties:
+            wallet:
+              $ref: "#/components/schemas/BillingWallet"
+    BillingHistoryResponse:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.history]
+        payload:
+          type: object
+          required: [purchases, sessions]
+          properties:
+            purchases:
+              type: array
+              items:
+                $ref: "#/components/schemas/BillingPurchase"
+            sessions:
+              type: array
+              items:
+                $ref: "#/components/schemas/BillingSessionReceipt"
+    BillingPurchaseCompletedResponse:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.purchase.completed]
+        payload:
+          type: object
+          required: [purchase, wallet]
+          properties:
+            purchase:
+              $ref: "#/components/schemas/BillingPurchase"
+            wallet:
+              $ref: "#/components/schemas/BillingWallet"
+    BillingFailedResponse:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [billing.failed]
+        payload:
+          type: object
+          required: [error]
+          properties:
+            error:
+              $ref: "#/components/schemas/ErrorDetail"
     AccountProfileUpdatedResponse:
       type: object
       required: [type, payload]
@@ -1171,6 +1346,10 @@ components:
         - $ref: "#/components/schemas/AccountProfileUpdatedResponse"
         - $ref: "#/components/schemas/AccountDeletedResponse"
         - $ref: "#/components/schemas/FeedbackSubmittedResponse"
+        - $ref: "#/components/schemas/BillingWalletResponse"
+        - $ref: "#/components/schemas/BillingHistoryResponse"
+        - $ref: "#/components/schemas/BillingPurchaseCompletedResponse"
+        - $ref: "#/components/schemas/BillingFailedResponse"
         - $ref: "#/components/schemas/SessionEndedResponse"
         - $ref: "#/components/schemas/LiveSessionCreatedResponse"
         - $ref: "#/components/schemas/LiveSessionFailedResponse"
@@ -1196,6 +1375,10 @@ components:
           account.profile.updated: "#/components/schemas/AccountProfileUpdatedResponse"
           account.deleted: "#/components/schemas/AccountDeletedResponse"
           feedback.submitted: "#/components/schemas/FeedbackSubmittedResponse"
+          billing.wallet: "#/components/schemas/BillingWalletResponse"
+          billing.history: "#/components/schemas/BillingHistoryResponse"
+          billing.purchase.completed: "#/components/schemas/BillingPurchaseCompletedResponse"
+          billing.failed: "#/components/schemas/BillingFailedResponse"
           session.ended: "#/components/schemas/SessionEndedResponse"
           live.session.created: "#/components/schemas/LiveSessionCreatedResponse"
           live.session.failed: "#/components/schemas/LiveSessionFailedResponse"

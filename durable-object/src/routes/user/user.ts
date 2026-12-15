@@ -7,6 +7,12 @@ import {
   type UserCommand,
   type UserResult
 } from './_components/userMachine.js';
+import {
+  billingMachine,
+  type BillingCommand,
+  type BillingResult,
+  type BillingStore
+} from './_components/billing/billingMachine.js';
 
 type SignalingRole = 'desktop' | 'controller';
 
@@ -67,6 +73,7 @@ function broadcastSignalingPresence(state: DurableObjectState): void {
 
 export class User extends DurableObject<WorkerEnvironment> {
   private readonly actor: Actor<typeof userMachine>;
+  private billingQueue: Promise<unknown> = Promise.resolve();
 
   constructor(context: DurableObjectState, environment: WorkerEnvironment) {
     super(context, environment);
@@ -95,6 +102,100 @@ export class User extends DurableObject<WorkerEnvironment> {
     }
     return result;
   }
+
+  async billingTransition(command: BillingCommand): Promise<BillingResult> {
+    return this.runBillingCommand(command);
+  }
+
+  private async runBillingCommand(
+    command: BillingCommand
+  ): Promise<BillingResult> {
+    const run = this.billingQueue.then(async () => {
+      const actor = createActor(billingMachine, {
+        input: {
+          storage: this.ctx.storage,
+          environment: this.env,
+          command
+        }
+      }).start();
+      try {
+        const snapshot = await waitFor(
+          actor,
+          (current) => current.status === 'done',
+          { timeout: 30_000 }
+        );
+        if (!snapshot.output) {
+          throw new Error('The billing machine completed without a result.');
+        }
+        return snapshot.output;
+      } finally {
+        actor.stop();
+      }
+    });
+    this.billingQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  async registerBillingPurchase(
+    store: BillingStore,
+    externalId: string,
+    userId: string
+  ): Promise<void> {
+    this.ensureBillingRegistryTable();
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO billing_purchase_owners (
+           store, external_id, user_id, created_at
+         ) VALUES (?, ?, ?, ?)
+         ON CONFLICT(store, external_id) DO UPDATE SET user_id = excluded.user_id`,
+        store,
+        externalId,
+        userId,
+        Date.now()
+      );
+    });
+  }
+
+  async resolveBillingPurchase(
+    store: BillingStore,
+    externalId: string
+  ): Promise<string | null> {
+    this.ensureBillingRegistryTable();
+    const row = this.ctx.storage.sql
+      .exec<{ user_id: string }>(
+        `SELECT user_id FROM billing_purchase_owners
+         WHERE store = ? AND external_id = ?`,
+        store,
+        externalId
+      )
+      .toArray()[0];
+    return row?.user_id ?? null;
+  }
+
+  async deleteBillingPurchasesForUser(userId: string): Promise<void> {
+      this.ensureBillingRegistryTable();
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        'DELETE FROM billing_purchase_owners WHERE user_id = ?',
+        userId
+      );
+    });
+  }
+
+    private ensureBillingRegistryTable(): void {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS billing_purchase_owners (
+          store TEXT NOT NULL CHECK (store IN ('apple', 'google')),
+          external_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (store, external_id)
+        ) STRICT
+      `);
+    }
 
   async fetch(request: Request): Promise<Response> {
     const signalingMatch = signalingPathPattern.exec(

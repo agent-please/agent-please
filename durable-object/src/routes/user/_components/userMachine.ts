@@ -25,6 +25,7 @@ import {
   createVisionProviderSession,
   type ThinkingProviderSession
 } from './thinking/thinkingProviderMachine.js';
+import { BILLING_REGISTRY_OBJECT_NAME } from './billing/billingMachine.js';
 
 export interface PasskeyUser {
   id: string;
@@ -446,6 +447,7 @@ type AccountProfileUpdateInput = {
 
 type AccountDeleteInput = {
   storage: DurableObjectStorage;
+  environment: WorkerEnvironment;
   pairing: DurableObjectNamespace<Pairing>;
   command: AccountDeleteCommand;
 };
@@ -1280,8 +1282,28 @@ export const userMachine = setup({
             input.pairing.getByName(id).deleteAll()
           )
         );
+        await input.environment.USER.getByName(
+          BILLING_REGISTRY_OBJECT_NAME
+        ).deleteBillingPurchasesForUser(input.command.userId);
         return input.storage.transactionSync(() => {
           const { sql } = input.storage;
+          for (const table of [
+            'billing_daily_usage',
+            'billing_sessions',
+            'billing_purchases',
+            'billing_wallet'
+          ]) {
+            const exists = sql
+              .exec<{ name: string }>(
+                `SELECT name FROM sqlite_master
+                 WHERE type = 'table' AND name = ?`,
+                table
+              )
+              .toArray()[0];
+            if (exists) {
+              sql.exec(`DELETE FROM ${table}`);
+            }
+          }
           sql.exec(
             'DELETE FROM live_tickets WHERE user_id = ?',
             input.command.userId
@@ -2600,6 +2622,7 @@ export const userMachine = setup({
           }
           return {
             storage: context.storage,
+            environment: context.environment,
             pairing: context.pairing,
             command: context.activeCommand
           };

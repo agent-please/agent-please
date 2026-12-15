@@ -43,6 +43,9 @@ public nonisolated enum UserTransition: Sendable {
         platform: String,
         appVersion: String?
     )
+    case billingWalletRead
+    case billingHistoryRead(limit: Int?)
+    case billingPurchaseVerify(BillingMachine.PurchaseVerification)
     case liveSessionRequested(
         LiveConversationMachine.SessionRequest,
         sdpOffer: String?
@@ -76,6 +79,16 @@ public nonisolated enum UserTransitionResult: Sendable {
         kind: FeedbackKind,
         supportId: String
     )
+    case billingWallet(BillingMachine.Wallet)
+    case billingHistory(
+        [BillingMachine.Purchase],
+        [BillingMachine.SessionReceipt]
+    )
+    case billingPurchaseCompleted(
+        BillingMachine.Purchase,
+        BillingMachine.Wallet
+    )
+    case billingFailed(BillingMachine.Failure)
     case liveSessionCreated(LiveConversationMachine.Session)
     case liveSessionFailed(LiveConversationMachine.TransportFailure)
     case pairingStarted(DeviceEnrollmentMachine.StartedPairing)
@@ -351,6 +364,27 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
                     )
                 )
             )
+        case .billingWalletRead:
+            .billing_period_wallet_period_read(
+                Components.Schemas.BillingWalletReadRequest(
+                    _type: .billing_period_wallet_period_read,
+                    payload: .init()
+                )
+            )
+        case let .billingHistoryRead(limit):
+            .billing_period_history_period_read(
+                Components.Schemas.BillingHistoryReadRequest(
+                    _type: .billing_period_history_period_read,
+                    payload: .init(limit: limit)
+                )
+            )
+        case let .billingPurchaseVerify(verification):
+            .billing_period_purchase_period_verify(
+                Components.Schemas.BillingPurchaseVerifyRequest(
+                    _type: .billing_period_purchase_period_verify,
+                    payload: billingPurchasePayload(for: verification)
+                )
+            )
         case let .liveSessionRequested(request, sdpOffer):
             .live_period_session_period_requested(
                 Components.Schemas.LiveSessionRequestedRequest(
@@ -465,6 +499,24 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
                 }(),
                 supportId: value.payload.supportId
             )
+        case let .billing_period_wallet(value):
+            .billingWallet(billingWallet(from: value.payload.wallet))
+        case let .billing_period_history(value):
+            .billingHistory(
+                value.payload.purchases.map(billingPurchase(from:)),
+                value.payload.sessions.map(billingSessionReceipt(from:))
+            )
+        case let .billing_period_purchase_period_completed(value):
+            .billingPurchaseCompleted(
+                billingPurchase(from: value.payload.purchase),
+                billingWallet(from: value.payload.wallet)
+            )
+        case let .billing_period_failed(value):
+            .billingFailed(BillingMachine.Failure(
+                code: value.payload.error.code,
+                message: value.payload.error.message,
+                retryable: value.payload.error.retryable
+            ))
         case let .live_period_session_period_created(value):
             .liveSessionCreated(try liveSession(from: value.payload, request: request))
         case let .live_period_session_period_failed(value):
@@ -521,6 +573,65 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
                 message: "Decision requests are not supported by this client yet."
             )
         }
+    }
+
+    private static func billingPurchasePayload(
+        for verification: BillingMachine.PurchaseVerification
+    ) -> Components.Schemas.BillingPurchaseVerifyRequest.payloadPayload {
+        switch verification {
+        case let .apple(productID, transactionID):
+            .case1(.init(
+                store: .apple,
+                productId: productID,
+                transactionId: transactionID
+            ))
+        case let .google(productID, purchaseToken):
+            .case2(.init(
+                store: .google,
+                productId: productID,
+                purchaseToken: purchaseToken
+            ))
+        }
+    }
+
+    private static func billingWallet(
+        from wallet: Components.Schemas.BillingWallet
+    ) -> BillingMachine.Wallet {
+        BillingMachine.Wallet(
+            availableCredits: wallet.availableCredits,
+            starterCredits: wallet.starterCredits,
+            starterGrantedAt: wallet.starterGrantedAt,
+            updatedAt: wallet.updatedAt
+        )
+    }
+
+    private static func billingPurchase(
+        from purchase: Components.Schemas.BillingPurchase
+    ) -> BillingMachine.Purchase {
+        BillingMachine.Purchase(
+            id: purchase.id,
+            store: purchase.store.rawValue,
+            productId: purchase.productId,
+            credits: purchase.credits,
+            amountCents: purchase.amountCents,
+            currency: purchase.currency,
+            status: purchase.status.rawValue,
+            purchasedAt: purchase.purchasedAt,
+            refundedAt: purchase.refundedAt
+        )
+    }
+
+    private static func billingSessionReceipt(
+        from receipt: Components.Schemas.BillingSessionReceipt
+    ) -> BillingMachine.SessionReceipt {
+        BillingMachine.SessionReceipt(
+            id: receipt.id,
+            operation: receipt.operation.rawValue,
+            credits: receipt.credits,
+            status: receipt.status.rawValue,
+            createdAt: receipt.createdAt,
+            refundedAt: receipt.refundedAt
+        )
     }
 
     private static func apiError(

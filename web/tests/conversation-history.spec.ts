@@ -121,6 +121,12 @@ test('saves, reopens, continues, and deletes a conversation locally', async ({
   await expect(
     page.locator('.transcript li').nth(1)
   ).toContainText('Here is a plan.');
+  await expect(
+    page.getByRole('button', { name: 'Continue conversation' })
+  ).toBeInViewport();
+  await expect(
+    page.getByRole('button', { name: 'Delete conversation' })
+  ).toBeInViewport();
 
   const liveRequests: Array<{
     type?: string;

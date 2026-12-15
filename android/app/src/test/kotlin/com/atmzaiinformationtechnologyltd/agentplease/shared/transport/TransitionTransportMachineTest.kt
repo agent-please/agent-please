@@ -1,6 +1,11 @@
 package com.atmzaiinformationtechnologyltd.agentplease.shared.transport
 
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.FeedbackKind
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMachine
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingWallet
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingWalletReadRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingWalletResponse
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingWalletResponsePayload
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequest
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequestPayload
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedResponse
@@ -360,6 +365,89 @@ class TransitionTransportMachineTest {
                 )
             ),
             results
+        )
+    }
+
+    @Test
+    fun billingWalletRequestUsesTheGeneratedContract() {
+        val transition = TransitionTransportMachine.transition(
+            TransitionTransportMachine.State.Idle(
+                TransitionTransportMachine.Request.User(
+                    UserTransition.BillingWalletRead,
+                    userId = "user-id"
+                )
+            ),
+            TransitionTransportMachine.Event.Start
+        )
+
+        val expectedRequest = UserTransitionRequest(
+            actualInstance = BillingWalletReadRequest(
+                type = BillingWalletReadRequest
+                    .Type
+                    .billingPeriodWalletPeriodRead,
+                payload = emptyMap<String, Any>()
+            )
+        )
+        assertEquals(
+            TransitionTransportMachine.State.Sending(
+                TransitionTransportMachine.HttpRequest.User(
+                    userId = "user-id",
+                    request = expectedRequest
+                )
+            ),
+            transition.state
+        )
+    }
+
+    @Test
+    fun billingWalletResponseMapsToTheDomainResult() {
+        val response = UserTransitionResponse(
+            actualInstance = BillingWalletResponse(
+                type = BillingWalletResponse.Type.billingPeriodWallet,
+                payload = BillingWalletResponsePayload(
+                    wallet = BillingWallet(
+                        availableCredits = 250,
+                        starterCredits = 100,
+                        starterGrantedAt = 1_000,
+                        updatedAt = 2_000
+                    )
+                )
+            )
+        )
+
+        val transition = TransitionTransportMachine.transition(
+            TransitionTransportMachine.State.Sending(
+                TransitionTransportMachine.HttpRequest.User(
+                    userId = "user-id",
+                    request = UserTransitionRequest(
+                        actualInstance = BillingWalletReadRequest(
+                            type = BillingWalletReadRequest
+                                .Type
+                                .billingPeriodWalletPeriodRead,
+                            payload = emptyMap<String, Any>()
+                        )
+                    )
+                )
+            ),
+            TransitionTransportMachine.Event.ResponseReceived(
+                TransitionTransportMachine.HttpResponse.UserSuccess(response)
+            )
+        )
+
+        assertEquals(
+            TransitionTransportMachine.State.Succeeded(
+                TransitionTransportMachine.Result.User(
+                    UserTransitionResult.BillingWallet(
+                        BillingMachine.Wallet(
+                            availableCredits = 250,
+                            starterCredits = 100,
+                            starterGrantedAt = 1_000,
+                            updatedAt = 2_000
+                        )
+                    )
+                )
+            ),
+            transition.state
         )
     }
 }

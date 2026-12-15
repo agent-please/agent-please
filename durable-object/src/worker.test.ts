@@ -248,6 +248,62 @@ function createDesktopEnvironment(user: PasskeyUser) {
     ...env,
     USER: {
       getByName: () => ({
+        billingTransition: async (command: CapturedCommand) => {
+          commands.push(command);
+          if (command.type === 'billing.session.charge') {
+            return {
+              ok: true,
+              kind: 'billingCharge',
+              charge: {
+                id: command.commandId,
+                operation: command.operation,
+                credits: 0,
+                status: 'charged',
+                createdAt: command.currentTime,
+                refundedAt: null
+              },
+              wallet: {
+                availableCredits: 100,
+                starterCredits: 100,
+                starterGrantedAt: command.currentTime,
+                updatedAt: command.currentTime
+              }
+            };
+          }
+          if (command.type === 'billing.session.refund') {
+            return {
+              ok: true,
+              kind: 'billingRefund',
+              wallet: {
+                availableCredits: 100,
+                starterCredits: 100,
+                starterGrantedAt: command.currentTime,
+                updatedAt: command.currentTime
+              }
+            };
+          }
+          if (command.type === 'billing.wallet.read') {
+            return {
+              ok: true,
+              kind: 'billingWallet',
+              wallet: {
+                availableCredits: 100,
+                starterCredits: 100,
+                starterGrantedAt: command.currentTime,
+                updatedAt: command.currentTime
+              }
+            };
+          }
+          if (command.type === 'billing.history.read') {
+            return {
+              ok: true,
+              kind: 'billingHistory',
+              purchases: [],
+              sessions: []
+            };
+          }
+          throw new Error(`Unexpected billing command: ${command.type}`);
+        },
         transition: async (command: CapturedCommand) => {
           commands.push(command);
           if (command.type === 'session.read') {
@@ -1170,6 +1226,53 @@ describe('worker transition endpoint', () => {
     expect(commands).toContainEqual(
       expect.objectContaining({
         type: 'vision.session.requested',
+        userId,
+        sessionId
+      })
+    );
+  });
+
+  test('reads the billing wallet for an authenticated user', async () => {
+    const userId = crypto.randomUUID();
+    const user: PasskeyUser = {
+      id: userId,
+      name: 'ada@example.com',
+      displayName: 'Ada Lovelace'
+    };
+    const currentTime = Date.now();
+    const sessionId = crypto.randomUUID();
+    const { commands, environment } = createDesktopEnvironment(user);
+    const sessionValue = await sealSessionValue(env, {
+      sessionId,
+      userId,
+      expiresAt: currentTime + 3_600_000
+    });
+
+    const response = await runWorker(
+      new Request(`https://agentp.lease/user/${userId}/transition`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `agent_please_session=${sessionValue}`
+        },
+        body: JSON.stringify({
+          type: 'billing.wallet.read',
+          payload: {}
+        })
+      }),
+      environment,
+      currentTime
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json<{
+      type: string;
+      payload: { wallet: { availableCredits: number } };
+    }>();
+    expect(body.type).toBe('billing.wallet');
+    expect(body.payload.wallet.availableCredits).toBe(100);
+    expect(commands).toContainEqual(
+      expect.objectContaining({
+        type: 'billing.wallet.read',
         userId,
         sessionId
       })

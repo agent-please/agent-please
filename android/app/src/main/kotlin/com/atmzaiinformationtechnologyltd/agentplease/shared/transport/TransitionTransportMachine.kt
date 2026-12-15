@@ -6,6 +6,18 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdatedResponse
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdateRequest
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AccountProfileUpdateRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingFailedResponse
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingHistoryReadRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingHistoryReadRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingHistoryResponse
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingPurchaseCompletedResponse
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingPurchaseVerifyRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingPurchaseVerifyRequestPayload
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingPurchaseVerifyRequestPayloadOneOf
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingPurchaseVerifyRequestPayloadOneOf1
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingWalletReadRequest
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.BillingWalletResponse
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.FeedbackKind
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequest
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.FeedbackSubmittedRequestPayload
@@ -324,6 +336,66 @@ class TransitionTransportMachine(
                                                     request.transition.appVersion
                                             )
                                         )
+                                    UserTransition.BillingWalletRead ->
+                                        BillingWalletReadRequest(
+                                            type = BillingWalletReadRequest
+                                                .Type
+                                                .billingPeriodWalletPeriodRead,
+                                            payload = emptyMap<String, Any>()
+                                        )
+                                    is UserTransition.BillingHistoryRead ->
+                                        BillingHistoryReadRequest(
+                                            type = BillingHistoryReadRequest
+                                                .Type
+                                                .billingPeriodHistoryPeriodRead,
+                                            payload =
+                                                BillingHistoryReadRequestPayload(
+                                                    limit = request.transition.limit
+                                                )
+                                        )
+                                    is UserTransition.BillingPurchaseVerify ->
+                                        BillingPurchaseVerifyRequest(
+                                            type = BillingPurchaseVerifyRequest
+                                                .Type
+                                                .billingPeriodPurchasePeriodVerify,
+                                            payload =
+                                                BillingPurchaseVerifyRequestPayload(
+                                                    actualInstance =
+                                                        when (
+                                                            val verification =
+                                                                request
+                                                                    .transition
+                                                                    .verification
+                                                        ) {
+                                                            is BillingPurchaseVerification.Apple ->
+                                                                BillingPurchaseVerifyRequestPayloadOneOf(
+                                                                    store =
+                                                                        BillingPurchaseVerifyRequestPayloadOneOf
+                                                                            .Store
+                                                                            .apple,
+                                                                    productId =
+                                                                        verification
+                                                                            .productId,
+                                                                    transactionId =
+                                                                        verification
+                                                                            .transactionId
+                                                                )
+                                                            is BillingPurchaseVerification.Google ->
+                                                                BillingPurchaseVerifyRequestPayloadOneOf1(
+                                                                    store =
+                                                                        BillingPurchaseVerifyRequestPayloadOneOf1
+                                                                            .Store
+                                                                            .google,
+                                                                    productId =
+                                                                        verification
+                                                                            .productId,
+                                                                    purchaseToken =
+                                                                        verification
+                                                                            .purchaseToken
+                                                                )
+                                                        }
+                                                )
+                                        )
                                     is UserTransition.LiveSessionRequested ->
                                         LiveSessionRequestedRequest(
                                             type = LiveSessionRequestedRequest
@@ -562,6 +634,185 @@ class TransitionTransportMachine(
                                                             supportId =
                                                                 actual.payload
                                                                     .supportId
+                                                        )
+                                                )
+                                            )
+                                        )
+                                    is BillingWalletResponse ->
+                                        Transition(
+                                            State.Succeeded(
+                                                Result.User(
+                                                    UserTransitionResult
+                                                        .BillingWallet(
+                                                            BillingMachine.Wallet(
+                                                                availableCredits =
+                                                                    actual.payload
+                                                                        .wallet
+                                                                        .availableCredits,
+                                                                starterCredits =
+                                                                    actual.payload
+                                                                        .wallet
+                                                                        .starterCredits,
+                                                                starterGrantedAt =
+                                                                    actual.payload
+                                                                        .wallet
+                                                                        .starterGrantedAt,
+                                                                updatedAt =
+                                                                    actual.payload
+                                                                        .wallet
+                                                                        .updatedAt
+                                                            )
+                                                        )
+                                                )
+                                            )
+                                        )
+                                    is BillingHistoryResponse ->
+                                        Transition(
+                                            State.Succeeded(
+                                                Result.User(
+                                                    UserTransitionResult
+                                                        .BillingHistory(
+                                                            purchases =
+                                                                actual.payload
+                                                                    .purchases
+                                                                    .map {
+                                                                        BillingMachine.Purchase(
+                                                                            id = it.id,
+                                                                            store =
+                                                                                it.store
+                                                                                    .value,
+                                                                            productId =
+                                                                                it.productId,
+                                                                            credits =
+                                                                                it.credits,
+                                                                            amountCents =
+                                                                                it.amountCents,
+                                                                            currency =
+                                                                                it.currency,
+                                                                            status =
+                                                                                it.status
+                                                                                    .value,
+                                                                            purchasedAt =
+                                                                                it.purchasedAt,
+                                                                            refundedAt =
+                                                                                it.refundedAt
+                                                                        )
+                                                                    },
+                                                            sessions =
+                                                                actual.payload
+                                                                    .sessions
+                                                                    .map {
+                                                                        BillingMachine
+                                                                            .SessionReceipt(
+                                                                                id = it.id,
+                                                                                operation =
+                                                                                    it.operation
+                                                                                        .value,
+                                                                                credits =
+                                                                                    it.credits,
+                                                                                status =
+                                                                                    it.status
+                                                                                        .value,
+                                                                                createdAt =
+                                                                                    it.createdAt,
+                                                                                refundedAt =
+                                                                                    it.refundedAt
+                                                                            )
+                                                                    }
+                                                        )
+                                                )
+                                            )
+                                        )
+                                    is BillingPurchaseCompletedResponse ->
+                                        Transition(
+                                            State.Succeeded(
+                                                Result.User(
+                                                    UserTransitionResult
+                                                        .BillingPurchaseCompleted(
+                                                            purchase =
+                                                                BillingMachine.Purchase(
+                                                                    id =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .id,
+                                                                    store =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .store
+                                                                            .value,
+                                                                    productId =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .productId,
+                                                                    credits =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .credits,
+                                                                    amountCents =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .amountCents,
+                                                                    currency =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .currency,
+                                                                    status =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .status
+                                                                            .value,
+                                                                    purchasedAt =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .purchasedAt,
+                                                                    refundedAt =
+                                                                        actual.payload
+                                                                            .purchase
+                                                                            .refundedAt
+                                                                ),
+                                                            wallet =
+                                                                BillingMachine.Wallet(
+                                                                    availableCredits =
+                                                                        actual.payload
+                                                                            .wallet
+                                                                            .availableCredits,
+                                                                    starterCredits =
+                                                                        actual.payload
+                                                                            .wallet
+                                                                            .starterCredits,
+                                                                    starterGrantedAt =
+                                                                        actual.payload
+                                                                            .wallet
+                                                                            .starterGrantedAt,
+                                                                    updatedAt =
+                                                                        actual.payload
+                                                                            .wallet
+                                                                            .updatedAt
+                                                                )
+                                                        )
+                                                )
+                                            )
+                                        )
+                                    is BillingFailedResponse ->
+                                        Transition(
+                                            State.Succeeded(
+                                                Result.User(
+                                                    UserTransitionResult
+                                                        .BillingFailed(
+                                                            BillingMachine.Failure(
+                                                                code =
+                                                                    actual.payload
+                                                                        .error
+                                                                        .code,
+                                                                message =
+                                                                    actual.payload
+                                                                        .error
+                                                                        .message,
+                                                                retryable =
+                                                                    actual.payload
+                                                                        .error
+                                                                        .retryable
+                                                            )
                                                         )
                                                 )
                                             )

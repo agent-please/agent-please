@@ -73,6 +73,25 @@ export type TransitionRequest =
         questions: DecisionQuestions;
       };
     }
+  | { type: 'billing.wallet.read'; payload: Record<string, never> }
+  | {
+      type: 'billing.history.read';
+      payload: { limit?: number };
+    }
+  | {
+      type: 'billing.purchase.verify';
+      payload:
+        | {
+            store: 'apple';
+            productId: string;
+            transactionId: string;
+          }
+        | {
+            store: 'google';
+            productId: string;
+            purchaseToken: string;
+          };
+    }
   | { type: 'session.ended'; payload: Record<string, unknown> }
   | { type: 'pairing.started'; payload: Record<string, unknown> }
   | { type: 'pairing.status.requested'; payload: { pairingId: string } }
@@ -271,6 +290,24 @@ export const transitionRequestMachine = setup({
           guard: ({ context }) =>
             context.envelope?.type === 'feedback.submitted',
           target: 'validatingFeedback'
+        },
+        {
+          guard: ({ context }) =>
+            context.envelope?.type === 'billing.wallet.read',
+          target: 'valid',
+          actions: assign({
+            result: () => ({ type: 'billing.wallet.read', payload: {} })
+          })
+        },
+        {
+          guard: ({ context }) =>
+            context.envelope?.type === 'billing.history.read',
+          target: 'validatingBillingHistory'
+        },
+        {
+          guard: ({ context }) =>
+            context.envelope?.type === 'billing.purchase.verify',
+          target: 'validatingBillingPurchase'
         },
         {
           guard: ({ context }) => context.envelope?.type === 'session.ended',
@@ -737,6 +774,92 @@ export const transitionRequestMachine = setup({
               type: 'pairing.cancelled',
               payload: {
                 pairingId: context.envelope?.payload.pairingId as string
+              }
+            })
+          })
+        },
+        { target: 'invalid' }
+      ]
+    },
+    validatingBillingHistory: {
+      always: [
+        {
+          guard: ({ context }) => {
+            const limit = context.envelope?.payload.limit;
+            return (
+              limit === undefined ||
+              (typeof limit === 'number' &&
+                Number.isInteger(limit) &&
+                limit >= 1 &&
+                limit <= 100)
+            );
+          },
+          target: 'valid',
+          actions: assign({
+            result: ({ context }): TransitionRequest => {
+              const limit = context.envelope?.payload.limit;
+              return {
+                type: 'billing.history.read',
+                payload: {
+                  ...(typeof limit === 'number' ? { limit } : {})
+                }
+              };
+            }
+          })
+        },
+        { target: 'invalid' }
+      ]
+    },
+    validatingBillingPurchase: {
+      always: [
+        {
+          guard: ({ context }) => {
+            const payload = context.envelope?.payload ?? {};
+            return (
+              payload.store === 'apple' &&
+              typeof payload.productId === 'string' &&
+              payload.productId.length > 0 &&
+              payload.productId.length <= 128 &&
+              typeof payload.transactionId === 'string' &&
+              payload.transactionId.length > 0 &&
+              payload.transactionId.length <= 128
+            );
+          },
+          target: 'valid',
+          actions: assign({
+            result: ({ context }): TransitionRequest => ({
+              type: 'billing.purchase.verify',
+              payload: {
+                store: 'apple',
+                productId: context.envelope?.payload.productId as string,
+                transactionId:
+                  context.envelope?.payload.transactionId as string
+              }
+            })
+          })
+        },
+        {
+          guard: ({ context }) => {
+            const payload = context.envelope?.payload ?? {};
+            return (
+              payload.store === 'google' &&
+              typeof payload.productId === 'string' &&
+              payload.productId.length > 0 &&
+              payload.productId.length <= 128 &&
+              typeof payload.purchaseToken === 'string' &&
+              payload.purchaseToken.length > 0 &&
+              payload.purchaseToken.length <= 4096
+            );
+          },
+          target: 'valid',
+          actions: assign({
+            result: ({ context }): TransitionRequest => ({
+              type: 'billing.purchase.verify',
+              payload: {
+                store: 'google',
+                productId: context.envelope?.payload.productId as string,
+                purchaseToken:
+                  context.envelope?.payload.purchaseToken as string
               }
             })
           })

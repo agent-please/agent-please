@@ -232,6 +232,67 @@ describe('transition request machine', () => {
     ).resolves.toBeNull();
   });
 
+  test('parses billing wallet, history, and purchase transitions', async () => {
+    await expect(
+      parseTransition({ type: 'billing.wallet.read', payload: {} })
+    ).resolves.toEqual({ type: 'billing.wallet.read', payload: {} });
+    await expect(
+      parseTransition({
+        type: 'billing.history.read',
+        payload: { limit: 25 }
+      })
+    ).resolves.toEqual({
+      type: 'billing.history.read',
+      payload: { limit: 25 }
+    });
+    await expect(
+      parseTransition({
+        type: 'billing.history.read',
+        payload: { limit: 0 }
+      })
+    ).resolves.toBeNull();
+    await expect(
+      parseTransition({
+        type: 'billing.purchase.verify',
+        payload: {
+          store: 'apple',
+          productId: 'credits_100',
+          transactionId: 'transaction-1'
+        }
+      })
+    ).resolves.toEqual({
+      type: 'billing.purchase.verify',
+      payload: {
+        store: 'apple',
+        productId: 'credits_100',
+        transactionId: 'transaction-1'
+      }
+    });
+    await expect(
+      parseTransition({
+        type: 'billing.purchase.verify',
+        payload: {
+          store: 'google',
+          productId: 'credits_500',
+          purchaseToken: 'token-1'
+        }
+      })
+    ).resolves.toEqual({
+      type: 'billing.purchase.verify',
+      payload: {
+        store: 'google',
+        productId: 'credits_500',
+        purchaseToken: 'token-1'
+      }
+    });
+    await expect(
+      parseTransition({
+        type: 'billing.purchase.verify',
+        payload: { store: 'google', productId: 'credits_500' }
+      })
+    ).resolves.toBeNull();
+  });
+
   test('rejects malformed JSON and unknown transition types', async () => {
     await expect(parseTransition('{')).resolves.toBeNull();
     await expect(

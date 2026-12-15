@@ -114,6 +114,42 @@ struct LiveSessionTransitionTests {
         #expect(claim.expiresAt == 1_797_271_200_000)
     }
 
+    @Test func billingWalletUsesTheGeneratedContract() {
+        let billingStart = TransitionTransportMachine.transition(
+            from: .idle,
+            on: .userRequested(.billingWalletRead, userID: "user-id")
+        )
+        guard case .sendingUser(.billingWalletRead) = billingStart.state,
+              case let .sendUser(input)? = billingStart.effect,
+              case .json(.billing_period_wallet_period_read) = input.body else {
+            Issue.record("Expected a generated billing wallet request")
+            return
+        }
+        #expect(input.path.userId == "user-id")
+
+        let response = Components.Schemas.UserTransitionResponse
+            .billing_period_wallet(.init(
+                _type: .billing_period_wallet,
+                payload: .init(wallet: .init(
+                    availableCredits: 250,
+                    starterCredits: 100,
+                    starterGrantedAt: 1_000,
+                    updatedAt: 2_000
+                ))
+            ))
+        let completion = TransitionTransportMachine.transition(
+            from: billingStart.state,
+            on: .userResponded(.ok(.init(body: .json(response))))
+        )
+        guard case let .userSucceeded(.billingWallet(wallet)) =
+            completion.state else {
+            Issue.record("Expected the billing wallet result")
+            return
+        }
+        #expect(wallet.availableCredits == 250)
+        #expect(wallet.starterCredits == 100)
+    }
+
     @Test func transitionTransportStatesCarryTheirRequestAndCompletion() {
         let userStart = TransitionTransportMachine.transition(
             from: .idle,

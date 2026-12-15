@@ -114,9 +114,12 @@
 
 <style>
   .conversation-page {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 1.25rem;
     max-width: 52rem;
+    height: calc(100dvh - 8rem);
+    min-height: 28rem;
   }
 
   .back-link {
@@ -157,9 +160,13 @@
 
   .transcript {
     display: grid;
+    flex: 1;
+    align-content: start;
     gap: 0.75rem;
+    min-height: 0;
     margin: 0;
-    padding: 0;
+    padding: 0 0.25rem 0.75rem;
+    overflow-y: auto;
     list-style: none;
   }
 
@@ -184,8 +191,12 @@
 
   .actions {
     display: flex;
+    flex-shrink: 0;
     flex-wrap: wrap;
     gap: 0.75rem;
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--border-color);
+    background: var(--page-background);
   }
 
   .error-message {

@@ -39,6 +39,32 @@ Android update nudges rely on Play In-App Updates. They are available only for a
 
 **Prefer square icon buttons with a one-word label for frequent actions (Hard Preference).** Controls such as mute, camera, screen share, send, stop, and end should use a native button with a recognizable symbol and a short label, sized for a comfortable touch target, rather than a wide text-only button. Keep the accessible name and selected/destructive state explicit, use the platform's native control and styling, and preserve a text label when an icon alone would be ambiguous. Apply this to live-conversation, remote-control, and similar dense control surfaces when they are touched; do not replace a platform-native control with a custom lookalike. Use the platform's native icon set: SF Symbols on Apple, Material icons on Android, and the maintained Lucide Svelte package on web; do not hand-draw substitute SVG paths.
 
+**Keep conversation actions anchored at the bottom (Hard Preference).** On a conversation detail or live-conversation surface, keep the primary actions (continue, mute, camera, screen share, send, end, delete) visible at the bottom within thumb reach. The transcript or history scrolls independently inside the remaining space; never place actions only after a long transcript. Use a safe-area-aware bottom container with a subtle separator, and keep the same arrangement on web, iOS, and Android.
+
+## Billing and credits
+
+Paid cloud usage is prepaid. iOS uses StoreKit 2 and Android uses Google Play
+Billing for the `$1`/`$5`/`$10`/`$100` consumable credit packs. The native
+clients never grant credits: they send the store transaction or purchase token
+to the Worker, which verifies it, records the purchase idempotently, and updates
+the per-user wallet in the Durable Object. The web app is read-only for balance
+and history.
+
+`durable-object/src/routes/user/_components/billing/billingMachine.ts` is a
+per-command state machine. Authentication, balance checks, product/ownership
+validation, idempotency, refund eligibility, and result construction are states,
+guards, and `assign` transitions; actors only perform SQL and store-network
+I/O. Do not move that logic into helper classes. The `User` Durable Object runs
+one billing machine per command and serializes them through `billingQueue` so
+wallet updates cannot race. Flat session charges are authorized before provider
+session creation and refunded when provider creation fails. Refund
+notifications are hints; the machine re-verifies the store state before changing
+the wallet.
+
+Product ids, store setup, verification steps, and the rate card live in
+`store/BILLING.md`. The public `/privacy` and `/terms` pages and the store
+privacy declarations must stay aligned with the billing data flow.
+
 ## Voice feedback
 
 Users can report bugs, request features, or give general feedback from a live conversation. The agent calls the `submit_feedback` tool with a kind, short title, and detailed description; the client opens a native/web confirmation form, submits `feedback.submitted` through the authenticated user transition, and returns the tool response to the provider. The Worker creates the GitHub issue server-side through GitHub's hosted MCP server (`issue_write` in the issues toolset) with a GitHub App installation token scoped to Issues write on the configured repository and returns `issueNumber`/`issueUrl`; clients never see the credential. Each submission gets a random support reference that appears in the public issue and in structured server logs alongside the user id, issue number, and kind; the public issue never includes the raw user id. `GITHUB_ISSUE_REPOSITORY` defaults to the public `agent-please/agent-please` repository, so every confirmation surface must warn users not to include sensitive information. `feedbackTool.ts` is the shared live-agent tool declaration (`submit_feedback`) consumed by Vertex and Azure session setup and mirrored by the native/AWS client transports. Clients confirm the kind and collected text before submitting. The form is also available from the live controls when the agent does not call the tool.

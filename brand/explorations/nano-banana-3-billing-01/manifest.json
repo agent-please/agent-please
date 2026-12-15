@@ -1,0 +1,51 @@
+{
+  "batch": "nano-banana-3-billing-01",
+  "generatedAt": "2026-12-15T19:44:00+04:00",
+  "provider": "Google Cloud Gemini Enterprise Agent Platform (Vertex AI)",
+  "account": "saikat@atmz.ai",
+  "serviceAccount": "agent-please-live@saikat-1-510608.iam.gserviceaccount.com",
+  "project": "saikat-1-510608",
+  "location": "us-central1",
+  "model": "Nano Banana 3",
+  "modelResource": "gemini-nano-banana-3",
+  "api": "generateContent",
+  "sourcePromptKey": "imagePrompts.candidPoseLibrary.poses.agent-p-3d-billing",
+  "identityPrompt": "Use the panda character in the reference images and preserve the design exactly: round black panda ears, black eye patches shaped like a subtle spy mask, oversized glossy anime eyes with teal irises and bright highlights, natural black-and-white coat, short black tuxedo jacket with satin lapels, white shirt front and cuffs, tiny black bow tie, coral pocket square, one small gold P pin, visible cream belly, short arms, and small rounded paws. Premium 3D animated-feature style, 2.5-head-tall chibi proportions, soft tactile fur, soft warm studio lighting, clean silhouette, transparent background. No text, no logos, no weapons, no existing character likeness, no extra fingers, no claws, no white outline, no outer glow, no drop shadow.",
+  "posePrompt": "Full-body pose standing beside a small blank rounded credit card and two plain gold coins, holding a third coin gently in one paw and presenting the card with the other paw. The card has only two plain soft teal lines and no readable text. Calm capable expression, looking at the viewer, as if prepaid credit is clear and ready to use. Keep both feet visible with generous clear space around the silhouette. Isolated character cutout on a fully transparent background, with no backdrop, no floor, and no shadow.",
+  "referenceAssetPaths": [
+    "apps/agent-please/brand/agent-p/agent-p-reference.jpg"
+  ],
+  "output": {
+    "aspectRatio": "1:1",
+    "imageSize": "2K",
+    "background": "TRANSPARENT",
+    "format": "image/png"
+  },
+  "assets": [
+    {
+      "path": "agent-p-3d-billing-01.png",
+      "width": 2048,
+      "height": 2048,
+      "hasAlpha": true,
+      "sha256": "c7f20b06e46b8437c5cc35b13a1cb402bed6e156e58a080b5c07b30751d7f6fd",
+      "approvalStatus": "candidate",
+      "review": "Rejected because the model rendered an opaque studio backdrop despite the transparent-background directive."
+    },
+    {
+      "path": "agent-p-3d-billing-01-cutout.png",
+      "width": 2048,
+      "height": 2048,
+      "hasAlpha": true,
+      "sha256": "e7beb4bddeb9a208752b79e8d1f87516896691c19e1a5c4b403fcc2f65b4cc26",
+      "approvalStatus": "approved",
+      "review": "Background removed with rembg 2.0.91 (BRIA RMBG 2.0) after the model ignored the native-alpha directive. Alpha corners and edges are transparent; the silhouette reads as Agent P presenting a card and coins. No readable text detected.",
+      "postProcessing": "Background removal with rembg 2.0.91; native exports resized from this cutout."
+    }
+  ],
+  "exports": {
+    "web": "apps/agent-please/web/static/agent-p/agent-p-3d-billing.webp",
+    "ios": "apps/agent-please/ios/Sources/AgentPleaseFeature/Resources/Assets.xcassets/AgentPCredits.imageset",
+    "android": "apps/agent-please/android/app/src/main/res/drawable-nodpi/agent_p_credits.png"
+  },
+  "motionStudy": "Not required; the card-and-coins pose communicates prepaid credits without animation."
+}

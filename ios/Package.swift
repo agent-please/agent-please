@@ -35,6 +35,7 @@ let package = Package(
             exclude: [
                 "App/Tests",
                 "Routes/Auth/Tests",
+                "Routes/Billing/Tests",
                 "Routes/Live/Tests",
                 "Routes/RemoteAgent/Tests",
                 "Routes/Settings/Tests",
@@ -73,6 +74,11 @@ let package = Package(
             name: "AgentPleaseFeatureSettingsTests",
             dependencies: ["AgentPleaseFeature"],
             path: "Sources/AgentPleaseFeature/Routes/Settings/Tests"
+        ),
+        .testTarget(
+            name: "AgentPleaseFeatureBillingTests",
+            dependencies: ["AgentPleaseFeature"],
+            path: "Sources/AgentPleaseFeature/Routes/Billing/Tests"
         ),
         .testTarget(
             name: "AgentPleaseFeatureAppTests",

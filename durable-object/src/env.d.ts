@@ -60,6 +60,15 @@ declare global {
       GITHUB_APP_INSTALLATION_ID?: string;
       GITHUB_APP_PRIVATE_KEY?: string;
       GITHUB_ISSUE_REPOSITORY?: string;
+      BILLING_STARTER_CREDITS?: string;
+      BILLING_RATE_CARD_JSON?: string;
+      BILLING_APPLE_BUNDLE_ID?: string;
+      BILLING_APPLE_ENVIRONMENT?: string;
+      BILLING_APPLE_ISSUER_ID?: string;
+      BILLING_APPLE_KEY_ID?: string;
+      BILLING_APPLE_PRIVATE_KEY?: string;
+      BILLING_GOOGLE_PACKAGE_NAME?: string;
+      BILLING_GOOGLE_SERVICE_ACCOUNT_JSON?: string;
     }
   }
 }

@@ -33,7 +33,7 @@ export const marketingSite = {
   title: 'Agent Please — Your personal agent, on your side',
   description:
     'A private, cross-platform personal agent for live conversation, shared visual context, and everyday help, designed around your interests rather than an engagement feed.',
-  updatedAt: '2026-12-14'
+  updatedAt: '2026-12-15'
 } as const;
 
 export const legalPages = {
@@ -49,7 +49,7 @@ export const legalPages = {
     title: 'Terms of Service — Agent Please',
     description:
       'The terms for using Agent Please, including passkey accounts, AI limitations, live sharing, acceptable use, and account deletion.',
-    updatedAt: '2026-12-14'
+    updatedAt: '2026-12-15'
   },
   support: {
     path: '/support',
@@ -593,6 +593,45 @@ export const capabilities: Capability[] = [
       {
         title: 'The token stays server-side',
         body: 'Clients never receive the GitHub credential. The Worker validates the signed-in session, uses a server-side GitHub credential, and returns the upstream error if GitHub rejects the feedback.'
+      }
+    ]
+  },
+  {
+    slug: 'credits-and-billing',
+    shortTitle: 'Credits and billing',
+    title: 'Simple, prepaid credits for cloud sessions',
+    summary:
+      'Agent Please is adding native App Store and Google Play credit packs for paid cloud sessions, with a server-side wallet that keeps purchase verification and usage in one place.',
+    metaDescription:
+      'Agent Please is adding native app-store credit packs, a server-side wallet, and read-only web billing history for paid cloud sessions.',
+    status: 'preview',
+    art: 'billing',
+    updatedAt: '2026-12-15',
+    highlights: [
+      {
+        title: 'Native store checkout',
+        description:
+          'iOS uses StoreKit 2 and Android uses Google Play Billing. The apps never grant credits from a client-side purchase callback.'
+      },
+      {
+        title: 'Server-side wallet',
+        description:
+          'A per-account wallet records purchases, flat session charges, and refunds. Store transaction identifiers are verified before credits are granted.'
+      },
+      {
+        title: 'Read-only web history',
+        description:
+          'The web app shows the same balance and recent session history without becoming a second checkout surface.'
+      }
+    ],
+    sections: [
+      {
+        title: 'Flat session pricing',
+        body: 'Each cloud operation has a fixed credit price: live, thinking, vision, and decision sessions. The server authorizes the charge before a provider session starts and refunds it if provider creation fails.'
+      },
+      {
+        title: 'Store verification, not client trust',
+        body: 'The backend verifies Apple transactions through the App Store Server API and Google Play purchases through the Android Publisher API. Refund notifications are checked against the store before the wallet is adjusted.'
       }
     ]
   },

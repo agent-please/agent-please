@@ -2,6 +2,7 @@ User-agent: *
 Disallow: /live
 Disallow: /link-device
 Disallow: /settings
+Disallow: /billing
 Disallow: /pairing/
 Disallow: /user/
 Disallow: /previews

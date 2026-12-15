@@ -191,6 +191,7 @@ These are brand behaviors, not just visual rules:
 | `brand/explorations/nano-banana-3-account-deletion-01/` | Transparent card-erasing pose for account deletion, with prompts and review provenance; the web export is `agent-p-3d-account-deletion.webp`. |
 | `brand/explorations/nano-banana-3-app-update-01/` | Transparent friendly app-update pose with prompts and review provenance; the web export is `agent-p-3d-app-update.webp`. |
 | `brand/explorations/nano-banana-3-feedback-01/` | Transparent feedback pose with prompts and review provenance; the web export is `agent-p-3d-feedback.webp`. |
+| `brand/explorations/nano-banana-3-billing-01/` | Transparent credit-card-and-coins pose for prepaid billing, with prompts and review provenance; exports are `agent-p-3d-billing.webp`, `AgentPCredits.imageset`, and `agent_p_credits.png`. The model ignored native alpha, so the approved cutout records a rembg post-processing step. |
 | `brand/explorations/nano-banana-3-panda-face-icons-01/` | Dedicated panda-face app-icon artwork and exports for web, iOS, Android, and macOS, with generation and vision-review provenance. |
 | `brand/explorations/omni-1.2-flash-motion-01/` | Four Omni 1.2 Flash motion studies for the state vocabulary, with prompts and interaction provenance. |
 | `brand/explorations/omni-1.2-flash-playful-01/` | Two playful Omni 1.2 Flash motion studies: paws-for-approval and a secret-agent entrance. |

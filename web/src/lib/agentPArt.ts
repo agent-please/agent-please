@@ -79,6 +79,10 @@ export const agentPArt = {
     src: '/agent-p/agent-p-3d-success.webp',
     alt: 'Agent P celebrating a completed task'
   },
+  billing: {
+    src: '/agent-p/agent-p-3d-billing.webp',
+    alt: 'Agent P presenting a credit card and gold coins'
+  },
   sleeping: {
     src: '/agent-p/agent-p-3d-sleeping.webp',
     alt: 'Agent P sleeping peacefully'

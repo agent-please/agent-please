@@ -41,6 +41,9 @@ import androidx.navigation.navArgument
 import com.atmzaiinformationtechnologyltd.agentplease.routes.auth.AuthMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.auth.AuthScreen
 import com.atmzaiinformationtechnologyltd.agentplease.routes.auth.liveAuthActors
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMachine
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingScreen
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.playBillingActors
 import com.atmzaiinformationtechnologyltd.agentplease.routes.deviceenrollment.DeviceEnrollmentRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.HomeMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.HomeScreen
@@ -443,7 +446,45 @@ fun AgentPleaseRootRoute(
                             AuthMachine.Event.SessionCleared
                         )
                         navController.popBackStack()
+                    },
+                    onBilling = {
+                        navController.navigate(
+                            "billing/${authenticatedUser.id}"
+                        )
                     }
+                )
+            }
+        }
+        composable(
+            route = "billing/{userId}",
+            arguments = listOf(
+                navArgument("userId") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val userId = backStackEntry.arguments
+                ?.getString("userId")
+                .orEmpty()
+            val billingActivity = LocalActivity.current
+            if (billingActivity != null) {
+                val billingScope = rememberCoroutineScope()
+                val billingMachine = remember(
+                    userId,
+                    transportActors,
+                    billingActivity
+                ) {
+                    BillingMachine(
+                        actors = playBillingActors(
+                            context = billingActivity,
+                            activity = billingActivity,
+                            transport = transportActors,
+                            userId = userId
+                        ),
+                        scope = billingScope
+                    )
+                }
+                BillingScreen(
+                    machine = billingMachine,
+                    onBack = { navController.popBackStack() }
                 )
             }
         }

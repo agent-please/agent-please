@@ -14,8 +14,15 @@ import type {
 } from './routes/pairing/_components/pairingMachine.js';
 import type {
   PasskeyUser,
+  UserCommand,
   UserResult
 } from './routes/user/_components/userMachine.js';
+import {
+  BILLING_REGISTRY_OBJECT_NAME,
+  type BillingCommand,
+  type BillingOperation,
+  type BillingResult
+} from './routes/user/_components/billing/billingMachine.js';
 import {
   submitFeedback,
   type FeedbackResult
@@ -113,6 +120,7 @@ type WorkerContext = {
   signalingUserId: string | null;
   pairingId: string | null;
   desktopRoute: 'handoff' | 'exchange' | null;
+  billingNotificationRoute: 'apple' | 'google' | null;
   cookieHeader: string | null;
   currentTime: number;
   desktopRequestBody: unknown;
@@ -252,6 +260,7 @@ type AccountProfileUpdateInput = {
 };
 
 type LiveSessionInput = SessionInput & {
+  currentTime: number;
   sdpOffer?: string;
   excludedProviders?: ('vertex-gemini' | 'amazon-nova-sonic' | 'azure-gpt-live')[];
   context?: string;
@@ -259,10 +268,49 @@ type LiveSessionInput = SessionInput & {
 };
 
 type ThinkingSessionInput = SessionInput & {
+  currentTime: number;
   excludedProviders?: ThinkingProvider[];
 };
 
 type DecisionInput = SessionInput & {
+  currentTime: number;
+  request: DecisionRequest;
+};
+
+type BillingTransitionInput = SessionInput & {
+  currentTime: number;
+  transition: Extract<
+    TransitionRequest,
+    {
+      type:
+        | 'billing.wallet.read'
+        | 'billing.history.read'
+        | 'billing.purchase.verify';
+    }
+  >;
+};
+
+type BillingNotificationInput = {
+  request: Request;
+  environment: WorkerEnvironment;
+  currentTime: number;
+  route: 'apple' | 'google';
+};
+
+type BillableUserSessionInput = {
+  environment: WorkerEnvironment;
+  userId: string;
+  sessionId: string;
+  currentTime: number;
+  operation: BillingOperation;
+  command: UserCommand;
+};
+
+type BillableDecisionInput = {
+  environment: WorkerEnvironment;
+  userId: string;
+  sessionId: string;
+  currentTime: number;
   request: DecisionRequest;
 };
 
@@ -278,6 +326,7 @@ type FeedbackInput = {
 };
 
 type VisionSessionInput = SessionInput & {
+  currentTime: number;
   excludedProviders?: ThinkingProvider[];
 };
 
@@ -339,6 +388,98 @@ type VerifyPairingRegistrationInput = {
   claimSecret: string;
   currentTime: number;
 };
+
+async function runBillableUserSession(
+  input: BillableUserSessionInput
+): Promise<UserResult | BillingResult> {
+  const user = input.environment.USER.getByName(input.userId);
+  const chargeId = crypto.randomUUID();
+  const charge = await user.billingTransition({
+    type: 'billing.session.charge',
+    commandId: chargeId,
+    userId: input.userId,
+    sessionId: input.sessionId,
+    currentTime: input.currentTime,
+    operation: input.operation
+  });
+  if (!charge.ok) return charge;
+  const refund = async (): Promise<void> => {
+    try {
+      await user.billingTransition({
+        type: 'billing.session.refund',
+        commandId: crypto.randomUUID(),
+        userId: input.userId,
+        currentTime: input.currentTime,
+        chargeId,
+        reason: 'provider_session_failed'
+      });
+    } catch {
+      // * The provider error is the actionable failure; refund failures are retried by support.
+    }
+  };
+  try {
+    const result = await user.transition(input.command);
+    if (!result.ok) await refund();
+    return result;
+  } catch (error) {
+    await refund();
+    throw error;
+  }
+}
+
+async function runBillableDecision(
+  input: BillableDecisionInput
+): Promise<unknown> {
+  const user = input.environment.USER.getByName(input.userId);
+  const chargeId = crypto.randomUUID();
+  const charge = await user.billingTransition({
+    type: 'billing.session.charge',
+    commandId: chargeId,
+    userId: input.userId,
+    sessionId: input.sessionId,
+    currentTime: input.currentTime,
+    operation: 'decision'
+  });
+  if (!charge.ok) {
+    throw Object.assign(new Error(charge.error.message), {
+      code: charge.error.code,
+      retryable: charge.error.retryable,
+      statusCode:
+        charge.error.code === 'insufficient_credits'
+          ? 402
+          : charge.error.code === 'session_invalid'
+            ? 401
+            : 400
+    });
+  }
+  try {
+    return await createDecision(input.environment, input.request);
+  } catch (error) {
+    try {
+      await user.billingTransition({
+        type: 'billing.session.refund',
+        commandId: crypto.randomUUID(),
+        userId: input.userId,
+        currentTime: input.currentTime,
+        chargeId,
+        reason: 'provider_decision_failed'
+      });
+    } catch {
+      // * Preserve the upstream decision error; support can reconcile the charge.
+    }
+    throw error;
+  }
+}
+
+function decodeBase64Json(value: string): unknown {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (character) =>
+    character.charCodeAt(0)
+  );
+  return JSON.parse(textDecoder.decode(bytes));
+}
 
 export const workerMachine = setup({
   types: {
@@ -785,10 +926,17 @@ export const workerMachine = setup({
         sessionId: input.sessionId
       });
     }),
-    requestLiveSession: fromPromise<UserResult, LiveSessionInput>(
-      async ({ input }) => {
-        const user = input.environment.USER.getByName(input.userId);
-        return user.transition({
+    requestLiveSession: fromPromise<
+      UserResult | BillingResult,
+      LiveSessionInput
+    >(async ({ input }) =>
+      runBillableUserSession({
+        environment: input.environment,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        currentTime: input.currentTime,
+        operation: 'live',
+        command: {
           type: 'live.session.requested',
           commandId: crypto.randomUUID(),
           userId: input.userId,
@@ -799,13 +947,20 @@ export const workerMachine = setup({
             : {}),
           ...(input.context ? { context: input.context } : {}),
           ...(input.requiresVideo ? { requiresVideo: true } : {})
-        });
-      }
+        }
+      })
     ),
-    requestThinkingSession: fromPromise<UserResult, ThinkingSessionInput>(
-      async ({ input }) => {
-        const user = input.environment.USER.getByName(input.userId);
-        return user.transition({
+    requestThinkingSession: fromPromise<
+      UserResult | BillingResult,
+      ThinkingSessionInput
+    >(async ({ input }) =>
+      runBillableUserSession({
+        environment: input.environment,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        currentTime: input.currentTime,
+        operation: 'thinking',
+        command: {
           type: 'thinking.session.requested',
           commandId: crypto.randomUUID(),
           userId: input.userId,
@@ -813,13 +968,20 @@ export const workerMachine = setup({
           ...(input.excludedProviders
             ? { excludedProviders: input.excludedProviders }
             : {})
-        });
-      }
+        }
+      })
     ),
-    requestVisionSession: fromPromise<UserResult, VisionSessionInput>(
-      async ({ input }) => {
-        const user = input.environment.USER.getByName(input.userId);
-        return user.transition({
+    requestVisionSession: fromPromise<
+      UserResult | BillingResult,
+      VisionSessionInput
+    >(async ({ input }) =>
+      runBillableUserSession({
+        environment: input.environment,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        currentTime: input.currentTime,
+        operation: 'vision',
+        command: {
           type: 'vision.session.requested',
           commandId: crypto.randomUUID(),
           userId: input.userId,
@@ -827,12 +989,185 @@ export const workerMachine = setup({
           ...(input.excludedProviders
             ? { excludedProviders: input.excludedProviders }
             : {})
+        }
+      })
+    ),
+    requestDecision: fromPromise<unknown, DecisionInput>(async ({ input }) =>
+      runBillableDecision({
+        environment: input.environment,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        currentTime: input.currentTime,
+        request: input.request
+      })
+    ),
+    requestBilling: fromPromise<BillingResult, BillingTransitionInput>(
+      async ({ input }) => {
+        const user = input.environment.USER.getByName(input.userId);
+        if (input.transition.type === 'billing.wallet.read') {
+          return user.billingTransition({
+            type: 'billing.wallet.read',
+            commandId: crypto.randomUUID(),
+            userId: input.userId,
+            sessionId: input.sessionId,
+            currentTime: input.currentTime
+          });
+        }
+        if (input.transition.type === 'billing.history.read') {
+          return user.billingTransition({
+            type: 'billing.history.read',
+            commandId: crypto.randomUUID(),
+            userId: input.userId,
+            sessionId: input.sessionId,
+            currentTime: input.currentTime,
+            ...(input.transition.payload.limit
+              ? { limit: input.transition.payload.limit }
+              : {})
+          });
+        }
+        return user.billingTransition({
+          type: 'billing.purchase.verify',
+          commandId: crypto.randomUUID(),
+          userId: input.userId,
+          sessionId: input.sessionId,
+          currentTime: input.currentTime,
+          purchase: input.transition.payload
         });
       }
     ),
-    requestDecision: fromPromise<unknown, DecisionInput>(
-      async ({ input }) =>
-        createDecision(input.environment, input.request)
+    processBillingNotification: fromPromise<Response, BillingNotificationInput>(
+      async ({ input }) => {
+        let body: unknown;
+        try {
+          body = await input.request.json();
+        } catch {
+          return Response.json(
+            { status: 'invalid' },
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+        let userId: string | null = null;
+        let externalId: string | null = null;
+        let store: 'apple' | 'google';
+        if (input.route === 'apple') {
+          store = 'apple';
+          const signedPayload =
+            typeof body === 'object' &&
+            body !== null &&
+            'signedPayload' in body &&
+            typeof body.signedPayload === 'string'
+              ? body.signedPayload
+              : null;
+          if (!signedPayload) {
+            return Response.json(
+              { status: 'ignored' },
+              { headers: jsonHeaders }
+            );
+          }
+          try {
+            const notification = decodeBase64Json(signedPayload) as {
+              data?: { signedTransactionInfo?: string };
+            };
+            const signedTransaction = notification.data?.signedTransactionInfo;
+            if (!signedTransaction) {
+              return Response.json(
+                { status: 'ignored' },
+                { headers: jsonHeaders }
+              );
+            }
+            const transaction = decodeBase64Json(signedTransaction) as {
+              transactionId?: string;
+              appAccountToken?: string;
+            };
+            if (!transaction.transactionId) {
+              return Response.json(
+                { status: 'ignored' },
+                { headers: jsonHeaders }
+              );
+            }
+            externalId = transaction.transactionId;
+            userId = await input.environment.USER.getByName(
+              BILLING_REGISTRY_OBJECT_NAME
+            ).resolveBillingPurchase(store, externalId);
+            userId ??= transaction.appAccountToken ?? null;
+          } catch {
+            return Response.json(
+              { status: 'ignored' },
+              { headers: jsonHeaders }
+            );
+          }
+        } else {
+          store = 'google';
+          const message =
+            typeof body === 'object' &&
+            body !== null &&
+            'message' in body &&
+            typeof body.message === 'object' &&
+            body.message !== null
+              ? body.message
+              : null;
+          const data =
+            message && 'data' in message && typeof message.data === 'string'
+              ? message.data
+              : null;
+          if (!data) {
+            return Response.json(
+              { status: 'ignored' },
+              { headers: jsonHeaders }
+            );
+          }
+          try {
+            const notification = decodeBase64Json(data) as {
+              oneTimeProductNotification?: { purchaseToken?: string };
+              voidedPurchaseNotification?: { purchaseToken?: string };
+            };
+            externalId =
+              notification.oneTimeProductNotification?.purchaseToken ??
+              notification.voidedPurchaseNotification?.purchaseToken ??
+              null;
+            if (!externalId) {
+              return Response.json(
+                { status: 'ignored' },
+                { headers: jsonHeaders }
+              );
+            }
+            userId = await input.environment.USER.getByName(
+              BILLING_REGISTRY_OBJECT_NAME
+            ).resolveBillingPurchase(store, externalId);
+          } catch {
+            return Response.json(
+              { status: 'ignored' },
+              { headers: jsonHeaders }
+            );
+          }
+        }
+        if (!userId || !externalId) {
+          return Response.json(
+            { status: 'ignored' },
+            { headers: jsonHeaders }
+          );
+        }
+        const result = await input.environment.USER.getByName(
+          userId
+        ).billingTransition({
+          type: 'billing.purchase.refund',
+          commandId: crypto.randomUUID(),
+          userId,
+          currentTime: input.currentTime,
+          store,
+          externalId
+        });
+        if (!result.ok && result.error.retryable) {
+          return Response.json(
+            { status: 'retry', error: result.error },
+            { status: 500, headers: jsonHeaders }
+          );
+        }
+        return Response.json(
+          { status: result.ok ? 'ok' : 'ignored' },
+          { headers: jsonHeaders }
+        );
+      }
     ),
     submitFeedback: fromPromise<FeedbackResult, FeedbackInput>(
       async ({ input }) =>
@@ -965,6 +1300,12 @@ export const workerMachine = setup({
           : pathname === '/desktop/session/exchange'
             ? 'exchange'
             : null,
+      billingNotificationRoute:
+        pathname === '/billing/apple/notifications'
+          ? 'apple'
+          : pathname === '/billing/google/notifications'
+            ? 'google'
+            : null,
       cookieHeader: bearerToken
         ? `${sessionCookieName}=${bearerToken}${cookieHeader ? `; ${cookieHeader}` : ''}`
         : cookieHeader,
@@ -1026,6 +1367,31 @@ export const workerMachine = setup({
                   payload: { error: { code: 'method_not_allowed', message: 'Use GET.' } }
                 },
                 { status: 405, headers: { ...jsonHeaders, Allow: 'GET' } }
+              )
+          })
+        },
+        {
+          guard: ({ context }) =>
+            context.billingNotificationRoute !== null &&
+            context.method === 'POST',
+          target: 'readingBillingNotification'
+        },
+        {
+          guard: ({ context }) => context.billingNotificationRoute !== null,
+          target: 'responding',
+          actions: assign({
+            response: () =>
+              Response.json(
+                {
+                  type: 'worker.method_not_allowed',
+                  payload: {
+                    error: {
+                      code: 'method_not_allowed',
+                      message: 'Use POST.'
+                    }
+                  }
+                },
+                { status: 405, headers: { ...jsonHeaders, Allow: 'POST' } }
               )
           })
         },
@@ -1717,6 +2083,9 @@ export const workerMachine = setup({
               context.transition?.type === 'account.profile.update' ||
               context.transition?.type === 'account.delete' ||
               context.transition?.type === 'feedback.submitted' ||
+              context.transition?.type === 'billing.wallet.read' ||
+              context.transition?.type === 'billing.history.read' ||
+              context.transition?.type === 'billing.purchase.verify' ||
               context.transition?.type === 'live.session.requested' ||
               context.transition?.type === 'thinking.session.requested' ||
               context.transition?.type === 'vision.session.requested' ||
@@ -3143,6 +3512,14 @@ export const workerMachine = setup({
         },
         {
           guard: ({ context }) =>
+            (context.transition?.type === 'billing.wallet.read' ||
+              context.transition?.type === 'billing.history.read' ||
+              context.transition?.type === 'billing.purchase.verify') &&
+            context.userId === context.sessionCookie?.userId,
+          target: 'processingBilling'
+        },
+        {
+          guard: ({ context }) =>
             context.transition?.type === 'live.session.requested',
           target: 'requestingLiveSession'
         },
@@ -3660,6 +4037,7 @@ export const workerMachine = setup({
             environment: context.environment,
             userId: context.sessionCookie.userId,
             sessionId: context.sessionCookie.sessionId,
+            currentTime: context.currentTime,
             sdpOffer: context.transition.payload.sdpOffer,
             excludedProviders: context.transition.payload.excludedProviders,
             context: context.transition.payload.context,
@@ -3698,7 +4076,15 @@ export const workerMachine = setup({
                   payload: { error }
                 },
                 {
-                  status: result.ok ? 500 : result.error.retryable ? 503 : 400,
+                  status: result.ok
+                    ? 500
+                    : result.error.code === 'insufficient_credits'
+                      ? 402
+                      : result.error.code === 'session_invalid'
+                        ? 401
+                        : result.error.retryable
+                          ? 503
+                          : 400,
                   headers: jsonHeaders
                 }
               );
@@ -3745,6 +4131,7 @@ export const workerMachine = setup({
             environment: context.environment,
             userId: context.sessionCookie.userId,
             sessionId: context.sessionCookie.sessionId,
+            currentTime: context.currentTime,
             excludedProviders: context.transition.payload.excludedProviders
           };
         },
@@ -3780,7 +4167,15 @@ export const workerMachine = setup({
                   payload: { error }
                 },
                 {
-                  status: result.ok ? 500 : result.error.retryable ? 503 : 400,
+                  status: result.ok
+                    ? 500
+                    : result.error.code === 'insufficient_credits'
+                      ? 402
+                      : result.error.code === 'session_invalid'
+                        ? 401
+                        : result.error.retryable
+                          ? 503
+                          : 400,
                   headers: jsonHeaders
                 }
               );
@@ -3827,6 +4222,7 @@ export const workerMachine = setup({
             environment: context.environment,
             userId: context.sessionCookie.userId,
             sessionId: context.sessionCookie.sessionId,
+            currentTime: context.currentTime,
             excludedProviders: context.transition.payload.excludedProviders
           };
         },
@@ -3862,7 +4258,15 @@ export const workerMachine = setup({
                   payload: { error }
                 },
                 {
-                  status: result.ok ? 500 : result.error.retryable ? 503 : 400,
+                  status: result.ok
+                    ? 500
+                    : result.error.code === 'insufficient_credits'
+                      ? 402
+                      : result.error.code === 'session_invalid'
+                        ? 401
+                        : result.error.retryable
+                          ? 503
+                          : 400,
                   headers: jsonHeaders
                 }
               );
@@ -3883,6 +4287,155 @@ export const workerMachine = setup({
                         event.error instanceof Error
                           ? event.error.message
                           : 'The vision session could not be created.',
+                      retryable: true
+                    }
+                  }
+                },
+                { status: 500, headers: jsonHeaders }
+              )
+          })
+        }
+      }
+    },
+    readingBillingNotification: {
+      invoke: {
+        src: 'processBillingNotification',
+        input: ({ context }) => {
+          if (!context.billingNotificationRoute) {
+            throw new Error('A billing notification route is required.');
+          }
+          return {
+            request: context.request,
+            environment: context.environment,
+            currentTime: context.currentTime,
+            route: context.billingNotificationRoute
+          };
+        },
+        onDone: {
+          target: 'responding',
+          actions: assign({ response: ({ event }) => event.output })
+        },
+        onError: {
+          target: 'responding',
+          actions: assign({
+            response: ({ event }) =>
+              Response.json(
+                {
+                  status: 'retry',
+                  error: {
+                    code: 'billing_notification_failed',
+                    message:
+                      event.error instanceof Error
+                        ? event.error.message
+                        : 'The billing notification could not be processed.',
+                    retryable: true
+                  }
+                },
+                { status: 500, headers: jsonHeaders }
+              )
+          })
+        }
+      }
+    },
+    processingBilling: {
+      invoke: {
+        src: 'requestBilling',
+        input: ({ context }) => {
+          if (
+            !context.sessionCookie ||
+            (context.transition?.type !== 'billing.wallet.read' &&
+              context.transition?.type !== 'billing.history.read' &&
+              context.transition?.type !== 'billing.purchase.verify')
+          ) {
+            throw new Error('A session and billing request are required.');
+          }
+          return {
+            environment: context.environment,
+            userId: context.sessionCookie.userId,
+            sessionId: context.sessionCookie.sessionId,
+            currentTime: context.currentTime,
+            transition: context.transition
+          };
+        },
+        onDone: {
+          target: 'responding',
+          actions: assign({
+            response: ({ event }) => {
+              const result = event.output;
+              if (result.ok) {
+                if (result.kind === 'billingWallet') {
+                  return Response.json(
+                    {
+                      type: 'billing.wallet',
+                      payload: { wallet: result.wallet }
+                    },
+                    { headers: jsonHeaders }
+                  );
+                }
+                if (result.kind === 'billingHistory') {
+                  return Response.json(
+                    {
+                      type: 'billing.history',
+                      payload: {
+                        purchases: result.purchases,
+                        sessions: result.sessions
+                      }
+                    },
+                    { headers: jsonHeaders }
+                  );
+                }
+                if (result.kind === 'billingPurchase') {
+                  return Response.json(
+                    {
+                      type: 'billing.purchase.completed',
+                      payload: {
+                        purchase: result.purchase,
+                        wallet: result.wallet
+                      }
+                    },
+                    { headers: jsonHeaders }
+                  );
+                }
+              }
+              const error = result.ok
+                ? {
+                    code: 'unexpected_result',
+                    message: 'The billing request returned an unexpected result.',
+                    retryable: false
+                  }
+                : result.error;
+              const status =
+                error.code === 'insufficient_credits'
+                  ? 402
+                  : error.code === 'session_invalid'
+                    ? 401
+                    : error.retryable
+                      ? 503
+                      : 400;
+              return Response.json(
+                {
+                  type: 'billing.failed',
+                  payload: { error }
+                },
+                { status, headers: jsonHeaders }
+              );
+            }
+          })
+        },
+        onError: {
+          target: 'responding',
+          actions: assign({
+            response: ({ event }) =>
+              Response.json(
+                {
+                  type: 'billing.failed',
+                  payload: {
+                    error: {
+                      code: 'billing_failed',
+                      message:
+                        event.error instanceof Error
+                          ? event.error.message
+                          : 'The billing request failed.',
                       retryable: true
                     }
                   }
@@ -3994,6 +4547,7 @@ export const workerMachine = setup({
             environment: context.environment,
             userId: context.sessionCookie.userId,
             sessionId: context.sessionCookie.sessionId,
+            currentTime: context.currentTime,
             request: {
               state: context.transition.payload.state,
               questions: context.transition.payload.questions
@@ -4054,7 +4608,9 @@ export const workerMachine = setup({
                   status:
                     statusCode === 429 || statusCode >= 500
                       ? 503
-                      : 502,
+                      : statusCode >= 400 && statusCode < 500
+                        ? statusCode
+                        : 502,
                   headers: jsonHeaders
                 }
               );

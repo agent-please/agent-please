@@ -448,6 +448,7 @@ private struct SettingsTab: View {
     let onAccountDeleted: @MainActor () -> Void
 
     @State private var machine: AccountSettingsMachine
+    @State private var billingMachine: BillingMachine
 
     init(
         user: PasskeyUser,
@@ -469,6 +470,11 @@ private struct SettingsTab: View {
                 actors: .live(userID: user.id)
             )
         )
+        _billingMachine = State(
+            initialValue: BillingMachine(
+                actors: .live(userID: user.id)
+            )
+        )
     }
 
     private var backToolbarPlacement: ToolbarItemPlacement {
@@ -482,6 +488,7 @@ private struct SettingsTab: View {
     var body: some View {
         AccountSettingsScreen(
             machine: machine,
+            billingMachine: billingMachine,
             showsDismissButton: false,
             onLinkDevice: onLinkDevice,
             onSignOut: onSignOut,

@@ -1,5 +1,6 @@
 package com.atmzaiinformationtechnologyltd.agentplease.shared.transport
 
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.FeedbackKind
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AuthenticationCredential as GeneratedAuthenticationCredential
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.AuthenticationOptions as GeneratedAuthenticationOptions
@@ -57,6 +58,18 @@ enum class PairingStatus(val wireValue: String) {
     }
 }
 
+sealed interface BillingPurchaseVerification {
+    data class Apple(
+        val productId: String,
+        val transactionId: String
+    ) : BillingPurchaseVerification
+
+    data class Google(
+        val productId: String,
+        val purchaseToken: String
+    ) : BillingPurchaseVerification
+}
+
 sealed interface UserTransition {
     data object RegistrationOptionsRequested : UserTransition
     data class RegistrationSubmitted(
@@ -79,6 +92,13 @@ sealed interface UserTransition {
         val description: String,
         val platform: String,
         val appVersion: String?
+    ) : UserTransition
+    data object BillingWalletRead : UserTransition
+    data class BillingHistoryRead(
+        val limit: Int?
+    ) : UserTransition
+    data class BillingPurchaseVerify(
+        val verification: BillingPurchaseVerification
     ) : UserTransition
     data class LiveSessionRequested(
         val request: LiveSessionRequest
@@ -125,6 +145,20 @@ sealed interface UserTransitionResult {
         val issueNumber: Int,
         val kind: FeedbackKind,
         val supportId: String
+    ) : UserTransitionResult
+    data class BillingWallet(
+        val wallet: BillingMachine.Wallet
+    ) : UserTransitionResult
+    data class BillingHistory(
+        val purchases: List<BillingMachine.Purchase>,
+        val sessions: List<BillingMachine.SessionReceipt>
+    ) : UserTransitionResult
+    data class BillingPurchaseCompleted(
+        val purchase: BillingMachine.Purchase,
+        val wallet: BillingMachine.Wallet
+    ) : UserTransitionResult
+    data class BillingFailed(
+        val error: BillingMachine.Failure
     ) : UserTransitionResult
     data class LiveSessionCreated(
         val session: LiveSessionResponse

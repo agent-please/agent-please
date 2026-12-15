@@ -45,7 +45,8 @@ fun AccountSettingsRoute(
     onBack: () -> Unit,
     onUserUpdated: (PasskeyUser) -> Unit,
     modifier: Modifier = Modifier,
-    onAccountDeleted: () -> Unit = {}
+    onAccountDeleted: () -> Unit = {},
+    onBilling: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -67,6 +68,7 @@ fun AccountSettingsRoute(
         onBack = onBack,
         onUserUpdated = onUserUpdated,
         onAccountDeleted = onAccountDeleted,
+        onBilling = onBilling,
         modifier = modifier
     )
 }
@@ -78,7 +80,8 @@ fun AccountSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onUserUpdated: (PasskeyUser) -> Unit = {},
-    onAccountDeleted: () -> Unit = {}
+    onAccountDeleted: () -> Unit = {},
+    onBilling: () -> Unit = {}
 ) {
     val currentUser = when (state) {
         is AccountSettingsMachine.State.Editing -> state.user
@@ -194,6 +197,12 @@ fun AccountSettingsScreen(
             } else {
                 Text("Save account details")
             }
+        }
+        Button(
+            onClick = onBilling,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Credits and billing")
         }
         if (state is AccountSettingsMachine.State.Deleted) {
             Text(

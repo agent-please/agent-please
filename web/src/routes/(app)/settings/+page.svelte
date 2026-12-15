@@ -157,6 +157,11 @@
     </section>
   {/if}
 
+  <section class="legal-links" aria-labelledby="billing-heading">
+    <h2 id="billing-heading">Credits and billing</h2>
+    <a href="/billing">View balance and usage</a>
+  </section>
+
   <section class="legal-links" aria-labelledby="legal-heading">
     <h2 id="legal-heading">Privacy and legal</h2>
     <a href="/privacy">Privacy policy</a>

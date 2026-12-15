@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct AccountSettingsScreen: View {
     private let machine: AccountSettingsMachine
+    private let billingMachine: BillingMachine?
     private let showsDismissButton: Bool
     private let onDismiss: @MainActor () -> Void
     private let onLinkDevice: @MainActor () -> Void
@@ -13,6 +14,7 @@ public struct AccountSettingsScreen: View {
 
     public init(
         machine: AccountSettingsMachine,
+        billingMachine: BillingMachine? = nil,
         showsDismissButton: Bool = true,
         onDismiss: @escaping @MainActor () -> Void = {},
         onLinkDevice: @escaping @MainActor () -> Void = {},
@@ -21,6 +23,7 @@ public struct AccountSettingsScreen: View {
         onAccountDeleted: @escaping @MainActor () -> Void = {}
     ) {
         self.machine = machine
+        self.billingMachine = billingMachine
         self.showsDismissButton = showsDismissButton
         self.onDismiss = onDismiss
         self.onLinkDevice = onLinkDevice
@@ -124,6 +127,16 @@ public struct AccountSettingsScreen: View {
                 }
             } header: {
                 Text("Devices and session")
+            }
+
+            if let billingMachine {
+                Section {
+                    NavigationLink {
+                        BillingScreen(machine: billingMachine)
+                    } label: {
+                        Label("Credits and billing", systemImage: "creditcard")
+                    }
+                }
             }
 
             Section("Privacy and legal") {

@@ -1,6 +1,6 @@
 # Agent Please store privacy declarations
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 
 Use this as the source for the App Store Connect App Privacy answers and the
 Google Play Data safety form. It describes the current implementation, not a
@@ -38,12 +38,13 @@ entry if App Store Connect requires a purpose beyond App Functionality.
 | User Content → Photos or Videos | Camera frames and full-display frames shared by the user | Optional. Collected only after the user starts camera or screen sharing and grants the system permission. |
 | User Content → Other User Content | Prompts, transcripts returned by the provider, bounded continuation context, and feedback submitted through the voice agent | Required to provide live conversation and optional continuation. Local transcript history is not uploaded except when the user continues a conversation. Feedback kind, title, description, platform, and app version are optional and become public GitHub issues. |
 | Identifiers → User ID | Generated user UUID, WebAuthn user handle, and passkey credential identifiers | Required for account authentication and device linking. |
+| Purchases → Purchase History | Store product ids, transaction/purchase-token identifiers, credit amounts, purchase/refund timestamps, wallet balance, and flat session charges | Required to verify App Store and Google Play purchases, prevent duplicate credit grants, and provide receipts/refunds. |
 | Other Data → Other Data | Session, pairing, handoff, live-ticket, command, passkey, and connection records | Required for authentication, security, idempotency, and service delivery. |
 
 Do not declare precise or coarse location on Apple unless the app begins using
 location data. The app does not request location permission. Do not declare
-Health, Financial Info, Contacts, Browsing History, Search History, Purchases,
-Sensitive Info, Diagnostics, or Usage Data: there are no such app features,
+Health, Financial Info, Contacts, Browsing History, Search History, Sensitive Info,
+Diagnostics, or Usage Data: there are no such app features,
 analytics SDKs, or crash-reporting SDKs in the current implementation.
 
 ### Provider caveat
@@ -94,6 +95,7 @@ Declare these types:
 | Photos and videos → Videos | Yes | Yes | App functionality | Only screen-sharing frames the user explicitly shares; sampled frames are image frames, but declaring video is conservative. |
 | App activity → Other user-generated content | Yes | No | App functionality | Prompts, provider transcripts, bounded continuation context, and optional voice feedback. Feedback kind, title, description, platform, and app version become public GitHub issues. |
 | App activity → Other actions | Yes | No | App functionality, security | Session, pairing, handoff, live-ticket, command, and connection records needed to run and protect the service. |
+| Financial info → Purchase history | Yes | No | App functionality | Store product ids, transaction/purchase-token identifiers, credit amounts, and refund status needed to verify purchases and maintain the prepaid wallet. |
 | App info and performance → Other app performance data | Yes | No | App functionality | Play In-App Updates uses the app version, device metadata, and installed module/asset-pack state to determine update availability and download size. It is not used for advertising or analytics. |
 
 The Android update check is performed by the Play In-App Updates library; its
@@ -104,11 +106,10 @@ public App Store lookup with the app bundle identifier; Apple also processes
 the network request metadata described above. Neither path is used for
 tracking.
 
-Do not declare contacts, calendar, SMS, health, fitness, financial,
-purchase, web-browsing, installed-app, precise-location, advertising-ID,
-crash-log, diagnostics, or analytics data. The app has no advertising ID,
-analytics SDK, crash-reporting SDK, contacts permission, or location
-permission.
+Do not declare contacts, calendar, SMS, health, fitness, web-browsing,
+installed-app, precise-location, advertising-ID, crash-log, diagnostics, or
+analytics data. The app has no advertising ID, analytics SDK,
+crash-reporting SDK, contacts permission, or location permission.
 
 ### Security and deletion answers
 
@@ -120,7 +121,7 @@ permission.
 - **In-app deletion path:** Settings → Delete account on web, iOS, and Android.
 - **Deletion behavior:** The backend deletes the profile, passkeys, sessions,
   device pairings and their rendezvous objects, desktop handoffs, live tickets,
-  and account-scoped command records. The client deletes its local transcript
+  billing wallet/purchase/session records, and account-scoped command records. The client deletes its local transcript
   store and continuation context. The page explains that transcripts on other
   devices and third-party-provider retention are separate. Feedback already
   published as public GitHub issues is not deleted with the account; users can
@@ -164,7 +165,11 @@ account with a platform passkey, then use these paths:
    confirmation, and cancel if the reviewer does not want to delete the test
    account. The public deletion resource is
    <https://agentp.lease/account-deletion>.
-5. **Privacy:** Settings links the privacy policy, terms, support, and
+5. **Credits:** Open Settings → Credits and billing to view the balance and
+   restore purchases. Credit packs use StoreKit 2 on iOS and Google Play
+   Billing on Android; purchases are verified server-side before credits
+   appear.
+6. **Privacy:** Settings links the privacy policy, terms, support, and
    account-deletion instructions.
 
 Keep a dedicated review account available if the store requires credentials.

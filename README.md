@@ -20,6 +20,7 @@ Agent Please is a private, cross-platform personal agent for live conversation, 
 | Voice bug reports, feature requests, and general feedback | Available | Web, iOS, Android |
 | Account-name editing and complete account deletion | Available | Web, iOS, Android |
 | Recommended native app updates | Available | iOS, Android |
+| Prepaid credits with native store verification and read-only web history | In preview | Web, iOS, Android |
 | Direct phone-to-desktop control over an encrypted WebRTC channel | In development | macOS, iOS first |
 | Native macOS, Windows, and Linux desktop companions | In development | macOS, Windows, Linux |
 
@@ -31,6 +32,7 @@ Agent Please is a private, cross-platform personal agent for live conversation, 
 - **Make visual context useful and bounded.** Camera frames and full-display sharing are user-started, visibly indicated, and stoppable. Agent P sees what you choose to share, not an always-on feed.
 - **Keep provider choice real.** Live sessions can move between configured providers before assistant audio begins, and provider state is visible rather than hidden behind a spinner.
 - **Bring the same product to every screen.** Web, iOS, and Android share the live-session contract; macOS, Windows, and Linux companions are being built natively rather than wrapped as browser shells.
+- **Keep cloud usage prepaid and understandable.** Native store purchases are verified server-side before credits arrive; flat per-session charges are authorized before provider sessions and refunded if provider creation fails.
 
 ## How it fits together
 
