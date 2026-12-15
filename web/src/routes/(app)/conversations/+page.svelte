@@ -1,7 +1,12 @@
 <script lang="ts">
   import { useMachine } from '@xstate/svelte';
-  import { untrack } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import type { PageProps } from './$types';
+  import {
+    liveConversationContextKey,
+    liveConversationID,
+    type LiveConversationCoordinatorController
+  } from '../../_components/LiveConversationMachine.js';
   import { conversationHistoryMachine } from './ConversationHistoryMachine.js';
 
   let { data }: PageProps = $props();
@@ -11,6 +16,20 @@
   });
   const conversations = $derived($snapshot.context.conversations);
   const errorMessage = $derived($snapshot.context.errorMessage);
+  const liveConversation = getContext<
+    LiveConversationCoordinatorController | undefined
+  >(liveConversationContextKey);
+  let ongoingConversationID = $state<string | null>(null);
+  $effect(() => {
+    if (!liveConversation) return;
+    return liveConversation.snapshot.subscribe((snapshot) => {
+      ongoingConversationID = snapshot.matches('ongoing')
+        ? snapshot.context.liveSnapshot
+          ? liveConversationID(snapshot.context.liveSnapshot)
+          : null
+        : null;
+    });
+  });
 </script>
 
 <svelte:head>
@@ -30,6 +49,8 @@
 
   {#if $snapshot.matches('loading')}
     <p class="status-message">Loading conversations…</p>
+  {:else if $snapshot.matches('failed')}
+    <p class="status-message">The conversations could not be loaded.</p>
   {:else if conversations.length === 0}
     <div class="empty-state">
       <h2>No conversations yet</h2>
@@ -41,7 +62,12 @@
       {#each conversations as conversation (conversation.id)}
         <li>
           <a class="conversation-link" href={`/conversations/${conversation.id}`}>
-            <span class="conversation-title">{conversation.title}</span>
+            <span class="conversation-title">
+              {conversation.title}
+              {#if conversation.id === ongoingConversationID}
+                <span class="ongoing-badge">Ongoing</span>
+              {/if}
+            </span>
             <span class="conversation-meta">
               {new Date(conversation.updatedAt).toLocaleString()} ·
               {conversation.messageCount} messages
@@ -137,6 +163,18 @@
 
   .conversation-title {
     font-weight: 800;
+  }
+
+  .ongoing-badge {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent-color) 18%, transparent);
+    color: var(--accent-color);
+    font-size: 0.75rem;
+    font-weight: 700;
+    vertical-align: middle;
   }
 
   .conversation-meta {

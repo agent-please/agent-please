@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -4374,4 +4375,308 @@ fun liveConversationHistoryActors(
             }
         }
     )
+}
+
+class LiveConversationCoordinator(
+    private val scope: CoroutineScope,
+    private val makeMachine: (String, String?) -> LiveConversationMachine
+) {
+    sealed interface State {
+        data object Idle : State
+        data class Ongoing(
+            val machine: LiveConversationMachine,
+            val conversationID: String?
+        ) : State
+        data class Ended(
+            val machine: LiveConversationMachine
+        ) : State
+    }
+
+    sealed interface Event {
+        data class Open(val userId: String) : Event
+        data class Continue(
+            val userId: String,
+            val conversationID: String,
+            val context: String
+        ) : Event
+        data class MachineStateChanged(
+            val machine: LiveConversationMachine,
+            val childState: LiveConversationMachine.State
+        ) : Event
+        data object Dismissed : Event
+        data object SessionEnded : Event
+    }
+
+    sealed interface Destination {
+        data class Conversation(val userId: String) : Destination
+        data class Continuation(
+            val userId: String,
+            val context: String
+        ) : Destination
+    }
+
+    data class Presentation(
+        val machine: LiveConversationMachine,
+        val destination: Destination
+    )
+
+    sealed interface Effect {
+        data class End(
+            val machine: LiveConversationMachine
+        ) : Effect
+        data class Observe(
+            val machine: LiveConversationMachine
+        ) : Effect
+        data class Dispose(
+            val machine: LiveConversationMachine
+        ) : Effect
+    }
+
+    data class Transition(
+        val state: State,
+        val effects: List<Effect> = emptyList(),
+        val presentation: Presentation? = null
+    )
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private var observationJob: Job? = null
+
+    val activeMachine: LiveConversationMachine?
+        get() =
+            when (val current = _state.value) {
+                State.Idle -> null
+                is State.Ongoing -> current.machine
+                is State.Ended -> current.machine
+            }
+
+    val ongoingConversationID: String?
+        get() =
+            when (val current = _state.value) {
+                is State.Ongoing -> current.conversationID
+                State.Idle,
+                is State.Ended -> null
+            }
+
+    fun send(event: Event): Presentation? {
+        val transition = transition(_state.value, event)
+        _state.value = transition.state
+        transition.effects.forEach { effect ->
+            when (effect) {
+                is Effect.End ->
+                    effect.machine.send(
+                        LiveConversationMachine.Event.EndRequested
+                    )
+                is Effect.Observe -> observe(effect.machine)
+                is Effect.Dispose -> effect.machine.dispose()
+            }
+        }
+        return transition.presentation
+    }
+
+    private fun transition(from: State, on: Event): Transition =
+        when (from) {
+            State.Idle ->
+                when (on) {
+                    is Event.Open -> {
+                        val machine = makeMachine(on.userId, null)
+                        Transition(
+                            state = State.Ongoing(
+                                machine,
+                                machine.state.value.conversationID()
+                            ),
+                            effects = listOf(Effect.Observe(machine)),
+                            presentation = Presentation(
+                                machine,
+                                Destination.Conversation(on.userId)
+                            )
+                        )
+                    }
+                    is Event.Continue -> {
+                        val machine =
+                            makeMachine(on.userId, on.context)
+                        Transition(
+                            state = State.Ongoing(
+                                machine,
+                                machine.state.value.conversationID()
+                            ),
+                            effects = listOf(Effect.Observe(machine)),
+                            presentation = Presentation(
+                                machine,
+                                Destination.Continuation(
+                                    on.userId,
+                                    on.context
+                                )
+                            )
+                        )
+                    }
+                    else -> Transition(from)
+                }
+
+            is State.Ongoing ->
+                when (on) {
+                    is Event.Open ->
+                        Transition(
+                            state = from,
+                            presentation = Presentation(
+                                from.machine,
+                                Destination.Conversation(on.userId)
+                            )
+                        )
+                    is Event.Continue ->
+                        if (from.conversationID == on.conversationID) {
+                            Transition(
+                                state = from,
+                                presentation = Presentation(
+                                    from.machine,
+                                    Destination.Conversation(on.userId)
+                                )
+                            )
+                        } else {
+                            val machine =
+                                makeMachine(on.userId, on.context)
+                            Transition(
+                                state = State.Ongoing(
+                                    machine,
+                                    machine.state.value.conversationID()
+                                ),
+                                effects = listOf(
+                                    Effect.End(from.machine),
+                                    Effect.Observe(machine)
+                                ),
+                                presentation = Presentation(
+                                    machine,
+                                    Destination.Continuation(
+                                        on.userId,
+                                        on.context
+                                    )
+                                )
+                            )
+                        }
+                    is Event.MachineStateChanged ->
+                        if (on.machine === from.machine) {
+                            Transition(
+                                coordinatorState(
+                                    on.childState,
+                                    from.machine
+                                )
+                            )
+                        } else {
+                            Transition(from)
+                        }
+                    Event.Dismissed -> Transition(from)
+                    Event.SessionEnded ->
+                        Transition(
+                            State.Idle,
+                            effects = listOf(
+                                Effect.End(from.machine),
+                                Effect.Dispose(from.machine)
+                            )
+                        )
+                }
+
+            is State.Ended ->
+                when (on) {
+                    is Event.Open -> {
+                        val machine = makeMachine(on.userId, null)
+                        Transition(
+                            state = State.Ongoing(
+                                machine,
+                                machine.state.value.conversationID()
+                            ),
+                            effects = listOf(Effect.Observe(machine)),
+                            presentation = Presentation(
+                                machine,
+                                Destination.Conversation(on.userId)
+                            )
+                        )
+                    }
+                    is Event.Continue -> {
+                        val machine =
+                            makeMachine(on.userId, on.context)
+                        Transition(
+                            state = State.Ongoing(
+                                machine,
+                                machine.state.value.conversationID()
+                            ),
+                            effects = listOf(Effect.Observe(machine)),
+                            presentation = Presentation(
+                                machine,
+                                Destination.Continuation(
+                                    on.userId,
+                                    on.context
+                                )
+                            )
+                        )
+                    }
+                    is Event.MachineStateChanged ->
+                        if (on.machine === from.machine) {
+                            Transition(
+                                coordinatorState(
+                                    on.childState,
+                                    from.machine
+                                )
+                            )
+                        } else {
+                            Transition(from)
+                        }
+                    Event.Dismissed ->
+                        Transition(
+                            State.Idle,
+                            effects = listOf(
+                                Effect.Dispose(from.machine)
+                            )
+                        )
+                    Event.SessionEnded ->
+                        Transition(
+                            State.Idle,
+                            effects = listOf(
+                                Effect.Dispose(from.machine)
+                            )
+                        )
+                }
+        }
+
+    private fun coordinatorState(
+        childState: LiveConversationMachine.State,
+        machine: LiveConversationMachine
+    ): State =
+        when (childState) {
+            LiveConversationMachine.State.Idle,
+            LiveConversationMachine.State.SignedOut -> State.Idle
+            LiveConversationMachine.State.RequestingPermission,
+            is LiveConversationMachine.State.CreatingSession,
+            is LiveConversationMachine.State.Active ->
+                State.Ongoing(
+                    machine,
+                    childState.conversationID()
+                )
+            is LiveConversationMachine.State.Failed,
+            is LiveConversationMachine.State.Ended ->
+                State.Ended(machine)
+        }
+
+    private fun LiveConversationMachine.State.conversationID(): String? =
+        when (this) {
+            is LiveConversationMachine.State.CreatingSession ->
+                conversationId
+            is LiveConversationMachine.State.Active ->
+                conversation.conversationId
+            else -> null
+        }
+
+    private fun observe(machine: LiveConversationMachine) {
+        observationJob?.cancel()
+        observationJob = scope.launch {
+            machine.state.collect { childState ->
+                send(
+                    Event.MachineStateChanged(
+                        machine,
+                        childState
+                    )
+                )
+            }
+        }
+    }
 }

@@ -90,7 +90,7 @@ describe('conversation history machine', () => {
       }
     }).start();
 
-    await waitFor(actor, (snapshot) => snapshot.matches('ready'));
+    await waitFor(actor, (snapshot) => snapshot.matches('detail'));
     expect(actor.getSnapshot().context.selected?.id).toBe('conversation');
 
     actor.send({ type: 'delete', conversationId: 'conversation' });
@@ -117,6 +117,58 @@ describe('conversation history machine', () => {
       updatedAt: 1,
       messageCount: 1
     });
+    actor.stop();
+  });
+
+  test('opens a conversation into the detail state', async () => {
+    const store = storeWith([record('conversation', 1, 'Hello')]);
+    const actor = createActor(conversationHistoryMachine, {
+      input: { userId: 'user-id', store }
+    }).start();
+    await waitFor(actor, (snapshot) => snapshot.matches('ready'));
+
+    actor.send({ type: 'open', conversationId: 'conversation' });
+
+    await waitFor(actor, (snapshot) => snapshot.matches('detail'));
+    expect(actor.getSnapshot().context.selected?.id).toBe('conversation');
+    actor.stop();
+  });
+
+  test('missing conversations are an explicit state', async () => {
+    const store = storeWith([]);
+    const actor = createActor(conversationHistoryMachine, {
+      input: {
+        userId: 'user-id',
+        conversationId: 'missing',
+        store
+      }
+    }).start();
+
+    await waitFor(actor, (snapshot) => snapshot.matches('missing'));
+    expect(actor.getSnapshot().context.selected).toBeNull();
+    actor.stop();
+  });
+
+  test('failed list deletion returns to the list state', async () => {
+    const store: ConversationStore = {
+      ...storeWith([record('conversation', 1, 'Hello')]),
+      async delete() {
+        throw new Error('Storage unavailable');
+      }
+    };
+    const actor = createActor(conversationHistoryMachine, {
+      input: { userId: 'user-id', store }
+    }).start();
+    await waitFor(actor, (snapshot) => snapshot.matches('ready'));
+
+    actor.send({ type: 'delete', conversationId: 'conversation' });
+
+    await waitFor(
+      actor,
+      (snapshot) =>
+        snapshot.matches('ready') &&
+        snapshot.context.errorMessage === 'Storage unavailable'
+    );
     actor.stop();
   });
 });

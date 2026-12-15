@@ -5,6 +5,8 @@ public struct AgentPleaseRootView: View {
     @State private var homeMachine: HomeMachine?
     @State private var navigationMachine: AppNavigationMachine
     @State private var appUpdateMachine: AppUpdateMachine
+    @State private var liveConversationCoordinator =
+        LiveConversationCoordinator()
 
     public init(
         authMachine: AuthMachine = AuthMachine(),
@@ -73,6 +75,51 @@ public struct AgentPleaseRootView: View {
         )
     }
 
+    private func openLiveConversation(
+        userID: String,
+        continuation: SavedConversation? = nil
+    ) {
+        let presentation: LiveConversationCoordinator.Presentation?
+        switch continuation {
+        case let .some(conversation):
+            presentation = liveConversationCoordinator.send(
+                .continuationRequested(
+                    userID: userID,
+                    conversationID: conversation.id,
+                    context: conversation.contextText
+                )
+            )
+        case .none:
+            presentation = liveConversationCoordinator.send(
+                .openRequested(userID: userID)
+            )
+        }
+        switch presentation {
+        case let .some(value):
+            present(value)
+        case .none:
+            break
+        }
+    }
+
+    private func present(
+        _ presentation: LiveConversationCoordinator.Presentation
+    ) {
+        switch presentation.destination {
+        case let .conversation(userID):
+            navigationMachine.send(
+                .liveConversationRequested(userID: userID)
+            )
+        case let .continuation(userID, context):
+            navigationMachine.send(
+                .liveConversationContinuationRequested(
+                    userID: userID,
+                    context: context
+                )
+            )
+        }
+    }
+
     private func tabNavigationStack<Content: View>(
         user: PasskeyUser,
         @ViewBuilder content: () -> Content
@@ -97,19 +144,31 @@ public struct AgentPleaseRootView: View {
     ) -> some View {
         switch destination {
         case let .liveConversation(userID):
+            let machine = liveConversationCoordinator.activeMachine
+                ?? LiveConversationMachine(userID: userID)
             LiveConversationDestination(
-                userID: userID,
-                startOnAppear: true,
+                machine: machine,
+                coordinator: liveConversationCoordinator,
+                initialContext: nil,
+                startOnAppear: machine.state == .idle,
                 onDismiss: {
+                    liveConversationCoordinator.send(.dismissed)
                     navigationMachine.send(.backRequested)
                 }
             )
         case let .liveConversationContinuation(userID, context):
+            let machine = liveConversationCoordinator.activeMachine
+                ?? LiveConversationMachine(
+                    userID: userID,
+                    initialContext: context
+                )
             LiveConversationDestination(
-                userID: userID,
+                machine: machine,
+                coordinator: liveConversationCoordinator,
                 initialContext: context,
-                startOnAppear: true,
+                startOnAppear: machine.state == .idle,
                 onDismiss: {
+                    liveConversationCoordinator.send(.dismissed)
                     navigationMachine.send(.backRequested)
                 }
             )
@@ -121,11 +180,9 @@ public struct AgentPleaseRootView: View {
                 ),
                 conversation: conversation,
                 onContinue: {
-                    navigationMachine.send(
-                        .liveConversationContinuationRequested(
-                            userID: userID,
-                            context: conversation.contextText
-                        )
+                    openLiveConversation(
+                        userID: userID,
+                        continuation: conversation
                     )
                 },
                 onDismiss: {
@@ -156,11 +213,7 @@ public struct AgentPleaseRootView: View {
                             HomeScreen(
                                 machine: homeMachine,
                                 onStartLiveConversation: { userID in
-                                    navigationMachine.send(
-                                        .liveConversationRequested(
-                                            userID: userID
-                                        )
-                                    )
+                                    openLiveConversation(userID: userID)
                                 },
                                 onShowAllConversations: {
                                     navigationMachine.send(
@@ -191,6 +244,9 @@ public struct AgentPleaseRootView: View {
                                 isActive:
                                     navigationMachine.selectedTab
                                         == .conversations,
+                                ongoingConversationID:
+                                    liveConversationCoordinator
+                                        .ongoingConversationID,
                                 onOpenConversation: { conversation in
                                     navigationMachine.send(
                                         .conversationDetailRequested(
@@ -285,6 +341,7 @@ public struct AgentPleaseRootView: View {
                 }
             } else {
                 homeMachine = nil
+                liveConversationCoordinator.send(.sessionEnded)
                 navigationMachine.send(.sessionEnded)
             }
         }
@@ -297,30 +354,11 @@ public struct AgentPleaseRootView: View {
 }
 
 private struct LiveConversationDestination: View {
-    let userID: String
+    let machine: LiveConversationMachine
+    let coordinator: LiveConversationCoordinator
     let initialContext: String?
     let startOnAppear: Bool
     let onDismiss: @MainActor () -> Void
-
-    @State private var machine: LiveConversationMachine
-
-    init(
-        userID: String,
-        initialContext: String? = nil,
-        startOnAppear: Bool,
-        onDismiss: @escaping @MainActor () -> Void
-    ) {
-        self.userID = userID
-        self.initialContext = initialContext
-        self.startOnAppear = startOnAppear
-        self.onDismiss = onDismiss
-        _machine = State(
-            initialValue: LiveConversationMachine(
-                userID: userID,
-                initialContext: initialContext
-            )
-        )
-    }
 
     var body: some View {
         LiveConversationScreen(
@@ -329,12 +367,29 @@ private struct LiveConversationDestination: View {
             initialContext: initialContext,
             onDismiss: onDismiss
         )
+        .onAppear {
+            coordinator.send(
+                .machineStateChanged(
+                    machine: machine,
+                    state: machine.state
+                )
+            )
+        }
+        .onChange(of: machine.state) { _, state in
+            coordinator.send(
+                .machineStateChanged(
+                    machine: machine,
+                    state: state
+                )
+            )
+        }
     }
 }
 
 private struct ConversationHistoryTab: View {
     let userID: String
     let isActive: Bool
+    let ongoingConversationID: String?
     let onOpenConversation: @MainActor (SavedConversation) -> Void
 
     @State private var machine: ConversationHistoryMachine
@@ -342,12 +397,14 @@ private struct ConversationHistoryTab: View {
     init(
         userID: String,
         isActive: Bool,
+        ongoingConversationID: String?,
         onOpenConversation: @escaping @MainActor (
             SavedConversation
         ) -> Void
     ) {
         self.userID = userID
         self.isActive = isActive
+        self.ongoingConversationID = ongoingConversationID
         self.onOpenConversation = onOpenConversation
         _machine = State(
             initialValue: ConversationHistoryMachine(userID: userID)
@@ -358,6 +415,7 @@ private struct ConversationHistoryTab: View {
         ConversationHistoryScreen(
             machine: machine,
             showsDismissButton: false,
+            ongoingConversationID: ongoingConversationID,
             onOpenConversation: onOpenConversation
         )
         .task(id: isActive) {

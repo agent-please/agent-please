@@ -1,7 +1,10 @@
 <script lang="ts">
   import { browser } from '$app/env';
   import LiveConversationScreen from '../../_components/LiveConversationScreen.svelte';
-  import { continuationContextStorageKey } from '../conversations/ConversationHistoryMachine.js';
+  import {
+    continuationContextStorageKey,
+    continuationConversationIDStorageKey
+  } from '../conversations/ConversationHistoryMachine.js';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -9,8 +12,12 @@
   const initialContext = browser
     ? sessionStorage.getItem(continuationContextStorageKey) ?? ''
     : '';
+  const continuationConversationID = browser
+    ? sessionStorage.getItem(continuationConversationIDStorageKey) ?? ''
+    : '';
   if (browser) {
     sessionStorage.removeItem(continuationContextStorageKey);
+    sessionStorage.removeItem(continuationConversationIDStorageKey);
   }
 </script>
 
@@ -30,6 +37,7 @@
     <LiveConversationScreen
       userId={data.user.id}
       {initialContext}
+      {continuationConversationID}
     />
   </section>
 </div>

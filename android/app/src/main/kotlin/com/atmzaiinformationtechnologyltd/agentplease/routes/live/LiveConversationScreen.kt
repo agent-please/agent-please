@@ -65,16 +65,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 
 @Composable
-fun LiveConversationRoute(
+fun rememberLiveConversationCoordinator(
     transportActors: TransportActors,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    isSignedIn: Boolean = true,
-    userId: String = "anonymous",
-    initialContext: String? = null,
+    userId: String,
     transportPreference: LiveTransportPreference =
         LiveTransportPreference.Automatic
-) {
+): LiveConversationCoordinator {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val permissionGateway = remember {
@@ -94,28 +90,44 @@ fun LiveConversationRoute(
         }
     }
     val okHttpClient = remember { OkHttpClient() }
-    val machine = remember(
+    return remember(
+        userId,
         transportActors,
         transportPreference,
         scope,
-        userId,
-        initialContext
+        permissionGateway
     ) {
-        LiveConversationMachine(
-            userId = userId,
-            actors = liveConversationActors(
-                context = context,
-                transport = transportActors,
-                okHttpClient = okHttpClient,
-                permissionGateway = permissionGateway,
+        LiveConversationCoordinator(scope) { machineUserId, initialContext ->
+            LiveConversationMachine(
+                userId = machineUserId,
+                actors = liveConversationActors(
+                    context = context,
+                    transport = transportActors,
+                    okHttpClient = okHttpClient,
+                    permissionGateway = permissionGateway,
+                    scope = scope,
+                    userId = machineUserId,
+                    transportPreference = transportPreference
+                ),
                 scope = scope,
-                userId = userId,
-                transportPreference = transportPreference
-            ),
-            scope = scope,
-            initialContext = initialContext
-        )
+                initialContext = initialContext
+            )
+        }
     }
+}
+
+@Composable
+fun LiveConversationRoute(
+    machine: LiveConversationMachine,
+    transportActors: TransportActors,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    isSignedIn: Boolean = true,
+    userId: String = "anonymous",
+    initialContext: String? = null
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by machine.state.collectAsStateWithLifecycle()
 
     val feedbackMachine = remember(
@@ -324,11 +336,7 @@ fun LiveConversationRoute(
         }
     }
 
-    DisposableEffect(machine) {
-        onDispose { machine.dispose() }
-    }
     BackHandler {
-        machine.send(LiveConversationMachine.Event.EndRequested)
         onBack()
     }
 
@@ -914,6 +922,7 @@ private fun LiveConversationScreenPreview(
 @Composable
 fun ConversationHistoryRoute(
     userId: String,
+    ongoingConversationId: String?,
     onBack: () -> Unit,
     onOpenConversation: (ConversationRecord) -> Unit,
     modifier: Modifier = Modifier
@@ -940,6 +949,7 @@ fun ConversationHistoryRoute(
 
     ConversationHistoryScreen(
         state = state,
+        ongoingConversationId = ongoingConversationId,
         onEvent = machine::send,
         onBack = onBack,
         onOpenConversation = onOpenConversation,
@@ -951,6 +961,7 @@ fun ConversationHistoryRoute(
 @Composable
 fun ConversationHistoryScreen(
     state: ConversationHistoryMachine.State,
+    ongoingConversationId: String? = null,
     onEvent: (ConversationHistoryMachine.Event) -> Unit,
     onBack: () -> Unit,
     onOpenConversation: (ConversationRecord) -> Unit,
@@ -1035,6 +1046,8 @@ fun ConversationHistoryScreen(
                                 ) { conversation ->
                                     ConversationRow(
                                         conversation = conversation,
+                                        ongoing = conversation.id ==
+                                            ongoingConversationId,
                                         onOpen = {
                                             onOpenConversation(
                                                 conversation
@@ -1062,6 +1075,7 @@ fun ConversationHistoryScreen(
 @Composable
 private fun ConversationRow(
     conversation: ConversationRecord,
+    ongoing: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1086,6 +1100,13 @@ private fun ConversationRow(
                         color =
                             MaterialTheme.colorScheme.onBackground
                     )
+                    if (ongoing) {
+                        Text(
+                            text = "Ongoing",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(
                         text =
                             java.text.DateFormat
@@ -1123,7 +1144,7 @@ fun ConversationDetailRoute(
     userId: String,
     conversationId: String,
     onBack: () -> Unit,
-    onContinue: (String) -> Unit,
+    onContinue: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1182,7 +1203,10 @@ fun ConversationDetailRoute(
                         onBack()
                     },
                     onContinue = {
-                        onContinue(conversation.contextText)
+                        onContinue(
+                            conversation.id,
+                            conversation.contextText
+                        )
                     },
                     onBack = onBack,
                     modifier = modifier

@@ -51,6 +51,19 @@ final class LiveStartupUITests: XCTestCase {
             shareScreen.waitForExistence(timeout: 90),
             "The live conversation did not become ready"
         )
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(
+            app.buttons["Start live conversation"]
+                .waitForExistence(timeout: 10),
+            "The live conversation did not return home"
+        )
+        app.buttons["Start live conversation"].tap()
+        XCTAssertTrue(
+            app.buttons["End conversation"].waitForExistence(timeout: 10),
+            "Returning to a live conversation showed a new session"
+        )
+
         XCTAssertFalse(
             app.buttons["Share app only"].exists,
             "Screen sharing should offer the full-display capture path"
@@ -194,6 +207,26 @@ final class LiveStartupUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons["Start live conversation"]
                 .waitForExistence(timeout: 10)
+        )
+
+        app.tabBars.buttons["Desktop"].tap()
+        let connectDesktop = app.buttons["Connect desktop"]
+        XCTAssertTrue(
+            connectDesktop.waitForExistence(timeout: 10),
+            "The desktop tab did not offer a direct connection"
+        )
+        connectDesktop.tap()
+        let localNetworkRationale = app.alerts[
+            "Connect to your desktop?"
+        ]
+        XCTAssertTrue(
+            localNetworkRationale.waitForExistence(timeout: 5),
+            "Desktop connection did not explain local network access first"
+        )
+        localNetworkRationale.buttons["Not Now"].tap()
+        XCTAssertFalse(
+            localNetworkRationale.exists,
+            "The local network rationale should be dismissible"
         )
         #endif
     }

@@ -1,12 +1,20 @@
 <script lang="ts">
-  import { useMachine } from '@xstate/svelte';
-  import { tick, untrack } from 'svelte';
+  import {
+    useActorRef,
+    useMachine,
+    useSelector
+  } from '@xstate/svelte';
+  import { getContext, tick, untrack } from 'svelte';
+  import { derived, get } from 'svelte/store';
   import type { SnapshotFrom } from 'xstate';
   import AgentPFace from '../../lib/shared-components/atoms/AgentPFace.svelte';
   import {
     browserLiveConversationPorts,
+    liveConversationContextKey,
     liveConversationMachine,
     unlockSharedAudioContext,
+    type LiveConversationCoordinatorController,
+    type LiveConversationEvent,
     type LiveConversationPorts
   } from './LiveConversationMachine.js';
   import { FEEDBACK_TOOL_NAME } from './feedbackTool.js';
@@ -16,6 +24,7 @@
   type LiveConversationScreenProps = {
     userId: string;
     initialContext?: string;
+    continuationConversationID?: string;
     initialSnapshot?: SnapshotFrom<typeof liveConversationMachine>;
     interactive?: boolean;
     ports?: LiveConversationPorts;
@@ -24,15 +33,67 @@
   let {
     userId,
     initialContext = '',
+    continuationConversationID = '',
     initialSnapshot,
     interactive = true,
     ports = browserLiveConversationPorts
   }: LiveConversationScreenProps = $props();
 
-  const { snapshot, send } = useMachine(liveConversationMachine, {
+  const providedConversation =
+    getContext<LiveConversationCoordinatorController | undefined>(
+      liveConversationContextKey
+    );
+  const fallbackActor = useActorRef(liveConversationMachine, {
     input: untrack(() => ({ userId, ports, initialContext })),
     snapshot: untrack(() => initialSnapshot)
   });
+  const fallbackSnapshot = useSelector(
+    fallbackActor,
+    (state) => state
+  );
+  const idleSnapshot = fallbackActor.getSnapshot();
+  const snapshot = providedConversation
+    ? derived(
+        providedConversation.snapshot,
+        (coordinatorSnapshot) =>
+          coordinatorSnapshot.context.liveSnapshot ?? idleSnapshot
+      )
+    : fallbackSnapshot;
+  const send = (event: LiveConversationEvent) => {
+    if (providedConversation) {
+      const actor = get(providedConversation.snapshot).context.actor;
+      actor?.send(event);
+    } else {
+      fallbackActor.send(event);
+    }
+  };
+  let startContext = $state(untrack(() => initialContext));
+
+  function startConversation() {
+    unlockSharedAudioContext();
+    if (providedConversation) {
+      const coordinatorSnapshot = get(
+        providedConversation.snapshot
+      );
+      if (coordinatorSnapshot.context.actor) {
+        providedConversation.actor.send({ type: 'open' });
+      } else if (continuationConversationID) {
+        providedConversation.actor.send({
+          type: 'continue',
+          conversationID: continuationConversationID,
+          context: startContext
+        });
+      } else {
+        providedConversation.actor.send({ type: 'open' });
+      }
+    } else {
+      fallbackActor.send({
+        type: 'conversation.start',
+        context: startContext || undefined
+      });
+    }
+    startContext = '';
+  }
 
   const {
     snapshot: feedbackSnapshot,
@@ -199,10 +260,7 @@
         class="primary-button"
         data-testid="live-start-button"
         disabled={!interactive}
-        onclick={() => {
-          unlockSharedAudioContext();
-          send({ type: 'conversation.start' });
-        }}
+        onclick={startConversation}
       >
         {$snapshot.matches('failed')
           ? 'Try again'

@@ -8,6 +8,8 @@ import {
 
 export const continuationContextStorageKey =
   'agent-please:continuation-context';
+export const continuationConversationIDStorageKey =
+  'agent-please:continuation-conversation-id';
 
 export type ConversationHistoryInput = {
   userId: string;
@@ -78,12 +80,43 @@ export const conversationHistoryMachine = setup({
   }),
   initial: 'loading',
   states: {
+    resolvingInitial: {
+      always: [
+        {
+          guard: ({ context }) => context.selected !== null,
+          target: 'detail'
+        },
+        {
+          guard: ({ context }) => context.selectedId !== null,
+          target: 'missing'
+        },
+        { target: 'ready' }
+      ]
+    },
+    resolvingDetail: {
+      always: [
+        {
+          guard: ({ context }) => context.selected !== null,
+          target: 'detail'
+        },
+        { target: 'missing' }
+      ]
+    },
+    resolvingDeletionFailure: {
+      always: [
+        {
+          guard: ({ context }) => context.selected !== null,
+          target: 'detail'
+        },
+        { target: 'ready' }
+      ]
+    },
     loading: {
       invoke: {
         src: 'load',
         input: ({ context }) => context,
         onDone: {
-          target: 'ready',
+          target: 'resolvingInitial',
           actions: assign({
             conversations: ({ event }) => event.output.conversations,
             selected: ({ event }) => event.output.selected,
@@ -103,7 +136,13 @@ export const conversationHistoryMachine = setup({
     },
     ready: {
       on: {
-        refresh: 'loading',
+        refresh: {
+          target: 'loading',
+          actions: assign({
+            selectedId: () => null,
+            selected: () => null
+          })
+        },
         open: {
           target: 'loadingDetail',
           actions: assign({
@@ -128,19 +167,47 @@ export const conversationHistoryMachine = setup({
           conversationId: context.selectedId ?? ''
         }),
         onDone: {
-          target: 'ready',
+          target: 'resolvingDetail',
           actions: assign({
             selected: ({ event }) => event.output,
             errorMessage: () => null
           })
         },
         onError: {
-          target: 'ready',
+          target: 'failed',
           actions: assign({
             errorMessage: ({ event }) =>
               event.error instanceof Error
                 ? event.error.message
                 : 'The conversation could not be loaded.'
+          })
+        }
+      }
+    },
+    detail: {
+      on: {
+        back: {
+          target: 'ready',
+          actions: assign({
+            selected: () => null,
+            selectedId: () => null
+          })
+        },
+        delete: {
+          target: 'deleting',
+          actions: assign({
+            selectedId: ({ event }) => event.conversationId
+          })
+        }
+      }
+    },
+    missing: {
+      on: {
+        back: {
+          target: 'ready',
+          actions: assign({
+            selected: () => null,
+            selectedId: () => null
           })
         }
       }
@@ -161,7 +228,7 @@ export const conversationHistoryMachine = setup({
           })
         },
         onError: {
-          target: 'ready',
+          target: 'resolvingDeletionFailure',
           actions: assign({
             errorMessage: ({ event }) =>
               event.error instanceof Error

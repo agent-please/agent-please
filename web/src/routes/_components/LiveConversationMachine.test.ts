@@ -1,6 +1,9 @@
 import { createActor, fromCallback, waitFor } from 'xstate';
 import { describe, expect, test } from 'vitest';
-import { liveConversationMachine } from './LiveConversationMachine.js';
+import {
+  liveConversationID,
+  liveConversationMachine
+} from './LiveConversationMachine.js';
 import type { LiveConversationPorts } from './LiveConversationMachine.js';
 import {
   LIVE_PROVIDERS,
@@ -143,6 +146,43 @@ function textPayload(value: unknown): Uint8Array {
 }
 
 describe('live conversation machine', () => {
+  test('exposes the ongoing conversation identifier', async () => {
+    const harness = createHarness();
+
+    expect(liveConversationID(harness.actor.getSnapshot())).toBeNull();
+
+    await startToListening(harness);
+
+    expect(liveConversationID(harness.actor.getSnapshot())).toBe(
+      'vertex-gemini-session'
+    );
+
+    harness.actor.send({ type: 'conversation.end' });
+    await waitFor(harness.actor, (state) => state.matches('ended'));
+
+    expect(liveConversationID(harness.actor.getSnapshot())).toBeNull();
+  });
+
+  test('starts a new session with supplied continuation context', async () => {
+    const harness = createHarness('Original context');
+
+    harness.actor.send({
+      type: 'conversation.start',
+      context: 'Replacement context'
+    });
+    await waitFor(harness.actor, (state) =>
+      state.matches('requestingPermission')
+    );
+    harness.emit({ type: 'permission.granted' });
+    await waitFor(harness.actor, (state) =>
+      state.matches('creatingSession')
+    );
+
+    expect(harness.actor.getSnapshot().context.pendingContext).toBe(
+      'Replacement context'
+    );
+  });
+
   test('starts with one button and requests the microphone', async () => {
     const harness = createHarness();
 

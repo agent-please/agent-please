@@ -5,7 +5,8 @@ import {
   fromCallback,
   setup
 } from 'xstate';
-import type { ActorRefFrom } from 'xstate';
+import type { ActorRefFrom, SnapshotFrom } from 'xstate';
+import type { Readable } from 'svelte/store';
 import {
   FEEDBACK_TOOL_DESCRIPTION,
   FEEDBACK_TOOL_NAME,
@@ -14,6 +15,16 @@ import {
   type FeedbackToolCall,
   type FeedbackToolResponse
 } from './feedbackTool.js';
+
+export const liveConversationContextKey =
+  'agent-please:live-conversation';
+
+export type LiveConversationCoordinatorController = {
+  actor: ActorRefFrom<typeof liveConversationCoordinatorMachine>;
+  snapshot: Readable<
+    SnapshotFrom<typeof liveConversationCoordinatorMachine>
+  >;
+};
 
 export const LIVE_PROVIDERS = [
   'vertex-gemini',
@@ -311,7 +322,7 @@ export type LiveConversationActorCommand =
   | { type: 'stopVisualCapture' };
 
 export type LiveConversationEvent =
-  | { type: 'conversation.start' }
+  | { type: 'conversation.start'; context?: string }
   | { type: 'conversation.muteToggled' }
   | { type: 'conversation.interrupt' }
   | { type: 'conversation.end' }
@@ -427,6 +438,27 @@ export function createInitialLiveConversationContext(
   };
 }
 
+export function liveConversationID(
+  snapshot: SnapshotFrom<typeof liveConversationMachine>
+): string | null {
+  switch (snapshot.value) {
+    case 'connecting':
+    case 'listening':
+    case 'thinking':
+    case 'speaking':
+    case 'reconnecting':
+      return snapshot.context.sessionId;
+    case 'idle':
+    case 'requestingPermission':
+    case 'creatingSession':
+    case 'failed':
+    case 'ended':
+      return null;
+    default:
+      return null;
+  }
+}
+
 export const liveConversationMachine = setup({
   types: {
     context: {} as LiveConversationContext,
@@ -472,19 +504,26 @@ export const liveConversationMachine = setup({
     }
   },
   actions: {
-    resetForStart: assign(({ context, spawn }) => ({
-      ...createInitialLiveConversationContext({
-        userId: context.userId,
-        ports: context.ports,
-        initialContext: context.initialContext ?? undefined
-      }),
-      conversationActor: spawn('liveConversation', {
-        input: {
+    resetForStart: assign(({ context, event, spawn }) => {
+      const requestedContext =
+        event.type === 'conversation.start' ? event.context : undefined;
+      return {
+        ...createInitialLiveConversationContext({
           userId: context.userId,
-          ports: context.ports
-        }
-      })
-    })),
+          ports: context.ports,
+          initialContext:
+            requestedContext?.trim()
+              ? requestedContext
+              : context.initialContext ?? undefined
+        }),
+        conversationActor: spawn('liveConversation', {
+          input: {
+            userId: context.userId,
+            ports: context.ports
+          }
+        })
+      };
+    }),
     persistTranscripts: ({ context }) => {
       const record = conversationRecordFromContext(
         context,
@@ -1184,11 +1223,11 @@ export const liveConversationMachine = setup({
               event.type === 'transport.transcript' &&
               event.role === 'user',
             target: 'thinking',
-            actions: 'appendTranscript'
+            actions: ['appendTranscript', 'persistTranscripts']
           },
           {
             target: 'speaking',
-            actions: 'appendTranscript'
+            actions: ['appendTranscript', 'persistTranscripts']
           }
         ],
         'transport.turnComplete': 'listening',
@@ -1297,11 +1336,11 @@ export const liveConversationMachine = setup({
               event.type === 'transport.transcript' &&
               event.role === 'user',
             target: 'thinking',
-            actions: 'appendTranscript'
+            actions: ['appendTranscript', 'persistTranscripts']
           },
           {
             target: 'speaking',
-            actions: 'appendTranscript'
+            actions: ['appendTranscript', 'persistTranscripts']
           }
         ],
         'transport.turnComplete': 'listening',
@@ -1409,11 +1448,11 @@ export const liveConversationMachine = setup({
               event.type === 'transport.transcript' &&
               event.role === 'user',
             target: 'thinking',
-            actions: 'appendTranscript'
+            actions: ['appendTranscript', 'persistTranscripts']
           },
           {
             target: 'speaking',
-            actions: 'appendTranscript'
+            actions: ['appendTranscript', 'persistTranscripts']
           }
         ],
         'transport.turnComplete': 'listening',
@@ -3631,3 +3670,239 @@ export function createBrowserLiveConversationPorts(
 
 export const browserLiveConversationPorts =
   createBrowserLiveConversationPorts();
+
+export interface LiveConversationCoordinatorInput {
+  userId: string;
+  ports: LiveConversationPorts;
+}
+
+export interface LiveConversationCoordinatorContext {
+  userId: string;
+  ports: LiveConversationPorts;
+  actor: ActorRefFrom<typeof liveConversationMachine> | null;
+  liveSnapshot: SnapshotFrom<typeof liveConversationMachine> | null;
+}
+
+export type LiveConversationCoordinatorEvent =
+  | { type: 'open' }
+  | { type: 'continue'; conversationID: string; context: string }
+  | {
+      type: 'live.snapshot';
+      actor: ActorRefFrom<typeof liveConversationMachine>;
+      snapshot: SnapshotFrom<typeof liveConversationMachine>;
+    }
+  | { type: 'dismiss' }
+  | { type: 'session.ended' };
+
+function liveSnapshotIsActive(
+  snapshot: SnapshotFrom<typeof liveConversationMachine>
+): boolean {
+  switch (snapshot.value) {
+    case 'requestingPermission':
+    case 'creatingSession':
+    case 'connecting':
+    case 'listening':
+    case 'thinking':
+    case 'speaking':
+    case 'reconnecting':
+      return true;
+    case 'idle':
+    case 'failed':
+    case 'ended':
+      return false;
+    default:
+      return false;
+  }
+}
+
+export const liveConversationCoordinatorMachine = setup({
+  types: {
+    context: {} as LiveConversationCoordinatorContext,
+    input: {} as LiveConversationCoordinatorInput,
+    events: {} as LiveConversationCoordinatorEvent
+  },
+  actors: {
+    liveConversation: liveConversationMachine
+  },
+  guards: {
+    isChildActive: ({ context }) =>
+      context.liveSnapshot
+        ? liveSnapshotIsActive(context.liveSnapshot)
+        : false,
+    isCurrentActor: ({ context, event }) =>
+      event.type === 'live.snapshot' &&
+      event.actor === context.actor,
+    isCurrentActorActive: ({ context, event }) =>
+      event.type === 'live.snapshot' &&
+      event.actor === context.actor &&
+      liveSnapshotIsActive(event.snapshot),
+    isCurrentActorInactive: ({ context, event }) =>
+      event.type === 'live.snapshot' &&
+      event.actor === context.actor &&
+      !liveSnapshotIsActive(event.snapshot),
+    isSameConversation: ({ context, event }) =>
+      event.type === 'continue' &&
+      context.liveSnapshot !== null &&
+      liveSnapshotIsActive(context.liveSnapshot) &&
+      liveConversationID(context.liveSnapshot) === event.conversationID
+  },
+  actions: {
+    startNew: assign(({ context, event, spawn }) => {
+      const initialContext =
+        event.type === 'continue' ? event.context : undefined;
+      const actor = spawn('liveConversation', {
+        input: {
+          userId: context.userId,
+          ports: context.ports,
+          initialContext
+        }
+      });
+      return {
+        actor,
+        liveSnapshot: actor.getSnapshot()
+      };
+    }),
+    subscribeToActor: ({ context, self }) => {
+      const actor = context.actor;
+      if (!actor) return;
+      actor.subscribe((snapshot) => {
+        self.send({
+          type: 'live.snapshot',
+          actor,
+          snapshot
+        });
+      });
+    },
+    startSpawned: ({ context }) => {
+      context.actor?.send({ type: 'conversation.start' });
+    },
+    restart: ({ context }) => {
+      context.actor?.send({ type: 'conversation.start' });
+    },
+    endCurrent: enqueueActions(({ context, enqueue }) => {
+      if (!context.actor) return;
+      enqueue.sendTo(context.actor, {
+        type: 'conversation.end'
+      });
+      enqueue.stopChild(context.actor);
+    }),
+    stopCurrent: enqueueActions(({ context, enqueue }) => {
+      if (!context.actor) return;
+      enqueue.stopChild(context.actor);
+    }),
+    clearActor: assign({
+      actor: null,
+      liveSnapshot: null
+    }),
+    recordSnapshot: assign({
+      liveSnapshot: ({ context, event }) =>
+        event.type === 'live.snapshot' &&
+        event.actor === context.actor
+          ? event.snapshot
+          : context.liveSnapshot
+    })
+  }
+}).createMachine({
+  id: 'liveConversationCoordinator',
+  context: ({ input }) => ({
+    userId: input.userId,
+    ports: input.ports,
+    actor: null,
+    liveSnapshot: null
+  }),
+  initial: 'idle',
+  on: {
+    'session.ended': {
+      target: '.idle',
+      actions: ['endCurrent', 'clearActor']
+    }
+  },
+  states: {
+    idle: {
+      on: {
+        open: {
+          target: 'ongoing',
+          actions: ['startNew', 'subscribeToActor', 'startSpawned']
+        },
+        continue: {
+          target: 'ongoing',
+          actions: ['startNew', 'subscribeToActor', 'startSpawned']
+        }
+      }
+    },
+    ongoing: {
+      on: {
+        open: [
+          {
+            guard: 'isChildActive',
+            target: 'ongoing'
+          },
+          {
+            target: 'ongoing',
+            actions: 'restart'
+          }
+        ],
+        continue: [
+          {
+            guard: 'isSameConversation',
+            target: 'ongoing'
+          },
+          {
+            target: 'ongoing',
+            actions: [
+              'endCurrent',
+              'startNew',
+              'subscribeToActor',
+              'startSpawned'
+            ]
+          }
+        ],
+        'live.snapshot': [
+          {
+            guard: 'isCurrentActorActive',
+            target: 'ongoing',
+            actions: 'recordSnapshot'
+          },
+          {
+            guard: 'isCurrentActorInactive',
+            target: 'ended',
+            actions: 'recordSnapshot'
+          }
+        ]
+      }
+    },
+    ended: {
+      on: {
+        open: {
+          target: 'ongoing',
+          actions: 'restart'
+        },
+        continue: {
+          target: 'ongoing',
+          actions: [
+            'endCurrent',
+            'startNew',
+            'subscribeToActor',
+            'startSpawned'
+          ]
+        },
+        'live.snapshot': [
+          {
+            guard: 'isCurrentActorActive',
+            target: 'ongoing',
+            actions: 'recordSnapshot'
+          },
+          {
+            guard: 'isCurrentActorInactive',
+            target: 'ended',
+            actions: 'recordSnapshot'
+          }
+        ],
+        dismiss: {
+          target: 'idle',
+          actions: ['stopCurrent', 'clearActor']
+        }
+      }
+    }
+  }
+});

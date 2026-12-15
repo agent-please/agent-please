@@ -1860,6 +1860,24 @@ public final class LiveConversationMachine {
         session(in: state)
     }
 
+    public var currentConversationID: String? {
+        switch state {
+        case .requestingPermission:
+            nil
+        case let .creatingSession(request):
+            request.conversationID
+        case let .connecting(session),
+             let .listening(session),
+             let .thinking(session),
+             let .speaking(session):
+            session.conversationID
+        case let .reconnecting(_, session):
+            session?.conversationID
+        case .idle, .failed, .ended:
+            nil
+        }
+    }
+
     public var isMicrophoneMuted: Bool {
         context.microphoneMode == .muted
     }
@@ -4318,5 +4336,300 @@ extension ConversationHistoryMachine.Actors {
                 )
             }
         )
+    }
+}
+
+@MainActor
+@Observable
+public final class LiveConversationCoordinator {
+    public enum State {
+        case idle
+        case ongoing(LiveConversationMachine)
+        case ended(LiveConversationMachine)
+    }
+
+    public enum Event {
+        case openRequested(userID: String)
+        case continuationRequested(
+            userID: String,
+            conversationID: String,
+            context: String
+        )
+        case machineStateChanged(
+            machine: LiveConversationMachine,
+            state: LiveConversationMachine.State
+        )
+        case dismissed
+        case sessionEnded
+    }
+
+    public enum Destination {
+        case conversation(userID: String)
+        case continuation(userID: String, context: String)
+    }
+
+    public struct Presentation {
+        public let machine: LiveConversationMachine
+        public let destination: Destination
+    }
+
+    public enum Effect {
+        case end(LiveConversationMachine)
+        case observe(LiveConversationMachine)
+    }
+
+    public struct Transition {
+        public let state: State
+        public let effects: [Effect]
+        public let presentation: Presentation?
+    }
+
+    public private(set) var state: State = .idle
+
+    private let makeMachine: (String, String?) -> LiveConversationMachine
+
+    public init(
+        makeMachine: @escaping (String, String?) -> LiveConversationMachine =
+            { userID, context in
+                LiveConversationMachine(
+                    userID: userID,
+                    initialContext: context
+                )
+            }
+    ) {
+        self.makeMachine = makeMachine
+    }
+
+    public var activeMachine: LiveConversationMachine? {
+        switch state {
+        case .idle:
+            nil
+        case let .ongoing(machine), let .ended(machine):
+            machine
+        }
+    }
+
+    public var ongoingConversationID: String? {
+        guard case let .ongoing(machine) = state else {
+            return nil
+        }
+        return machine.currentConversationID
+    }
+
+    @discardableResult
+    public func send(_ event: Event) -> Presentation? {
+        let transition = transition(from: state, on: event)
+        state = transition.state
+        for effect in transition.effects {
+            switch effect {
+            case let .end(machine):
+                machine.send(.endRequested)
+            case let .observe(machine):
+                observe(machine)
+            }
+        }
+        return transition.presentation
+    }
+
+    private func transition(
+        from state: State,
+        on event: Event
+    ) -> Transition {
+        switch (state, event) {
+        case let (.idle, .openRequested(userID)):
+            let machine = makeMachine(userID, nil)
+            return Transition(
+                state: .ongoing(machine),
+                effects: [.observe(machine)],
+                presentation: Presentation(
+                    machine: machine,
+                    destination: .conversation(userID: userID)
+                )
+            )
+
+        case let (.ongoing(machine), .openRequested(userID)):
+            return Transition(
+                state: .ongoing(machine),
+                effects: [],
+                presentation: Presentation(
+                    machine: machine,
+                    destination: .conversation(userID: userID)
+                )
+            )
+
+        case let (.ended, .openRequested(userID)):
+            let machine = makeMachine(userID, nil)
+            return Transition(
+                state: .ongoing(machine),
+                effects: [.observe(machine)],
+                presentation: Presentation(
+                    machine: machine,
+                    destination: .conversation(userID: userID)
+                )
+            )
+
+        case let (.idle, .continuationRequested(
+            userID,
+            _,
+            context
+        )):
+            let machine = makeMachine(userID, context)
+            return Transition(
+                state: .ongoing(machine),
+                effects: [.observe(machine)],
+                presentation: Presentation(
+                    machine: machine,
+                    destination: .continuation(
+                        userID: userID,
+                        context: context
+                    )
+                )
+            )
+
+        case let (.ongoing(machine), .continuationRequested(
+            userID,
+            conversationID,
+            context
+        )):
+            guard machine.currentConversationID != conversationID else {
+                return Transition(
+                    state: .ongoing(machine),
+                    effects: [],
+                    presentation: Presentation(
+                        machine: machine,
+                        destination: .conversation(userID: userID)
+                    )
+                )
+            }
+            let replacement = makeMachine(userID, context)
+            return Transition(
+                state: .ongoing(replacement),
+                effects: [.end(machine), .observe(replacement)],
+                presentation: Presentation(
+                    machine: replacement,
+                    destination: .continuation(
+                        userID: userID,
+                        context: context
+                    )
+                )
+            )
+
+        case let (.ended, .continuationRequested(
+            userID,
+            _,
+            context
+        )):
+            let machine = makeMachine(userID, context)
+            return Transition(
+                state: .ongoing(machine),
+                effects: [.observe(machine)],
+                presentation: Presentation(
+                    machine: machine,
+                    destination: .continuation(
+                        userID: userID,
+                        context: context
+                    )
+                )
+            )
+
+        case let (.ongoing(machine), .machineStateChanged(
+            changedMachine,
+            childState
+        )) where changedMachine === machine:
+            return Transition(
+                state: coordinatorState(
+                    for: childState,
+                    machine: machine
+                ),
+                effects: [],
+                presentation: nil
+            )
+
+        case let (.ended(machine), .machineStateChanged(
+            changedMachine,
+            childState
+        )) where changedMachine === machine:
+            return Transition(
+                state: coordinatorState(
+                    for: childState,
+                    machine: machine
+                ),
+                effects: [],
+                presentation: nil
+            )
+
+        case (.ended, .dismissed):
+            return Transition(
+                state: .idle,
+                effects: [],
+                presentation: nil
+            )
+
+        case (.idle, .sessionEnded),
+             (.ongoing, .sessionEnded),
+             (.ended, .sessionEnded):
+            let machine: LiveConversationMachine?
+            switch state {
+            case .idle:
+                machine = nil
+            case let .ongoing(activeMachine),
+                 let .ended(activeMachine):
+                machine = activeMachine
+            }
+            return Transition(
+                state: .idle,
+                effects: machine.map { [.end($0)] } ?? [],
+                presentation: nil
+            )
+
+        default:
+            return Transition(
+                state: state,
+                effects: [],
+                presentation: nil
+            )
+        }
+    }
+
+    private func coordinatorState(
+        for childState: LiveConversationMachine.State,
+        machine: LiveConversationMachine
+    ) -> State {
+        switch childState {
+        case .idle:
+            .idle
+        case .requestingPermission,
+             .creatingSession,
+             .connecting,
+             .listening,
+             .thinking,
+             .speaking,
+             .reconnecting:
+            .ongoing(machine)
+        case .failed, .ended:
+            .ended(machine)
+        }
+    }
+
+    private func observe(_ machine: LiveConversationMachine) {
+        withObservationTracking {
+            _ = machine.state
+        } onChange: { [weak self, weak machine] in
+            guard let machine else {
+                return
+            }
+            Task { @MainActor [weak self, weak machine] in
+                guard let self, let machine else {
+                    return
+                }
+                self.send(
+                    .machineStateChanged(
+                        machine: machine,
+                        state: machine.state
+                    )
+                )
+                self.observe(machine)
+            }
+        }
     }
 }

@@ -1,0 +1,134 @@
+package com.atmzaiinformationtechnologyltd.agentplease.routes.live
+
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveProvider
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveRelayWebSocketTransport
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveSessionResponse
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveTransport
+import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated.models.LiveRelayWebSocketTransport as GeneratedLiveRelayWebSocketTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveConversationCoordinatorTest {
+    private val noopActors = LiveConversationMachine.Actors(
+        requestMicrophonePermission = { awaitCancellation() },
+        createSession = { _, _, _ -> awaitCancellation() },
+        openTransport = { awaitCancellation() },
+        microphoneAudio = { emptyFlow() },
+        playAudio = { awaitCancellation() },
+        stopAudio = {},
+        flushPlayback = {},
+        saveConversation = {}
+    )
+
+    private fun session() = LiveSessionResponse(
+        sessionId = "session-id",
+        provider = LiveProvider.vertexMinusGemini,
+        transport = LiveTransport(
+            actualInstance = LiveRelayWebSocketTransport(
+                type = GeneratedLiveRelayWebSocketTransport.Type
+                    .relayPeriodWebsocket,
+                url = "wss://relay.example/live"
+            )
+        )
+    )
+
+    private fun machine(
+        state: LiveConversationMachine.State
+    ) = LiveConversationMachine(
+        initialState = state,
+        actors = noopActors,
+        scope = CoroutineScope(StandardTestDispatcher())
+    )
+
+    private fun listening(
+        conversationId: String
+    ): LiveConversationMachine.State = LiveConversationMachine.State.Listening(
+        LiveConversationMachine.State.Conversation(
+            session = session(),
+            conversationId = conversationId
+        )
+    )
+
+    @Test
+    fun openPresentsANewConversation() = runTest {
+        val coordinator = LiveConversationCoordinator(
+            backgroundScope
+        ) { _, _ -> machine(LiveConversationMachine.State.Idle) }
+
+        val presentation =
+            coordinator.send(LiveConversationCoordinator.Event.Open("user"))
+
+        assertNotNull(presentation)
+        assertTrue(
+            coordinator.state.value
+                is LiveConversationCoordinator.State.Ongoing
+        )
+    }
+
+    @Test
+    fun continuingADifferentConversationEndsTheOngoingOne() = runTest {
+        val existing = machine(listening("old"))
+        val replacement = machine(LiveConversationMachine.State.Idle)
+        val machines = ArrayDeque(listOf(existing, replacement))
+        val coordinator = LiveConversationCoordinator(backgroundScope) { _, _ ->
+            machines.removeFirst()
+        }
+        coordinator.send(LiveConversationCoordinator.Event.Open("user"))
+
+        coordinator.send(
+            LiveConversationCoordinator.Event.Continue(
+                userId = "user",
+                conversationID = "new",
+                context = "Earlier context"
+            )
+        )
+        advanceUntilIdle()
+
+        val state = coordinator.state.value
+            as LiveConversationCoordinator.State.Ongoing
+        assertTrue(state.machine === replacement)
+        assertTrue(
+            existing.state.value is LiveConversationMachine.State.Ended
+        )
+    }
+
+    @Test
+    fun childStateChangesMoveToEnded() = runTest {
+        val existing = machine(listening("conversation"))
+        val coordinator = LiveConversationCoordinator(backgroundScope) { _, _ ->
+            existing
+        }
+        coordinator.send(LiveConversationCoordinator.Event.Open("user"))
+
+        coordinator.send(
+            LiveConversationCoordinator.Event.MachineStateChanged(
+                existing,
+                LiveConversationMachine.State.Ended("Done", null)
+            )
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            coordinator.state.value
+                is LiveConversationCoordinator.State.Ended
+        )
+        assertNull(coordinator.ongoingConversationID)
+
+        coordinator.send(LiveConversationCoordinator.Event.Dismissed)
+        assertEquals(
+            LiveConversationCoordinator.State.Idle,
+            coordinator.state.value
+        )
+    }
+}

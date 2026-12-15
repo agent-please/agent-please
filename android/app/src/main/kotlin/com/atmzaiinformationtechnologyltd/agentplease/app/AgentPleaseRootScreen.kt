@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,7 +48,9 @@ import com.atmzaiinformationtechnologyltd.agentplease.routes.home.liveHomeActors
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationDetailRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHistoryRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationCoordinator
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationRoute
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.rememberLiveConversationCoordinator
 import com.atmzaiinformationtechnologyltd.agentplease.routes.settings.AccountSettingsRoute
 import com.atmzaiinformationtechnologyltd.agentplease.shared.theme.AgentPleaseTheme
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.PasskeyUser
@@ -191,6 +194,45 @@ fun AgentPleaseRootRoute(
         (currentRoute == "root" ||
             currentRoute == "history/{userId}" ||
             currentRoute == "settings")
+    val liveConversationCoordinator =
+        rememberLiveConversationCoordinator(
+            transportActors = transportActors,
+            userId = authenticatedUserId ?: "anonymous"
+        )
+    val coordinatorState by
+        liveConversationCoordinator.state.collectAsStateWithLifecycle()
+    val ongoingConversationId =
+        when (val current = coordinatorState) {
+            is LiveConversationCoordinator.State.Ongoing ->
+                current.conversationID
+            LiveConversationCoordinator.State.Idle,
+            is LiveConversationCoordinator.State.Ended -> null
+        }
+    DisposableEffect(liveConversationCoordinator) {
+        onDispose {
+            liveConversationCoordinator.send(
+                LiveConversationCoordinator.Event.SessionEnded
+            )
+        }
+    }
+
+    fun presentLiveConversation(
+        presentation: LiveConversationCoordinator.Presentation?
+    ) {
+        when (val destination = presentation?.destination) {
+            is LiveConversationCoordinator.Destination.Conversation ->
+                navController.navigate("live") {
+                    launchSingleTop = true
+                }
+            is LiveConversationCoordinator.Destination.Continuation ->
+                navController.navigate(
+                    "live?context=${Uri.encode(destination.context)}"
+                ) {
+                    launchSingleTop = true
+                }
+            null -> Unit
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -269,7 +311,13 @@ fun AgentPleaseRootRoute(
                     navController.navigate("device-enrollment/$userId")
                 },
                 onStartLiveConversation = {
-                    navController.navigate("live")
+                    presentLiveConversation(
+                        liveConversationCoordinator.send(
+                            LiveConversationCoordinator.Event.Open(
+                                authenticatedUserId ?: "anonymous"
+                            )
+                        )
+                    )
                 },
                 onOpenSettings = {
                     navController.navigate("settings")
@@ -297,17 +345,28 @@ fun AgentPleaseRootRoute(
                 }
             )
         ) { backStackEntry ->
-            LiveConversationRoute(
-                transportActors = transportActors,
-                onBack = { navController.popBackStack() },
-                isSignedIn =
-                    authState is AuthMachine.State.Authenticated,
-                userId = (authState as?
-                    AuthMachine.State.Authenticated)?.user?.id
-                    ?: "anonymous",
-                initialContext = backStackEntry.arguments
-                    ?.getString("context")
-            )
+            val userId = (authState as?
+                AuthMachine.State.Authenticated)?.user?.id
+                ?: "anonymous"
+            val machine = liveConversationCoordinator.activeMachine
+            if (machine == null) {
+                LaunchedEffect(userId) {
+                    liveConversationCoordinator.send(
+                        LiveConversationCoordinator.Event.Open(userId)
+                    )
+                }
+            } else {
+                LiveConversationRoute(
+                    machine = machine,
+                    transportActors = transportActors,
+                    onBack = { navController.popBackStack() },
+                    isSignedIn =
+                        authState is AuthMachine.State.Authenticated,
+                    userId = userId,
+                    initialContext = backStackEntry.arguments
+                        ?.getString("context")
+                )
+            }
         }
         composable(
             route = "history/{userId}",
@@ -322,6 +381,7 @@ fun AgentPleaseRootRoute(
                 .orEmpty()
             ConversationHistoryRoute(
                 userId = userId,
+                ongoingConversationId = ongoingConversationId,
                 onBack = { navController.popBackStack() },
                 onOpenConversation = { conversation ->
                     navController.navigate(
@@ -351,9 +411,15 @@ fun AgentPleaseRootRoute(
                 userId = userId,
                 conversationId = conversationId,
                 onBack = { navController.popBackStack() },
-                onContinue = { context ->
-                    navController.navigate(
-                        "live?context=${Uri.encode(context)}"
+                onContinue = { conversationID, context ->
+                    presentLiveConversation(
+                        liveConversationCoordinator.send(
+                            LiveConversationCoordinator.Event.Continue(
+                                userId = userId,
+                                conversationID = conversationID,
+                                context = context
+                            )
+                        )
                     )
                 }
             )

@@ -252,6 +252,16 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
   await expect(page.locator('.visual-preview')).toBeVisible();
   await page.getByRole('button', { name: 'Stop camera' }).click();
   await expect(page.locator('.visual-preview')).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page.getByText('Ongoing', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Live conversation', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'End', exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByTestId('live-start-button')
+  ).toHaveCount(0);
 });
 
 test('voice feedback opens a confirmation form and submits', async ({

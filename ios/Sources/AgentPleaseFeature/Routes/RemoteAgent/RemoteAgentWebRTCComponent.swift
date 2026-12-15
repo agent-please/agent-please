@@ -3,6 +3,8 @@ import SwiftUI
 struct RemoteAgentWebRTCComponent: View {
     let webRTC: RemoteAgentWebRTCMachine
 
+    @State private var showsLocalNetworkRationale = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("WebRTC transport")
@@ -15,7 +17,7 @@ struct RemoteAgentWebRTCComponent: View {
 
             HStack(spacing: 12) {
                 Button("Connect desktop") {
-                    webRTC.start()
+                    showsLocalNetworkRationale = true
                 }
                 .buttonStyle(BrandPrimaryButton())
                 .disabled(isBusy)
@@ -35,6 +37,21 @@ struct RemoteAgentWebRTCComponent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BrandTheme.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .alert(
+            "Connect to your desktop?",
+            isPresented: $showsLocalNetworkRationale
+        ) {
+            Button("Not Now", role: .cancel) {}
+            Button("Continue") {
+                webRTC.start()
+            }
+        } message: {
+            Text(
+                "Agent Please uses your local network to connect "
+                    + "directly to your signed-in desktop. Task traffic "
+                    + "stays between your devices."
+            )
+        }
     }
 
     private var isBusy: Bool {

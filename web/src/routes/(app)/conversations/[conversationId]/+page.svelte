@@ -2,10 +2,16 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { useMachine } from '@xstate/svelte';
-  import { untrack } from 'svelte';
-  import { conversationContextText } from '../../../_components/LiveConversationMachine.js';
+  import { getContext, untrack } from 'svelte';
+  import {
+    conversationContextText,
+    liveConversationContextKey,
+    unlockSharedAudioContext,
+    type LiveConversationCoordinatorController
+  } from '../../../_components/LiveConversationMachine.js';
   import {
     continuationContextStorageKey,
+    continuationConversationIDStorageKey,
     conversationHistoryMachine
   } from '../ConversationHistoryMachine.js';
   import type { PageProps } from './$types';
@@ -21,12 +27,25 @@
   });
   const conversation = $derived($snapshot.context.selected);
   const errorMessage = $derived($snapshot.context.errorMessage);
+  const liveConversation = getContext<
+    LiveConversationCoordinatorController | undefined
+  >(liveConversationContextKey);
 
   function continueConversation() {
     if (!conversation) return;
+    unlockSharedAudioContext();
+    liveConversation?.actor.send({
+      type: 'continue',
+      conversationID: conversation.id,
+      context: conversationContextText(conversation)
+    });
     sessionStorage.setItem(
       continuationContextStorageKey,
       conversationContextText(conversation)
+    );
+    sessionStorage.setItem(
+      continuationConversationIDStorageKey,
+      conversation.id
     );
     void goto('/live');
   }
@@ -45,7 +64,7 @@
 
   {#if $snapshot.matches('loading') || $snapshot.matches('loadingDetail')}
     <p class="status-message">Loading conversation…</p>
-  {:else if conversation}
+  {:else if ($snapshot.matches('detail') || $snapshot.matches('deleting')) && conversation}
     <header class="conversation-header">
       <p class="eyebrow">Conversation</p>
       <h1 id="conversation-heading">{conversation.title}</h1>
@@ -83,7 +102,7 @@
         Delete
       </button>
     </div>
-  {:else}
+  {:else if $snapshot.matches('missing')}
     <p class="status-message">This conversation could not be found.</p>
   {/if}
 </section>

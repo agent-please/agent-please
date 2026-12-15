@@ -139,7 +139,9 @@ test('saves, reopens, continues, and deletes a conversation locally', async ({
   await expect(page.locator('.context-note')).toContainText(
     'Continuing from an earlier conversation.'
   );
-  await page.getByTestId('live-start-button').click();
+  await expect(
+    page.getByTestId('live-conversation-state')
+  ).not.toContainText('Ready when you are');
   await expect
     .poll(
       () =>

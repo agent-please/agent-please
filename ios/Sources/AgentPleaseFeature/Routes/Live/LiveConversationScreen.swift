@@ -742,6 +742,7 @@ private let previewSession = LiveConversationMachine.Session(
 public struct ConversationHistoryScreen: View {
     private let machine: ConversationHistoryMachine
     private let showsDismissButton: Bool
+    private let ongoingConversationID: String?
     private let onOpenConversation: @MainActor (
         SavedConversation
     ) -> Void
@@ -750,6 +751,7 @@ public struct ConversationHistoryScreen: View {
     public init(
         machine: ConversationHistoryMachine,
         showsDismissButton: Bool = true,
+        ongoingConversationID: String? = nil,
         onOpenConversation: @escaping @MainActor (
             SavedConversation
         ) -> Void = { _ in },
@@ -757,6 +759,7 @@ public struct ConversationHistoryScreen: View {
     ) {
         self.machine = machine
         self.showsDismissButton = showsDismissButton
+        self.ongoingConversationID = ongoingConversationID
         self.onOpenConversation = onOpenConversation
         self.onDismiss = onDismiss
     }
@@ -796,10 +799,20 @@ public struct ConversationHistoryScreen: View {
                                 alignment: .leading,
                                 spacing: 4
                             ) {
-                                Text(conversation.title)
-                                    .foregroundStyle(
-                                        BrandTheme.primaryText
-                                    )
+                                HStack(spacing: 6) {
+                                    Text(conversation.title)
+                                        .foregroundStyle(
+                                            BrandTheme.primaryText
+                                        )
+                                    if conversation.id
+                                        == ongoingConversationID {
+                                        Text("Ongoing")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(
+                                                BrandTheme.accent
+                                            )
+                                    }
+                                }
                                 Text(
                                     conversation.updatedAt.formatted(
                                         date: .abbreviated,
