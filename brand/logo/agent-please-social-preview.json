@@ -1,7 +1,11 @@
 {
   "asset": "agent-please-social-preview.png",
-  "purpose": "GitHub repository social preview and README banner",
+  "purpose": "GitHub repository social preview, README banner, and website social-sharing image",
   "dimensions": [1280, 640],
+  "outputs": [
+    "brand/logo/agent-please-social-preview.png",
+    "web/static/social-preview.png"
+  ],
   "composition": {
     "background": "#0F4C4A",
     "accent": "#F27D6D",

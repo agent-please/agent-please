@@ -14,7 +14,7 @@
     title,
     description,
     path,
-    imagePath = '/icons/icon-512.png',
+    imagePath = '/social-preview.png',
     type = 'website',
     structuredData
   }: SeoHeadProps = $props();
@@ -40,9 +40,11 @@
   <meta property="og:type" content={type} />
   <meta property="og:url" content={canonicalUrl} />
   <meta property="og:image" content={socialImageUrl} />
-  <meta property="og:image:alt" content="Agent Please" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta property="og:image:alt" content="Agent Please — Ask kindly. Get things done." />
 
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content={title} />
   <meta name="twitter:description" content={description} />
   <meta name="twitter:image" content={socialImageUrl} />
