@@ -10,6 +10,7 @@
   import AuthLayout from '../(auth)/+layout.svelte';
   import HomePage from '../+page.svelte';
   import AppShell from '#lib/shared-components/organisms/AppShell.svelte';
+  import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
   import AgentPFace from '#lib/shared-components/atoms/AgentPFace.svelte';
   import { agentPArt } from '#lib/agentPArt.js';
   import {
@@ -165,6 +166,22 @@
         the eyes and fur never flicker.
       </p>
     </article>
+  </div>
+</section>
+
+<section class="action-button-previews" aria-labelledby="action-button-heading">
+  <h2 id="action-button-heading">Compact action buttons</h2>
+  <p>
+    Square native buttons pair a familiar icon with one word. Accessible names
+    keep the full action for assistive technology.
+  </p>
+  <div class="action-button-grid">
+    <ActionButton text="Mute" icon="mic" label="Mute microphone" />
+    <ActionButton text="Screen" icon="screen" label="Share screen" />
+    <ActionButton text="Camera" icon="camera" label="Share camera" />
+    <ActionButton text="Feedback" icon="feedback" label="Send feedback" />
+    <ActionButton text="End" icon="stop" label="End conversation" variant="danger" />
+    <ActionButton text="Start" icon="play" label="Start conversation" variant="primary" />
   </div>
 </section>
 
@@ -400,6 +417,30 @@
     align-items: center;
     justify-content: center;
     min-height: 14rem;
+  }
+
+  .action-button-previews {
+    max-width: 64rem;
+    margin: 2rem auto;
+    padding: 1.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 1.25rem;
+    background: var(--card-background);
+  }
+
+  .action-button-previews h2 {
+    margin-top: 0;
+  }
+
+  .action-button-previews p {
+    color: var(--muted-text-color);
+  }
+
+  .action-button-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1rem;
   }
 
   .palette-grid {

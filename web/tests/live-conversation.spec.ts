@@ -208,6 +208,25 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
     page.getByRole('button', { name: 'Share camera' })
   ).toBeVisible();
 
+  for (const name of [
+    'Mute',
+    'Share screen',
+    'Share camera',
+    'Send feedback',
+    'End'
+  ]) {
+    const button = page.getByRole('button', {
+      name,
+      exact: name === 'End'
+    });
+    const bounds = await button.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.width).toBeLessThanOrEqual(96);
+    expect(bounds!.height).toBeLessThanOrEqual(96);
+    const visibleText = (await button.textContent())?.trim() ?? '';
+    expect(visibleText.split(/\s+/)).toHaveLength(1);
+  }
+
   await page.getByRole('button', { name: 'Share screen' }).click();
   await expect(page.locator('.visual-preview')).toBeVisible();
 

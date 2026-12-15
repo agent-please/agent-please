@@ -7,6 +7,7 @@
   import { getContext, tick, untrack } from 'svelte';
   import { derived, get } from 'svelte/store';
   import type { SnapshotFrom } from 'xstate';
+  import ActionButton from '../../lib/shared-components/atoms/ActionButton.svelte';
   import AgentPFace from '../../lib/shared-components/atoms/AgentPFace.svelte';
   import {
     browserLiveConversationPorts,
@@ -255,96 +256,89 @@
 
   <div class="conversation-controls">
     {#if $snapshot.matches('idle') || $snapshot.matches('failed') || $snapshot.matches('ended')}
-      <button
-        type="button"
-        class="primary-button"
-        data-testid="live-start-button"
-        disabled={!interactive}
-        onclick={startConversation}
-      >
-        {$snapshot.matches('failed')
-          ? 'Try again'
-          : $snapshot.matches('ended')
-            ? 'Start a new conversation'
-            : 'Start conversation'}
-      </button>
+      <div class="controls">
+        <ActionButton
+          text={$snapshot.matches('failed') ? 'Retry' : 'Start'}
+          icon={$snapshot.matches('failed') ? 'refresh' : 'play'}
+          label={$snapshot.matches('failed')
+            ? 'Try again'
+            : $snapshot.matches('ended')
+              ? 'Start a new conversation'
+              : 'Start conversation'}
+          variant="primary"
+          disabled={!interactive}
+          testid="live-start-button"
+          onclick={startConversation}
+        />
+      </div>
     {:else}
       <div class="controls">
-        <button
-          type="button"
-          class="secondary-button"
+        <ActionButton
+          text={$snapshot.context.muted ? 'Unmute' : 'Mute'}
+          icon={$snapshot.context.muted ? 'mic-off' : 'mic'}
           disabled={!interactive}
           onclick={() => send({ type: 'conversation.muteToggled' })}
-        >
-          {$snapshot.context.muted ? 'Unmute' : 'Mute'}
-        </button>
+        />
         {#if $snapshot.context.provider === 'vertex-gemini'}
           {#if $snapshot.context.visualSource === 'screen'}
-            <button
-              type="button"
-              class="secondary-button"
+            <ActionButton
+              text="Stop"
+              icon="screen-off"
+              label="Stop screen"
               disabled={!interactive}
               onclick={() => send({ type: 'visual.stopRequested' })}
-            >
-              Stop screen
-            </button>
+            />
           {:else}
-            <button
-              type="button"
-              class="secondary-button"
+            <ActionButton
+              text="Screen"
+              icon="screen"
+              label="Share screen"
               disabled={!interactive}
               onclick={() =>
                 send({ type: 'visual.screenStartRequested' })}
-            >
-              Share screen
-            </button>
+            />
           {/if}
           {#if $snapshot.context.visualSource === 'camera'}
-            <button
-              type="button"
-              class="secondary-button"
+            <ActionButton
+              text="Switch"
+              icon="switch"
+              label="Switch camera"
               disabled={!interactive}
               onclick={() =>
                 send({ type: 'visual.switchCameraRequested' })}
-            >
-              Switch camera
-            </button>
-            <button
-              type="button"
-              class="secondary-button"
+            />
+            <ActionButton
+              text="Stop"
+              icon="camera-off"
+              label="Stop camera"
               disabled={!interactive}
               onclick={() => send({ type: 'visual.stopRequested' })}
-            >
-              Stop camera
-            </button>
+            />
           {:else}
-            <button
-              type="button"
-              class="secondary-button"
+            <ActionButton
+              text="Camera"
+              icon="camera"
+              label="Share camera"
               disabled={!interactive}
               onclick={() =>
                 send({ type: 'visual.cameraStartRequested' })}
-            >
-              Share camera
-            </button>
+            />
           {/if}
         {/if}
-        <button
-          type="button"
-          class="secondary-button"
+        <ActionButton
+          text="Feedback"
+          icon="feedback"
+          label="Send feedback"
           disabled={!interactive}
           onclick={() => sendFeedback({ type: 'opened' })}
-        >
-          Send feedback
-        </button>
-        <button
-          type="button"
-          class="secondary-button"
+        />
+        <ActionButton
+          text="End"
+          icon="stop"
+          variant="danger"
           disabled={!interactive}
           onclick={() => send({ type: 'conversation.end' })}
-        >
-          End
-        </button>
+        />
       </div>
     {/if}
   </div>
@@ -498,42 +492,5 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 0.5rem;
-  }
-
-  .primary-button,
-  .secondary-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 2.875rem;
-    padding: 0.75rem 1.25rem;
-    border-radius: 999px;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .primary-button {
-    border: 0;
-    background: var(--accent-color);
-    color: var(--accent-text-color);
-  }
-
-  .secondary-button {
-    border: 1px solid var(--border-color);
-    background: transparent;
-    color: var(--accent-color);
-  }
-
-  .primary-button:disabled,
-  .secondary-button:disabled {
-    cursor: not-allowed;
-    opacity: 0.6;
-  }
-
-  .primary-button:focus-visible,
-  .secondary-button:focus-visible {
-    outline: 3px solid var(--focus-color);
-    outline-offset: 3px;
   }
 </style>

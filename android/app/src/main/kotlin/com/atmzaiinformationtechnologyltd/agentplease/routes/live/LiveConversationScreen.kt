@@ -9,6 +9,7 @@ import androidx.camera.core.Preview as CameraPreview
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +61,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.AgentPFace
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.BrandPrimaryButton
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.BrandSecondaryButton
+import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.CompactActionButton
+import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.CompactActionButtonStyle
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.StatusIndicator
 import com.atmzaiinformationtechnologyltd.agentplease.shared.theme.AgentPleaseTheme
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveProvider
@@ -627,31 +637,58 @@ private fun ActiveConversationContent(
                 onEvent = onVisualEvent
             )
         }
-        BrandSecondaryButton(
-            text = if (conversation.microphoneMuted) {
-                "Unmute microphone"
-            } else {
-                "Mute microphone"
-            },
-            onClick = {
-                onEvent(
-                    LiveConversationMachine
-                        .Event.MicrophoneMuteToggled
-                )
-            }
-        )
-        BrandSecondaryButton(
-            text = "Send feedback",
-            onClick = onFeedback
-        )
-        BrandPrimaryButton(
-            text = "End conversation",
-            onClick = {
-                onEvent(
-                    LiveConversationMachine.Event.EndRequested
-                )
-            }
-        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement =
+                Arrangement.spacedBy(
+                    8.dp,
+                    Alignment.CenterHorizontally
+                ),
+            verticalArrangement =
+                Arrangement.spacedBy(8.dp)
+        ) {
+            CompactActionButton(
+                text = if (conversation.microphoneMuted) {
+                    "Unmute"
+                } else {
+                    "Mute"
+                },
+                icon = if (conversation.microphoneMuted) {
+                    Icons.Filled.MicOff
+                } else {
+                    Icons.Filled.Mic
+                },
+                accessibilityLabel =
+                    if (conversation.microphoneMuted) {
+                        "Unmute microphone"
+                    } else {
+                        "Mute microphone"
+                    },
+                onClick = {
+                    onEvent(
+                        LiveConversationMachine
+                            .Event.MicrophoneMuteToggled
+                    )
+                }
+            )
+            CompactActionButton(
+                text = "Feedback",
+                icon = Icons.Filled.Feedback,
+                accessibilityLabel = "Send feedback",
+                onClick = onFeedback
+            )
+            CompactActionButton(
+                text = "End",
+                icon = Icons.Filled.Stop,
+                accessibilityLabel = "End conversation",
+                style = CompactActionButtonStyle.Destructive,
+                onClick = {
+                    onEvent(
+                        LiveConversationMachine.Event.EndRequested
+                    )
+                }
+            )
+        }
     }
 }
 
@@ -1282,16 +1319,28 @@ fun ConversationDetailScreen(
                     }
                 }
             }
-            Column(
+            FlowRow(
                 modifier = Modifier.widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement =
+                    Arrangement.spacedBy(
+                        8.dp,
+                        Alignment.CenterHorizontally
+                    ),
+                verticalArrangement =
+                    Arrangement.spacedBy(8.dp)
             ) {
-                BrandPrimaryButton(
-                    text = "Continue with context",
+                CompactActionButton(
+                    text = "Continue",
+                    icon = Icons.Filled.PlayArrow,
+                    accessibilityLabel = "Continue with context",
+                    style = CompactActionButtonStyle.Primary,
                     onClick = onContinue
                 )
-                BrandSecondaryButton(
-                    text = "Delete conversation",
+                CompactActionButton(
+                    text = "Delete",
+                    icon = Icons.Filled.Delete,
+                    accessibilityLabel = "Delete conversation",
+                    style = CompactActionButtonStyle.Destructive,
                     onClick = onDelete
                 )
             }

@@ -51,6 +51,16 @@ final class LiveStartupUITests: XCTestCase {
             shareScreen.waitForExistence(timeout: 90),
             "The live conversation did not become ready"
         )
+        XCTAssertLessThanOrEqual(
+            shareScreen.frame.width,
+            112,
+            "Screen sharing should use a compact action button"
+        )
+        XCTAssertLessThanOrEqual(
+            shareScreen.frame.height,
+            112,
+            "Screen sharing should use a compact action button"
+        )
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(

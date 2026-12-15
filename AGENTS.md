@@ -37,7 +37,7 @@ Android update nudges rely on Play In-App Updates. They are available only for a
 
 ## Compact action buttons
 
-**Prefer square icon buttons with a one-word label for frequent actions (Hard Preference).** Controls such as mute, camera, screen share, send, stop, and end should use a native button with a recognizable symbol and a short label, sized for a comfortable touch target, rather than a wide text-only button. Keep the accessible name and selected/destructive state explicit, use the platform's native control and styling, and preserve a text label when an icon alone would be ambiguous. Apply this to live-conversation, remote-control, and similar dense control surfaces when they are touched; do not replace a platform-native control with a custom lookalike.
+**Prefer square icon buttons with a one-word label for frequent actions (Hard Preference).** Controls such as mute, camera, screen share, send, stop, and end should use a native button with a recognizable symbol and a short label, sized for a comfortable touch target, rather than a wide text-only button. Keep the accessible name and selected/destructive state explicit, use the platform's native control and styling, and preserve a text label when an icon alone would be ambiguous. Apply this to live-conversation, remote-control, and similar dense control surfaces when they are touched; do not replace a platform-native control with a custom lookalike. Use the platform's native icon set: SF Symbols on Apple, Material icons on Android, and the maintained Lucide Svelte package on web; do not hand-draw substitute SVG paths.
 
 ## Voice feedback
 

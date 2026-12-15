@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { useMachine } from '@xstate/svelte';
   import { getContext, untrack } from 'svelte';
+  import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
   import {
     conversationContextText,
     liveConversationContextKey,
@@ -86,21 +87,25 @@
     </ol>
 
     <div class="actions">
-      <button type="button" class="primary-button" onclick={continueConversation}>
-        Continue conversation
-      </button>
-      <button
-        type="button"
-        class="secondary-button"
+      <ActionButton
+        text="Continue"
+        icon="play"
+        label="Continue conversation"
+        variant="primary"
+        onclick={continueConversation}
+      />
+      <ActionButton
+        text="Delete"
+        icon="trash"
+        label="Delete conversation"
+        variant="danger"
         onclick={() => {
           if (confirm('Delete this conversation from this device?')) {
             send({ type: 'delete', conversationId: conversation.id });
             void goto('/conversations');
           }
         }}
-      >
-        Delete
-      </button>
+      />
     </div>
   {:else if $snapshot.matches('missing')}
     <p class="status-message">This conversation could not be found.</p>
@@ -181,27 +186,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
-  }
-
-  .primary-button,
-  .secondary-button {
-    padding: 0.75rem 1rem;
-    border-radius: 999px;
-    font: inherit;
-    font-weight: 800;
-    cursor: pointer;
-  }
-
-  .primary-button {
-    border: 0;
-    background: var(--accent-color);
-    color: var(--accent-text-color);
-  }
-
-  .secondary-button {
-    border: 1px solid var(--border-color);
-    background: transparent;
-    color: var(--error-color);
   }
 
   .error-message {

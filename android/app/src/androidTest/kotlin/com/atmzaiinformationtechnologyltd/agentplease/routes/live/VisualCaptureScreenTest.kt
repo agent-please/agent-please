@@ -3,6 +3,7 @@ package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 import androidx.camera.core.Preview
 import androidx.camera.view.PreviewView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
@@ -64,7 +65,7 @@ class VisualCaptureScreenTest {
             event = it
         }
 
-        composeRule.onNodeWithText("Share screen")
+        composeRule.onNodeWithContentDescription("Share screen")
             .performClick()
 
         assertEquals(
@@ -85,7 +86,7 @@ class VisualCaptureScreenTest {
             event = it
         }
 
-        composeRule.onNodeWithText("Use front camera")
+        composeRule.onNodeWithContentDescription("Use front camera")
             .performClick()
 
         assertEquals(
@@ -109,7 +110,7 @@ class VisualCaptureScreenTest {
         composeRule.onNodeWithText(
             "Screen sharing continues in the background."
         ).assertExists()
-        composeRule.onNodeWithText("Stop screen sharing")
+        composeRule.onNodeWithContentDescription("Stop screen sharing")
             .performClick()
 
         assertEquals(

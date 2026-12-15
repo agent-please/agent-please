@@ -369,17 +369,31 @@ public struct LiveConversationScreen: View {
         }
     }
 
+    private var actionColumns: [GridItem] {
+        [
+            GridItem(
+                .adaptive(minimum: 104, maximum: 120),
+                spacing: 8
+            )
+        ]
+    }
+
     @ViewBuilder
     private var controls: some View {
         VStack(spacing: 8) {
             switch machine.state {
             case .idle:
-                Button("Start conversation") {
+                CompactActionButton(
+                    "Start",
+                    systemImage: "play.fill",
+                    accessibilityLabel: "Start conversation",
+                    role: .primary
+                ) {
                     machine.send(.startRequested)
                 }
-                .buttonStyle(BrandPrimaryButton())
 
-            case .requestingPermission, .creatingSession, .connecting, .reconnecting:
+            case .requestingPermission, .creatingSession, .connecting,
+                 .reconnecting:
                 ProgressView()
                     .controlSize(.large)
 
@@ -389,171 +403,215 @@ public struct LiveConversationScreen: View {
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(sendDraft)
 
-                    Button("Send", action: sendDraft)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(
-                            draft.trimmingCharacters(
-                                in: .whitespacesAndNewlines
-                            ).isEmpty
-                        )
+                    CompactActionButton(
+                        "Send",
+                        systemImage: "paperplane.fill",
+                        role: .primary
+                    ) {
+                        sendDraft()
+                    }
+                    .disabled(
+                        draft.trimmingCharacters(
+                            in: .whitespacesAndNewlines
+                        ).isEmpty
+                    )
                 }
 
-                HStack(spacing: 10) {
-                    Button(
-                        machine.isMicrophoneMuted
+                if let message = screenSharingError {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(BrandTheme.errorText)
+                        .multilineTextAlignment(.center)
+                }
+                #if os(iOS)
+                if let message = cameraSharingError {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(BrandTheme.errorText)
+                        .multilineTextAlignment(.center)
+                }
+                #endif
+
+                LazyVGrid(columns: actionColumns, spacing: 8) {
+                    CompactActionButton(
+                        machine.isMicrophoneMuted ? "Unmute" : "Mute",
+                        systemImage: machine.isMicrophoneMuted
+                            ? "mic.slash.fill"
+                            : "mic.fill",
+                        accessibilityLabel: machine.isMicrophoneMuted
                             ? "Unmute microphone"
                             : "Mute microphone"
                     ) {
                         machine.send(.microphoneMuteToggled)
                     }
-                    .buttonStyle(BrandSecondaryButton())
-                }
 
-                screenSharingControls
+                    if machine.activeSession?.provider == .vertexGemini {
+                        switch screenCaptureMachine.state {
+                        case .idle:
+                            CompactActionButton(
+                                "Screen",
+                                systemImage: "rectangle.on.rectangle",
+                                accessibilityLabel: "Share screen"
+                            ) {
+                                cameraMachine.send(.stopRequested)
+                                screenCaptureMachine.send(
+                                    .fullDisplayRequested
+                                )
+                            }
+                        case .failed:
+                            CompactActionButton(
+                                "Retry",
+                                systemImage: "arrow.clockwise",
+                                accessibilityLabel: "Retry screen sharing"
+                            ) {
+                                cameraMachine.send(.stopRequested)
+                                screenCaptureMachine.send(
+                                    .fullDisplayRequested
+                                )
+                            }
+                        case .presentingPicker, .stopping:
+                            ProgressView()
+                                .controlSize(.small)
+                        case .capturing:
+                            CompactActionButton(
+                                "Stop",
+                                systemImage: "stop.fill",
+                                accessibilityLabel: "Stop screen sharing"
+                            ) {
+                                screenCaptureMachine.send(.stopRequested)
+                            }
+                        }
 
-                #if os(iOS)
-                cameraSharingControls
-                #endif
-
-                Button("End conversation", role: .destructive) {
-                    machine.send(.endRequested)
-                }
-                .buttonStyle(BrandSecondaryButton())
-
-                Button("Send feedback") {
-                    feedbackMachine.send(
-                        .opened(
-                            kind: .feedback,
-                            title: "",
-                            description: "",
-                            toolCall: nil
+                        #if os(iOS)
+                        switch cameraMachine.state {
+                        case .idle:
+                            CompactActionButton(
+                                "Camera",
+                                systemImage: "video.fill",
+                                accessibilityLabel: "Share camera"
+                            ) {
+                                screenCaptureMachine.send(.stopRequested)
+                                cameraMachine.send(.startRequested)
+                            }
+                        case .failed:
+                            CompactActionButton(
+                                "Retry",
+                                systemImage: "arrow.clockwise",
+                                accessibilityLabel: "Retry camera"
+                            ) {
+                                screenCaptureMachine.send(.stopRequested)
+                                cameraMachine.send(.startRequested)
+                            }
+                        case .requestingPermission, .starting, .stopping:
+                            ProgressView()
+                                .controlSize(.small)
+                        case let .capturing(facing):
+                            CompactActionButton(
+                                facing == .front ? "Rear" : "Front",
+                                systemImage: "arrow.triangle.2.circlepath.camera",
+                                accessibilityLabel: facing == .front
+                                    ? "Use rear camera"
+                                    : "Use front camera"
+                            ) {
+                                cameraMachine.send(.switchCameraRequested)
+                            }
+                            CompactActionButton(
+                                "Stop",
+                                systemImage: "video.slash.fill",
+                                accessibilityLabel: "Stop camera"
+                            ) {
+                                cameraMachine.send(.stopRequested)
+                            }
+                        }
+                        #endif
+                    } else if machine.activeSession != nil {
+                        Text(
+                            "Screen and camera sharing need a Gemini Live session."
                         )
-                    )
+                        .font(.footnote)
+                        .foregroundStyle(BrandTheme.secondaryText)
+                    }
+
+                    CompactActionButton(
+                        "Feedback",
+                        systemImage: "bubble.left.fill",
+                        accessibilityLabel: "Send feedback"
+                    ) {
+                        feedbackMachine.send(
+                            .opened(
+                                kind: .feedback,
+                                title: "",
+                                description: "",
+                                toolCall: nil
+                            )
+                        )
+                    }
+
+                    CompactActionButton(
+                        "End",
+                        systemImage: "stop.fill",
+                        accessibilityLabel: "End conversation",
+                        role: .destructive
+                    ) {
+                        machine.send(.endRequested)
+                    }
                 }
-                .buttonStyle(BrandSecondaryButton())
 
             case .failed:
-                Button("Start again") {
-                    machine.send(.startRequested)
+                HStack(spacing: 8) {
+                    CompactActionButton(
+                        "Retry",
+                        systemImage: "arrow.clockwise",
+                        accessibilityLabel: "Start again",
+                        role: .primary
+                    ) {
+                        machine.send(.startRequested)
+                    }
+                    CompactActionButton(
+                        "Done",
+                        systemImage: "checkmark"
+                    ) {
+                        machine.send(.dismissed)
+                        onDismiss()
+                    }
                 }
-                .buttonStyle(BrandPrimaryButton())
-
-                Button("Done") {
-                    machine.send(.dismissed)
-                    onDismiss()
-                }
-                .buttonStyle(BrandSecondaryButton())
 
             case .ended:
-                Button("Start again") {
-                    machine.send(.startRequested)
+                HStack(spacing: 8) {
+                    CompactActionButton(
+                        "Start",
+                        systemImage: "play.fill",
+                        accessibilityLabel: "Start again",
+                        role: .primary
+                    ) {
+                        machine.send(.startRequested)
+                    }
+                    CompactActionButton(
+                        "Done",
+                        systemImage: "checkmark"
+                    ) {
+                        onDismiss()
+                    }
                 }
-                .buttonStyle(BrandPrimaryButton())
-
-                Button("Done") {
-                    onDismiss()
-                }
-                .buttonStyle(BrandSecondaryButton())
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-controls")
     }
 
-
-    @ViewBuilder
-    private var screenSharingControls: some View {
-        if machine.activeSession?.provider == .vertexGemini {
-            switch screenCaptureMachine.state {
-            case .idle:
-                Button("Share screen") {
-                    cameraMachine.send(.stopRequested)
-                    screenCaptureMachine.send(
-                        .fullDisplayRequested
-                    )
-                }
-                .buttonStyle(BrandSecondaryButton())
-            case let .failed(message):
-                VStack(spacing: 8) {
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(BrandTheme.errorText)
-                        .multilineTextAlignment(.center)
-                    Button("Retry screen sharing") {
-                        cameraMachine.send(.stopRequested)
-                        screenCaptureMachine.send(
-                            .fullDisplayRequested
-                        )
-                    }
-                    .buttonStyle(BrandSecondaryButton())
-                }
-            case .presentingPicker, .stopping:
-                ProgressView()
-                    .controlSize(.small)
-            case .capturing:
-                Button("Stop screen sharing") {
-                    screenCaptureMachine.send(.stopRequested)
-                }
-                .buttonStyle(BrandSecondaryButton())
-            }
-        } else if machine.activeSession != nil {
-            Text(
-                "Screen sharing needs a Gemini Live session."
-            )
-            .font(.footnote)
-            .foregroundStyle(BrandTheme.secondaryText)
+    private var screenSharingError: String? {
+        if case let .failed(message) = screenCaptureMachine.state {
+            return message
         }
+        return nil
     }
 
     #if os(iOS)
-    @ViewBuilder
-    private var cameraSharingControls: some View {
-        if machine.activeSession?.provider == .vertexGemini {
-            switch cameraMachine.state {
-            case .idle:
-                Button("Share camera") {
-                    screenCaptureMachine.send(.stopRequested)
-                    cameraMachine.send(.startRequested)
-                }
-                .buttonStyle(BrandSecondaryButton())
-            case let .failed(message, _):
-                VStack(spacing: 8) {
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(BrandTheme.errorText)
-                        .multilineTextAlignment(.center)
-                    Button("Retry camera") {
-                        screenCaptureMachine.send(.stopRequested)
-                        cameraMachine.send(.startRequested)
-                    }
-                    .buttonStyle(BrandSecondaryButton())
-                }
-            case .requestingPermission, .starting, .stopping:
-                ProgressView()
-                    .controlSize(.small)
-            case let .capturing(facing):
-                VStack(spacing: 8) {
-                    Button(
-                        facing == .front
-                            ? "Use rear camera"
-                            : "Use front camera"
-                    ) {
-                        cameraMachine.send(.switchCameraRequested)
-                    }
-                    .buttonStyle(BrandSecondaryButton())
-                    Button("Stop camera") {
-                        cameraMachine.send(.stopRequested)
-                    }
-                    .buttonStyle(BrandSecondaryButton())
-                }
-            }
-        } else if machine.activeSession != nil {
-            Text(
-                "Camera sharing needs a Gemini Live session."
-            )
-            .font(.footnote)
-            .foregroundStyle(BrandTheme.secondaryText)
+    private var cameraSharingError: String? {
+        if case let .failed(message, _) = cameraMachine.state {
+            return message
         }
+        return nil
     }
     #endif
 
@@ -915,19 +973,26 @@ public struct ConversationDetailScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            VStack(spacing: 12) {
-                Button("Continue with context") {
+            HStack(spacing: 12) {
+                CompactActionButton(
+                    "Continue",
+                    systemImage: "play.fill",
+                    accessibilityLabel: "Continue with context",
+                    role: .primary
+                ) {
                     onContinue()
                 }
-                .buttonStyle(BrandPrimaryButton())
-
-                Button("Delete conversation", role: .destructive) {
+                CompactActionButton(
+                    "Delete",
+                    systemImage: "trash",
+                    accessibilityLabel: "Delete conversation",
+                    role: .destructive
+                ) {
                     machine.send(
                         .deleteRequested(conversation.id)
                     )
                     onDismiss()
                 }
-                .buttonStyle(BrandSecondaryButton())
             }
             .padding(.horizontal)
             .padding(.bottom)
