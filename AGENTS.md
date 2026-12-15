@@ -47,7 +47,7 @@ When this repository is used as the cluster's submodule, the parent `mise.toml` 
 
 ## Public product narrative
 
-The web app at `https://agentp.lease` is both the product and the canonical public and investor pitch. Every user-facing feature or platform change must update the relevant landing pages, capability documentation, and search/social metadata in the same change. This applies when the feature ships in a native client as well as in the web app.
+The web app at `https://agentp.lease` is both the product and the canonical public and investor pitch. Every user-facing feature or platform change must update the relevant landing pages, capability documentation, search/social metadata, and the repository `README.md` in the same change. This applies when the feature ships in a native client as well as in the web app. The GitHub README is a public product surface: keep its capability status, platform availability, current focus, and imagery aligned with the shipped implementation rather than treating it as a developer-only afterthought. GitHub's org avatar, GitHub App logo, and repository social preview are part of the same public surface; keep them on the approved brand assets.
 
 **Every feature gets a face (Hard Rule).** Every new feature ships with feature-specific Agent P imagery in the same change: at least one transparent 3D pose that expresses the user-facing outcome, plus a short motion/animation study when motion helps explain the state or story. Backend-only features get outcome art too; illustrate what the person gains, not the implementation internals. Treat this as part of the definition of done alongside the landing-page, capability, and metadata updates, not as a follow-up.
 

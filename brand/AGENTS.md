@@ -175,6 +175,7 @@ These are brand behaviors, not just visual rules:
 | `brand/tokens/agent-please.tokens.json` | Canonical color, typography, spacing, radius, and motion tokens. |
 | `brand/logo/agent-please-mark.svg` | Primary panda-face mark for light backgrounds and app/fav icons. |
 | `brand/logo/agent-please-mark-mono.svg` | Single-color panda-face mark for small sizes, engraving, and platform masks. |
+| `brand/logo/agent-please-social-preview.png` | 1280×640 GitHub repository social preview and README banner, composed from the approved mark and welcome pose; provenance in `agent-please-social-preview.json`. |
 | `brand/agent-p/agent-p-concept.svg` | Editable flat vector source retained for icon and future vector work; no longer the primary screen illustration. |
 | `brand/agent-p/agent-p-reference.jpg` | Provisional 3D reference for future imagery and motion. |
 | `brand/agent-p/agent-p-expressions.svg` | Four editable expressions using the same face geometry and tuxedo as the full-body vector. |

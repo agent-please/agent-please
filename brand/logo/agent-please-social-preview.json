@@ -1,0 +1,24 @@
+{
+  "asset": "agent-please-social-preview.png",
+  "purpose": "GitHub repository social preview and README banner",
+  "dimensions": [1280, 640],
+  "composition": {
+    "background": "#0F4C4A",
+    "accent": "#F27D6D",
+    "headline": "Ask kindly. Get things done.",
+    "subtitle": "Private, cross-platform personal agent",
+    "detail": "Live voice · Visual context · Desktop control",
+    "url": "agentp.lease",
+    "sources": [
+      "brand/explorations/nano-banana-3-poses-01/agent-p-3d-welcome.png",
+      "web/static/icons/icon-512.png"
+    ],
+    "fonts": [
+      "SF Pro Rounded",
+      "SF Pro"
+    ],
+    "generator": "Pillow composition from approved brand assets"
+  },
+  "created": "2026-12-15",
+  "notes": "Deterministic composition; no AI-generated imagery. Keep the text short enough to remain legible at GitHub's 640x320 preview size."
+}
