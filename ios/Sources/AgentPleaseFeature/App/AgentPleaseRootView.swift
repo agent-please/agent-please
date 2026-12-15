@@ -229,6 +229,11 @@ public struct AgentPleaseRootView: View {
                         tabNavigationStack(user: user) {
                             SettingsTab(
                                 user: user,
+                                onDismiss: {
+                                    navigationMachine.send(
+                                        .tabSelected(.home)
+                                    )
+                                },
                                 onLinkDevice: {
                                     navigationMachine.send(
                                         .deviceEnrollmentRequested(
@@ -378,6 +383,7 @@ private struct RemoteAgentTab: View {
 
 private struct SettingsTab: View {
     let user: PasskeyUser
+    let onDismiss: @MainActor () -> Void
     let onLinkDevice: @MainActor () -> Void
     let onSignOut: @MainActor () -> Void
     let onUserUpdated: @MainActor (PasskeyUser) -> Void
@@ -387,12 +393,14 @@ private struct SettingsTab: View {
 
     init(
         user: PasskeyUser,
+        onDismiss: @escaping @MainActor () -> Void,
         onLinkDevice: @escaping @MainActor () -> Void,
         onSignOut: @escaping @MainActor () -> Void,
         onUserUpdated: @escaping @MainActor (PasskeyUser) -> Void,
         onAccountDeleted: @escaping @MainActor () -> Void
     ) {
         self.user = user
+        self.onDismiss = onDismiss
         self.onLinkDevice = onLinkDevice
         self.onSignOut = onSignOut
         self.onUserUpdated = onUserUpdated
@@ -405,6 +413,14 @@ private struct SettingsTab: View {
         )
     }
 
+    private var backToolbarPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarLeading
+        #else
+        .navigation
+        #endif
+    }
+
     var body: some View {
         AccountSettingsScreen(
             machine: machine,
@@ -415,6 +431,13 @@ private struct SettingsTab: View {
             onAccountDeleted: onAccountDeleted
         )
         .id(user.id)
+        .toolbar {
+            ToolbarItem(placement: backToolbarPlacement) {
+                Button(action: onDismiss) {
+                    Label("Back", systemImage: "chevron.left")
+                }
+            }
+        }
     }
 }
 

@@ -182,7 +182,13 @@ public final class LiveConversationMachine {
 
         private let engine = AVAudioEngine()
         private let player = AVAudioPlayerNode()
-        private let captureFormat = AVAudioFormat(
+        private var captureFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: sampleRate,
+            channels: 1,
+            interleaved: true
+        )!
+        private let playbackInputFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: sampleRate,
             channels: 1,
@@ -514,7 +520,15 @@ public final class LiveConversationMachine {
             try await run(effects)
         }
 
-        public func start() async throws -> AsyncStream<Data> {
+        public func start(
+            captureSampleRate: Double = 24_000
+        ) async throws -> AsyncStream<Data> {
+            captureFormat = AVAudioFormat(
+                commonFormat: .pcmFormatInt16,
+                sampleRate: captureSampleRate,
+                channels: 1,
+                interleaved: true
+            )!
             let (stream, continuation) = AsyncStream<Data>.makeStream()
             captureContinuation = continuation
             continuation.onTermination = { [weak self] _ in
@@ -609,7 +623,7 @@ public final class LiveConversationMachine {
         private func schedulePlayback(_ audio: Data) throws {
             if playbackConverter == nil {
                 playbackConverter = PCMConverter(
-                    from: captureFormat,
+                    from: playbackInputFormat,
                     to: playbackFormat
                 )
             }
@@ -636,7 +650,7 @@ public final class LiveConversationMachine {
             let frameCount = audio.count / MemoryLayout<Int16>.size
             guard frameCount > 0,
                   let buffer = AVAudioPCMBuffer(
-                    pcmFormat: captureFormat,
+                    pcmFormat: playbackInputFormat,
                     frameCapacity: AVAudioFrameCount(frameCount)
                   ),
                   let destination = buffer.audioBufferList
@@ -779,7 +793,10 @@ public final class LiveConversationMachine {
             )
         }
 
-        public func start() async throws -> AsyncStream<Data> {
+        public func start(
+            captureSampleRate: Double = 24_000
+        ) async throws -> AsyncStream<Data> {
+            _ = captureSampleRate
             throw LiveTransportError(
                 failure: .init(
                     code: "audio_unavailable",
@@ -3328,6 +3345,35 @@ public final class AWSConnectionResource: @unchecked Sendable {
         } else {
             systemPrompt = defaultSystemInstructions
         }
+        let toolSchema = try JSONSerialization.data(
+            withJSONObject: [
+                "type": "object",
+                "properties": [
+                    "kind": [
+                        "type": "string",
+                        "enum": [
+                            "bug",
+                            "feature",
+                            "feedback",
+                        ],
+                        "description": "The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else.",
+                    ],
+                    "title": [
+                        "type": "string",
+                        "description": "A short, specific issue title, at most 200 characters.",
+                    ],
+                    "description": [
+                        "type": "string",
+                        "description": "What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant.",
+                    ],
+                ],
+                "required": [
+                    "kind",
+                    "title",
+                    "description",
+                ],
+            ]
+        )
         return [
             eventData([
                 "sessionStart": [
@@ -3335,6 +3381,9 @@ public final class AWSConnectionResource: @unchecked Sendable {
                         "maxTokens": 10_000,
                         "topP": 0.95,
                         "temperature": 0.9,
+                    ],
+                    "turnDetectionConfiguration": [
+                        "endpointingSensitivity": "HIGH",
                     ],
                 ],
             ]),
@@ -3363,33 +3412,10 @@ public final class AWSConnectionResource: @unchecked Sendable {
                                     "name": "submit_feedback",
                                     "description": "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information.",
                                     "inputSchema": [
-                                        "json": [
-                                            "type": "object",
-                                            "properties": [
-                                                "kind": [
-                                                    "type": "string",
-                                                    "enum": [
-                                                        "bug",
-                                                        "feature",
-                                                        "feedback",
-                                                    ],
-                                                    "description": "The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else.",
-                                                ],
-                                                "title": [
-                                                    "type": "string",
-                                                    "description": "A short, specific issue title, at most 200 characters.",
-                                                ],
-                                                "description": [
-                                                    "type": "string",
-                                                    "description": "What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant.",
-                                                ],
-                                            ],
-                                            "required": [
-                                                "kind",
-                                                "title",
-                                                "description",
-                                            ],
-                                        ],
+                                        "json": String(
+                                            decoding: toolSchema,
+                                            as: UTF8.self
+                                        ),
                                     ],
                                 ],
                             ],
@@ -3434,7 +3460,7 @@ public final class AWSConnectionResource: @unchecked Sendable {
                     "role": "USER",
                     "audioInputConfiguration": [
                         "mediaType": "audio/lpcm",
-                        "sampleRateHertz": 24_000,
+                        "sampleRateHertz": 16_000,
                         "sampleSizeBits": 16,
                         "channelCount": 1,
                         "audioType": "SPEECH",
@@ -3863,7 +3889,12 @@ extension Machine.Actors {
                         continuation.finish()
                     }
                 }
-                return try await audio.start()
+                return try await audio.start(
+                    captureSampleRate:
+                        session.provider == .amazonNovaSonic
+                        ? 16_000
+                        : 24_000
+                )
             },
             sendAudio: { connection, audio in
                 try? await connection.sendAudio(audio)

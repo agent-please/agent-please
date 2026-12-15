@@ -13,6 +13,10 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -148,6 +152,52 @@ class LiveTransportInliningTest {
         assertTrue(
             observed[systemStartIndex]
                 .contains("\"interactive\": false")
+        )
+        val sessionStart = Json.parseToJsonElement(
+            observed.first { it.contains("\"sessionStart\"") }
+        ).jsonObject["event"]?.jsonObject?.get("sessionStart")?.jsonObject
+        assertEquals(
+            "HIGH",
+            sessionStart
+                ?.get("turnDetectionConfiguration")
+                ?.jsonObject
+                ?.get("endpointingSensitivity")
+                ?.jsonPrimitive
+                ?.content
+        )
+        val promptStart = Json.parseToJsonElement(
+            observed.first { it.contains("\"promptStart\"") }
+        ).jsonObject["event"]?.jsonObject?.get("promptStart")?.jsonObject
+        val schemaJSON = promptStart
+            ?.get("toolConfiguration")
+            ?.jsonObject
+            ?.get("tools")
+            ?.jsonArray
+            ?.firstOrNull()
+            ?.jsonObject
+            ?.get("toolSpec")
+            ?.jsonObject
+            ?.get("inputSchema")
+            ?.jsonObject
+            ?.get("json")
+            ?.jsonPrimitive
+            ?.content
+        val schema = Json.parseToJsonElement(schemaJSON ?: "{}").jsonObject
+        assertEquals("object", schema["type"]?.jsonPrimitive?.content)
+        val audioConfiguration = Json.parseToJsonElement(
+            observed.first { it.contains("\"audioInputConfiguration\"") }
+        ).jsonObject["event"]
+            ?.jsonObject
+            ?.get("contentStart")
+            ?.jsonObject
+            ?.get("audioInputConfiguration")
+            ?.jsonObject
+        assertEquals(
+            "16000",
+            audioConfiguration
+                ?.get("sampleRateHertz")
+                ?.jsonPrimitive
+                ?.content
         )
     }
 

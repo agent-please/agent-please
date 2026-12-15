@@ -1702,25 +1702,7 @@ private val awsPromptStartJson =
                   "name": "submit_feedback",
                   "description": "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information.",
                   "inputSchema": {
-                    "json": {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "enum": ["bug", "feature", "feedback"],
-                          "description": "The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else."
-                        },
-                        "title": {
-                          "type": "string",
-                          "description": "A short, specific issue title, at most 200 characters."
-                        },
-                        "description": {
-                          "type": "string",
-                          "description": "What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant."
-                        }
-                      },
-                      "required": ["kind", "title", "description"]
-                    }
+                    "json": "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"bug\",\"feature\",\"feedback\"],\"description\":\"The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else.\"},\"title\":{\"type\":\"string\",\"description\":\"A short, specific issue title, at most 200 characters.\"},\"description\":{\"type\":\"string\",\"description\":\"What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant.\"}},\"required\":[\"kind\",\"title\",\"description\"]}"
                   }
                 }
               }
@@ -2594,28 +2576,37 @@ fun liveConversationActors(
                                                 is OutboundAwsEvent
                                                     .Audio -> {
                                                     if (!started) {
+                                                        val sessionStart =
+                                                            """
+                                                            {
+                                                              "event": {
+                                                                "sessionStart": {
+                                                                  "inferenceConfiguration": {
+                                                                    "maxTokens": 1024,
+                                                                    "topP": 0.9,
+                                                                    "temperature": 0.7
+                                                                  },
+                                                                  "turnDetectionConfiguration": {
+                                                                    "endpointingSensitivity": "HIGH"
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                            """.trimIndent()
+                                                                .encodeToByteArray()
                                                         input.send(
                                                             InvokeModelWithBidirectionalStreamInput
                                                                 .Chunk(
                                                                     BidirectionalInputPayloadPart {
                                                                         bytes =
-                                                                            """
-                                                                            {
-                                                                              "event": {
-                                                                                "sessionStart": {
-                                                                                  "inferenceConfiguration": {
-                                                                                    "maxTokens": 1024,
-                                                                                    "topP": 0.9,
-                                                                                    "temperature": 0.7
-                                                                                  }
-                                                                                }
-                                                                              }
-                                                                            }
-                                                                            """.trimIndent()
-                                                                                .encodeToByteArray()
+                                                                            sessionStart
                                                                     }
                                                                 )
                                                         )
+                                                        awsInputObserver
+                                                            ?.invoke(
+                                                                sessionStart
+                                                            )
                                                         val promptStart =
                                                             awsPromptStartJson
                                                         input.send(
@@ -2912,28 +2903,37 @@ fun liveConversationActors(
                                                 is OutboundAwsEvent
                                                     .Text -> {
                                                     if (!started) {
+                                                        val sessionStart =
+                                                            """
+                                                            {
+                                                              "event": {
+                                                                "sessionStart": {
+                                                                  "inferenceConfiguration": {
+                                                                    "maxTokens": 1024,
+                                                                    "topP": 0.9,
+                                                                    "temperature": 0.7
+                                                                  },
+                                                                  "turnDetectionConfiguration": {
+                                                                    "endpointingSensitivity": "HIGH"
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                            """.trimIndent()
+                                                                .encodeToByteArray()
                                                         input.send(
                                                             InvokeModelWithBidirectionalStreamInput
                                                                 .Chunk(
                                                                     BidirectionalInputPayloadPart {
                                                                         bytes =
-                                                                            """
-                                                                            {
-                                                                              "event": {
-                                                                                "sessionStart": {
-                                                                                  "inferenceConfiguration": {
-                                                                                    "maxTokens": 1024,
-                                                                                    "topP": 0.9,
-                                                                                    "temperature": 0.7
-                                                                                  }
-                                                                                }
-                                                                              }
-                                                                            }
-                                                                            """.trimIndent()
-                                                                                .encodeToByteArray()
+                                                                            sessionStart
                                                                     }
                                                                 )
                                                         )
+                                                        awsInputObserver
+                                                            ?.invoke(
+                                                                sessionStart
+                                                            )
                                                         val promptStart =
                                                             awsPromptStartJson
                                                         input.send(

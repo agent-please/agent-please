@@ -256,6 +256,12 @@ struct LiveTransportTests {
         )
         #expect(events.count == 6)
 
+        let sessionStart = try eventPayload(events[0])["sessionStart"]
+            as? [String: Any]
+        let turnDetection = sessionStart?["turnDetectionConfiguration"]
+            as? [String: Any]
+        #expect(turnDetection?["endpointingSensitivity"] as? String == "HIGH")
+
         let systemStart = try eventPayload(events[2])["contentStart"]
             as? [String: Any]
         #expect(systemStart?["role"] as? String == "SYSTEM")
@@ -277,6 +283,9 @@ struct LiveTransportTests {
         #expect(userAudioStart?["role"] as? String == "USER")
         #expect(userAudioStart?["type"] as? String == "AUDIO")
         #expect(userAudioStart?["contentName"] as? String == "audio")
+        let audioConfiguration = userAudioStart?["audioInputConfiguration"]
+            as? [String: Any]
+        #expect(audioConfiguration?["sampleRateHertz"] as? Int == 16_000)
     }
 
     @Test func bedrockPreambleDeclaresTheFeedbackTool() throws {
@@ -296,7 +305,11 @@ struct LiveTransportTests {
         #expect(toolSpec?["name"] as? String == "submit_feedback")
 
         let inputSchema = toolSpec?["inputSchema"] as? [String: Any]
-        let schema = inputSchema?["json"] as? [String: Any]
+        let schemaJSON = inputSchema?["json"] as? String
+        let schemaData = try #require(schemaJSON?.data(using: .utf8))
+        let schema = try JSONSerialization.jsonObject(
+            with: schemaData
+        ) as? [String: Any]
         let properties = schema?["properties"] as? [String: Any]
         let kind = properties?["kind"] as? [String: Any]
         #expect(kind?["enum"] as? [String] == [

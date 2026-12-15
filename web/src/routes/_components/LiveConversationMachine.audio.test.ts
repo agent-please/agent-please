@@ -75,4 +75,11 @@ describe('live audio helpers', () => {
     expect(decoded[0]).toBeCloseTo(0, 3);
     expect(decoded[6]).toBeCloseTo(1, 2);
   });
+
+  test('encodes 48kHz float audio as 16kHz PCM16 bytes for Nova', () => {
+    const samples = new Float32Array(48);
+    const bytes = encodePcm16Bytes(samples, 48_000, 16_000);
+
+    expect(bytes.length).toBe(32);
+  });
 });

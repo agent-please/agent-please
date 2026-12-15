@@ -307,8 +307,13 @@ describe('AWS websocket transport', () => {
     const systemEnd = await nextInput(iterator);
     const audioStart = await nextInput(iterator);
 
-    expect(sessionStart.event.sessionStart).toBeDefined();
-    expect(promptStart.event.promptStart).toMatchObject({
+    expect(sessionStart.event.sessionStart).toMatchObject({
+      turnDetectionConfiguration: {
+        endpointingSensitivity: 'HIGH'
+      }
+    });
+    const promptStartValue = promptStart.event.promptStart;
+    expect(promptStartValue).toMatchObject({
       toolConfiguration: {
         tools: [
           {
@@ -318,6 +323,13 @@ describe('AWS websocket transport', () => {
           }
         ]
       }
+    });
+    const toolSchemaJson = promptStartValue.toolConfiguration.tools[0]
+      .toolSpec.inputSchema.json;
+    expect(typeof toolSchemaJson).toBe('string');
+    expect(JSON.parse(toolSchemaJson)).toMatchObject({
+      type: 'object',
+      required: ['kind', 'title', 'description']
     });
     expect(systemStart.event.contentStart).toMatchObject({
       role: 'SYSTEM',
@@ -330,7 +342,7 @@ describe('AWS websocket transport', () => {
     expect(audioStart.event.contentStart).toMatchObject({
       type: 'AUDIO',
       audioInputConfiguration: {
-        sampleRateHertz: 24_000,
+        sampleRateHertz: 16_000,
         sampleSizeBits: 16,
         channelCount: 1
       }

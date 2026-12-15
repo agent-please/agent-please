@@ -42,7 +42,7 @@ public struct AccountSettingsScreen: View {
     public var body: some View {
         Form {
                 Section {
-                    Image("AgentPAccountSettings")
+                    Image("AgentPAccountSettings", bundle: .module)
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: 120, maxHeight: 120)
@@ -52,7 +52,7 @@ public struct AccountSettingsScreen: View {
 
                 Section {
                 TextField("Account name", text: $accountName)
-                    .textContentType(.username)
+                    .textContentType(.name)
                     .autocorrectionDisabled()
             } header: {
                 Text("WebAuthn account metadata")

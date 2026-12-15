@@ -109,6 +109,17 @@ final class LiveStartupUITests: XCTestCase {
         )
         XCTAssertTrue(app.buttons["Link a device"].exists)
         XCTAssertTrue(app.buttons["Sign out"].exists)
+        let backButton = app.buttons["Back"]
+        XCTAssertTrue(
+            backButton.waitForExistence(timeout: 5),
+            "The settings tab did not offer a back control"
+        )
+        backButton.tap()
+        XCTAssertTrue(
+            app.buttons["Start live conversation"]
+                .waitForExistence(timeout: 10),
+            "The settings back control did not return home"
+        )
 
         app.tabBars.buttons["Conversations"].tap()
         XCTAssertTrue(

@@ -1967,6 +1967,10 @@ export function createLiveConversationActor() {
           context: audioContext,
           stream,
           muted,
+          outputSampleRate:
+            connection?.provider === 'amazon-nova-sonic'
+              ? AWS_INPUT_AUDIO_SAMPLE_RATE
+              : LIVE_AUDIO_SAMPLE_RATE,
           onAudio(pcm16) {
             if (stopped || generation !== microphoneGeneration) return;
             send({ type: 'microphone.audio', audio: pcm16 });
@@ -2072,6 +2076,7 @@ export function createLiveConversationActor() {
 }
 
 export const LIVE_AUDIO_SAMPLE_RATE = 24_000;
+const AWS_INPUT_AUDIO_SAMPLE_RATE = 16_000;
 
 export const LIVE_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   echoCancellation: true,
@@ -2202,6 +2207,7 @@ export interface Pcm16AudioCaptureOptions {
   context: AudioContext;
   stream: MediaStream;
   muted: boolean;
+  outputSampleRate?: number;
   onAudio(pcm16: Uint8Array): void;
 }
 
@@ -2238,7 +2244,11 @@ export async function startPcm16AudioCapture(
   node.port.onmessage = (event: MessageEvent<Float32Array>) => {
     if (muted || !(event.data instanceof Float32Array)) return;
     options.onAudio(
-      encodePcm16Bytes(event.data, context.sampleRate, LIVE_AUDIO_SAMPLE_RATE)
+      encodePcm16Bytes(
+        event.data,
+        context.sampleRate,
+        options.outputSampleRate ?? LIVE_AUDIO_SAMPLE_RATE
+      )
     );
   };
 
@@ -2695,7 +2705,7 @@ export function createAwsWebSocketTransport(
                 audioType: 'SPEECH',
                 encoding: 'base64',
                 mediaType: 'audio/lpcm',
-                sampleRateHertz: LIVE_AUDIO_SAMPLE_RATE,
+                sampleRateHertz: AWS_INPUT_AUDIO_SAMPLE_RATE,
                 sampleSizeBits: 16,
                 channelCount: 1
               }
@@ -2711,6 +2721,9 @@ export function createAwsWebSocketTransport(
               maxTokens: 1024,
               topP: 0.9,
               temperature: 0.7
+            },
+            turnDetectionConfiguration: {
+              endpointingSensitivity: 'HIGH'
             }
           }
         }
@@ -2739,7 +2752,7 @@ export function createAwsWebSocketTransport(
                     name: FEEDBACK_TOOL_NAME,
                     description: FEEDBACK_TOOL_DESCRIPTION,
                     inputSchema: {
-                      json: FEEDBACK_TOOL_PARAMETERS
+                      json: JSON.stringify(FEEDBACK_TOOL_PARAMETERS)
                     }
                   }
                 }
