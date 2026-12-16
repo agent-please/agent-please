@@ -122,3 +122,8 @@ Xcode's Issue Navigator must be empty of project warnings and errors; fix deprec
 - `mise run agent-please-ios-billing-test` runs only the local StoreKit billing
   UI test. Use it for fast billing iteration without Apple credentials, Sandbox
   prompts, or network access to App Store servers.
+- `mise run agent-please-ios-release` archives and uploads to App Store
+  Connect. It downloads the matching upstream WebRTC dSYM bundle into `.build`
+  and copies the iOS arm64 dSYM into the archive before export, because the
+  prebuilt XCFramework does not ship one. This prevents the App Store Connect
+  "Upload Symbols Failed" warning.
