@@ -49,19 +49,33 @@ Health, Financial Info, Contacts, Browsing History, Search History, Sensitive In
 Diagnostics, or Usage Data: there are no such app features,
 analytics SDKs, or crash-reporting SDKs in the current implementation.
 
-### Provider retention policy and current caveat
+### Provider caveat
 
 Audio, visual frames, prompts, and continuation context are processed by the
 configured provider (Google Cloud Vertex AI, Amazon Bedrock, or Microsoft
 Azure). The relay path is used for providers that require it and direct
-WebRTC/WebSocket paths are used where supported.
+WebRTC/WebSocket paths are used where supported. The provider may retain data
+under its own contract and settings; do not claim that all provider processing
+is ephemeral unless the production provider configuration has been verified
+and recorded here.
 
-The product policy is to use only zero-data-retention API configurations. The
-migration is in progress: some credit-funded provider usage, including Google
-Cloud Vertex AI, has not yet moved to that model. Do not claim that all current
-provider processing is zero-retention or ephemeral. Record each provider's
-actual retention setting here as it is verified; until then, provider handling
-is governed by its own contract and configuration.
+## TODO: Zero-data-retention provider migration
+
+The goal is to use only zero-data-retention API configurations. Do not mention
+this goal in public copy until every provider path is complete. Track the work
+here:
+
+- [ ] Move each production provider path (Google Cloud Vertex AI, Amazon
+      Bedrock, Microsoft Azure) to a verified zero-data-retention configuration.
+- [ ] Record the provider, API surface, retention setting, and verification
+      date in the table below.
+- [ ] Replace or remove any provider path that cannot meet the policy.
+- [ ] Update the public privacy policy, landing page, README, organization
+      profile, and store declarations only after every active path is verified.
+
+| Provider | API surface | Retention setting | Verified on |
+| --- | --- | --- | --- |
+| Not yet verified | | | |
 
 Feedback submissions are user-initiated bug reports, feature requests, or
 general feedback sent to the public `agent-please/agent-please` GitHub

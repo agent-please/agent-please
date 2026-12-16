@@ -65,7 +65,7 @@ public struct BillingScreen: View {
             Text("Balance")
         } footer: {
             Text(
-                "A live session uses credits. Thinking, vision, and decision requests use fewer credits."
+                "Starting a conversation uses 1 credit. Stopping and resuming it uses another credit."
             )
         }
     }

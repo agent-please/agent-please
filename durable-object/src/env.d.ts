@@ -61,7 +61,7 @@ declare global {
       GITHUB_APP_PRIVATE_KEY?: string;
       GITHUB_ISSUE_REPOSITORY?: string;
       BILLING_STARTER_CREDITS?: string;
-      BILLING_RATE_CARD_JSON?: string;
+      BILLING_CONVERSATION_CREDITS?: string;
       BILLING_APPLE_BUNDLE_ID?: string;
       BILLING_APPLE_ENVIRONMENT?: string;
       BILLING_APPLE_ISSUER_ID?: string;

@@ -20,7 +20,6 @@ import type {
 import {
   BILLING_REGISTRY_OBJECT_NAME,
   type BillingCommand,
-  type BillingOperation,
   type BillingResult
 } from './routes/user/_components/billing/billingMachine.js';
 import {
@@ -297,21 +296,12 @@ type BillingNotificationInput = {
   route: 'apple' | 'google';
 };
 
-type BillableUserSessionInput = {
+type BillableConversationInput = {
   environment: WorkerEnvironment;
   userId: string;
   sessionId: string;
   currentTime: number;
-  operation: BillingOperation;
   command: UserCommand;
-};
-
-type BillableDecisionInput = {
-  environment: WorkerEnvironment;
-  userId: string;
-  sessionId: string;
-  currentTime: number;
-  request: DecisionRequest;
 };
 
 type FeedbackInput = {
@@ -389,8 +379,8 @@ type VerifyPairingRegistrationInput = {
   currentTime: number;
 };
 
-async function runBillableUserSession(
-  input: BillableUserSessionInput
+async function runBillableConversation(
+  input: BillableConversationInput
 ): Promise<UserResult | BillingResult> {
   const user = input.environment.USER.getByName(input.userId);
   const chargeId = crypto.randomUUID();
@@ -400,7 +390,7 @@ async function runBillableUserSession(
     userId: input.userId,
     sessionId: input.sessionId,
     currentTime: input.currentTime,
-    operation: input.operation
+    operation: 'live'
   });
   if (!charge.ok) return charge;
   const refund = async (): Promise<void> => {
@@ -423,50 +413,6 @@ async function runBillableUserSession(
     return result;
   } catch (error) {
     await refund();
-    throw error;
-  }
-}
-
-async function runBillableDecision(
-  input: BillableDecisionInput
-): Promise<unknown> {
-  const user = input.environment.USER.getByName(input.userId);
-  const chargeId = crypto.randomUUID();
-  const charge = await user.billingTransition({
-    type: 'billing.session.charge',
-    commandId: chargeId,
-    userId: input.userId,
-    sessionId: input.sessionId,
-    currentTime: input.currentTime,
-    operation: 'decision'
-  });
-  if (!charge.ok) {
-    throw Object.assign(new Error(charge.error.message), {
-      code: charge.error.code,
-      retryable: charge.error.retryable,
-      statusCode:
-        charge.error.code === 'insufficient_credits'
-          ? 402
-          : charge.error.code === 'session_invalid'
-            ? 401
-            : 400
-    });
-  }
-  try {
-    return await createDecision(input.environment, input.request);
-  } catch (error) {
-    try {
-      await user.billingTransition({
-        type: 'billing.session.refund',
-        commandId: crypto.randomUUID(),
-        userId: input.userId,
-        currentTime: input.currentTime,
-        chargeId,
-        reason: 'provider_decision_failed'
-      });
-    } catch {
-      // * Preserve the upstream decision error; support can reconcile the charge.
-    }
     throw error;
   }
 }
@@ -930,12 +876,11 @@ export const workerMachine = setup({
       UserResult | BillingResult,
       LiveSessionInput
     >(async ({ input }) =>
-      runBillableUserSession({
+      runBillableConversation({
         environment: input.environment,
         userId: input.userId,
         sessionId: input.sessionId,
         currentTime: input.currentTime,
-        operation: 'live',
         command: {
           type: 'live.session.requested',
           commandId: crypto.randomUUID(),
@@ -953,53 +898,37 @@ export const workerMachine = setup({
     requestThinkingSession: fromPromise<
       UserResult | BillingResult,
       ThinkingSessionInput
-    >(async ({ input }) =>
-      runBillableUserSession({
-        environment: input.environment,
+    >(async ({ input }) => {
+      const user = input.environment.USER.getByName(input.userId);
+      return user.transition({
+        type: 'thinking.session.requested',
+        commandId: crypto.randomUUID(),
         userId: input.userId,
         sessionId: input.sessionId,
-        currentTime: input.currentTime,
-        operation: 'thinking',
-        command: {
-          type: 'thinking.session.requested',
-          commandId: crypto.randomUUID(),
-          userId: input.userId,
-          sessionId: input.sessionId,
-          ...(input.excludedProviders
-            ? { excludedProviders: input.excludedProviders }
-            : {})
-        }
-      })
+        ...(input.excludedProviders
+          ? { excludedProviders: input.excludedProviders }
+          : {})
+      });
+    }
     ),
     requestVisionSession: fromPromise<
       UserResult | BillingResult,
       VisionSessionInput
-    >(async ({ input }) =>
-      runBillableUserSession({
-        environment: input.environment,
+    >(async ({ input }) => {
+      const user = input.environment.USER.getByName(input.userId);
+      return user.transition({
+        type: 'vision.session.requested',
+        commandId: crypto.randomUUID(),
         userId: input.userId,
         sessionId: input.sessionId,
-        currentTime: input.currentTime,
-        operation: 'vision',
-        command: {
-          type: 'vision.session.requested',
-          commandId: crypto.randomUUID(),
-          userId: input.userId,
-          sessionId: input.sessionId,
-          ...(input.excludedProviders
-            ? { excludedProviders: input.excludedProviders }
-            : {})
-        }
-      })
+        ...(input.excludedProviders
+          ? { excludedProviders: input.excludedProviders }
+          : {})
+      });
+    }
     ),
     requestDecision: fromPromise<unknown, DecisionInput>(async ({ input }) =>
-      runBillableDecision({
-        environment: input.environment,
-        userId: input.userId,
-        sessionId: input.sessionId,
-        currentTime: input.currentTime,
-        request: input.request
-      })
+      createDecision(input.environment, input.request)
     ),
     requestBilling: fromPromise<BillingResult, BillingTransitionInput>(
       async ({ input }) => {

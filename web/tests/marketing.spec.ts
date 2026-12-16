@@ -150,7 +150,7 @@ for (const page of Object.values(legalPages)) {
   });
 }
 
-test('the privacy policy states the analytics and retention position', async ({
+test('the privacy policy states the analytics position', async ({
   page
 }) => {
   await page.goto('/privacy');
@@ -161,13 +161,11 @@ test('the privacy policy states the analytics and retention position', async ({
     })
   ).toBeVisible();
   await expect(
-    page.getByText('Our provider policy is to use only zero-data-retention API configurations', {
-      exact: false
-    })
+    page.getByText(
+      'We do not promise that provider processing is end-to-end encrypted',
+      { exact: false }
+    )
   ).toBeVisible();
-  await expect(
-    page.getByText('including Google Cloud Vertex AI', { exact: false })
-  ).toHaveCount(2);
 });
 
 test('the account-deletion resource is reachable without the mobile app', async ({

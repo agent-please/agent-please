@@ -55,7 +55,8 @@
       </p>
       <p>
         Starter credit: {$snapshot.context.wallet.starterCredits} credits.
-        Purchased credits do not expire.
+        Purchased credits do not expire. Starting a conversation uses 1 credit;
+        stopping and resuming it uses another credit.
       </p>
       <button class="secondary-button" type="button" onclick={() => send({ type: 'refresh' })}>
         Refresh
@@ -111,7 +112,7 @@
               {#each $snapshot.context.sessions as session (session.id)}
                 <tr>
                   <td>{new Date(session.createdAt).toLocaleString()}</td>
-                  <td>{session.operation}</td>
+                  <td>{session.operation === 'live' ? 'Conversation' : session.operation}</td>
                   <td>{session.credits}</td>
                   <td>{session.status}</td>
                 </tr>

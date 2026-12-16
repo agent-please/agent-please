@@ -204,8 +204,6 @@ type BillingContext = {
   result: BillingResult | null;
 };
 
-type RateCard = Record<BillingOperation, number>;
-
 type AppleTransactionInput = {
   environment: WorkerEnvironment;
   transactionId: string;
@@ -240,12 +238,7 @@ type StoreActorInput<T> = {
   command: T;
 };
 
-const defaultRateCard: RateCard = {
-  live: 100,
-  thinking: 20,
-  vision: 20,
-  decision: 5
-};
+const defaultConversationCredits = 1;
 const defaultStarterCredits = 100;
 const maximumHistoryLimit = 100;
 const textEncoder = new TextEncoder();
@@ -308,27 +301,16 @@ function starterCredits(environment: WorkerEnvironment): number {
   return value;
 }
 
-function rateCard(environment: WorkerEnvironment): RateCard {
-  const raw = environment.BILLING_RATE_CARD_JSON?.trim();
-  if (!raw) return defaultRateCard;
-  const parsed = JSON.parse(raw) as Partial<Record<BillingOperation, unknown>>;
-  const resolved = { ...defaultRateCard };
-  for (const operation of [
-    'live',
-    'thinking',
-    'vision',
-    'decision'
-  ] as const) {
-    const value = parsed[operation];
-    if (value === undefined) continue;
-    if (!Number.isInteger(value) || (value as number) < 1) {
-      throw new Error(
-        `BILLING_RATE_CARD_JSON.${operation} must be a positive integer.`
-      );
-    }
-    resolved[operation] = value as number;
+function conversationCredits(environment: WorkerEnvironment): number {
+  const raw = environment.BILLING_CONVERSATION_CREDITS?.trim();
+  if (!raw) return defaultConversationCredits;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 1_000_000) {
+    throw new Error(
+      'BILLING_CONVERSATION_CREDITS must be a positive integer.'
+    );
   }
-  return resolved;
+  return value;
 }
 
 function productForId(productId: string): BillingProduct | null {
@@ -1407,10 +1389,7 @@ export const billingMachine = setup({
         },
         {
           guard: ({ context }) => {
-            if (context.command.type !== 'billing.session.charge') return false;
-            const required = rateCard(context.environment)[
-              context.command.operation
-            ];
+            const required = conversationCredits(context.environment);
             return (
               (context.wallet as BillingWallet).availableCredits < required
             );
@@ -1418,16 +1397,17 @@ export const billingMachine = setup({
           target: 'done',
           actions: assign({
             result: ({ context }): BillingResult => {
-              const command = context.command as Extract<
-                BillingCommand,
-                { type: 'billing.session.charge' }
-              >;
-              const required = rateCard(context.environment)[command.operation];
+              const required = conversationCredits(context.environment);
+              const availableCredits = Math.max(
+                0,
+                (context.wallet as BillingWallet).availableCredits
+              );
+              const creditLabel = required === 1 ? 'credit' : 'credits';
               return {
                 ok: false,
                 error: billingError(
                   'insufficient_credits',
-                  `This ${command.operation} session requires ${required} credits. Your balance is ${Math.max(0, (context.wallet as BillingWallet).availableCredits)} credits.`
+                  `This conversation requires ${required} ${creditLabel}. Your balance is ${availableCredits} ${availableCredits === 1 ? 'credit' : 'credits'}.`
                 )
               };
             }
@@ -1437,9 +1417,7 @@ export const billingMachine = setup({
           target: 'charging',
           actions: assign({
             chargeCredits: ({ context }) =>
-              context.command.type === 'billing.session.charge'
-                ? rateCard(context.environment)[context.command.operation]
-                : null
+              conversationCredits(context.environment)
           })
         }
       ]

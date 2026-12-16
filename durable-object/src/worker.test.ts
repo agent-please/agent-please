@@ -1174,6 +1174,9 @@ describe('worker transition endpoint', () => {
         sessionId
       })
     );
+    expect(commands).not.toContainEqual(
+      expect.objectContaining({ type: 'billing.session.charge' })
+    );
   });
 
   test('creates a vision session for an authenticated user', async () => {
@@ -1229,6 +1232,9 @@ describe('worker transition endpoint', () => {
         userId,
         sessionId
       })
+    );
+    expect(commands).not.toContainEqual(
+      expect.objectContaining({ type: 'billing.session.charge' })
     );
   });
 

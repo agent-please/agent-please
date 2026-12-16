@@ -61,7 +61,7 @@ final class PasskeyUITests: XCTestCase {
             object: shareScreen
         )
         let insufficientCredits = app.staticTexts[
-            "This live session requires 100 credits. "
+            "This conversation requires 1 credit. "
                 + "Your balance is 0 credits."
         ]
         let insufficientCreditsExists = XCTNSPredicateExpectation(

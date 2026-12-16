@@ -106,7 +106,7 @@ function chargeCommand(
     userId,
     sessionId,
     currentTime: 2_000,
-    operation: 'thinking',
+    operation: 'live',
     ...overrides
   };
 }
@@ -200,29 +200,36 @@ describe('billing machine', () => {
     });
   });
 
-  test('charges a flat session price and rejects a second session when the balance is exhausted', async () => {
+  test('charges one credit per conversation and rejects a new conversation when the balance is exhausted', async () => {
     const stub = env.USER.getByName(`billing-charge-${crypto.randomUUID()}`);
     await runInDurableObject(stub, async (_instance: User, state) => {
       prepareStorage(state.storage);
       await runBilling(state.storage, walletCommand());
-      const live = await runBilling(
+      const first = await runBilling(
         state.storage,
-        chargeCommand({ commandId: 'live-charge', operation: 'live' })
+        chargeCommand({ commandId: 'first-conversation' })
       );
-      const thinking = await runBilling(
+      state.storage.sql.exec(
+        'UPDATE billing_wallet SET available_credits = 0 WHERE singleton = 1'
+      );
+      const second = await runBilling(
         state.storage,
-        chargeCommand({ commandId: 'thinking-charge', operation: 'thinking' })
+        chargeCommand({ commandId: 'resumed-conversation' })
       );
 
-      expect(live).toMatchObject({
+      expect(first).toMatchObject({
         ok: true,
         kind: 'billingCharge',
-        charge: { operation: 'live', credits: 100, status: 'charged' },
-        wallet: { availableCredits: 0 }
+        charge: { operation: 'live', credits: 1, status: 'charged' },
+        wallet: { availableCredits: 99 }
       });
-      expect(thinking).toMatchObject({
+      expect(second).toMatchObject({
         ok: false,
-        error: { code: 'insufficient_credits' }
+        error: {
+          code: 'insufficient_credits',
+          message:
+            'This conversation requires 1 credit. Your balance is 0 credits.'
+        }
       });
     });
   });
@@ -238,12 +245,12 @@ describe('billing machine', () => {
       expect(first).toMatchObject({
         ok: true,
         kind: 'billingCharge',
-        wallet: { availableCredits: 80 }
+        wallet: { availableCredits: 99 }
       });
       expect(second).toMatchObject({
         ok: true,
         kind: 'billingCharge',
-        wallet: { availableCredits: 80 }
+        wallet: { availableCredits: 99 }
       });
     });
   });
@@ -516,7 +523,7 @@ describe('billing machine', () => {
       expect(refund).toMatchObject({
         ok: true,
         kind: 'billingRefund',
-        wallet: { availableCredits: 0 }
+        wallet: { availableCredits: 99 }
       });
     });
   });

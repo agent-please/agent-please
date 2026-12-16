@@ -158,8 +158,8 @@ SQLite is the source of truth. Tables are relational:
 - `processed_commands` stores command IDs and their small result payloads for idempotency.
 - `billing_wallet` holds the single user's available/starter credits and one-time starter timestamp.
 - `billing_purchases` holds store product ids, transaction/purchase token identifiers, credit amounts, and refund status. The `(store, external_id)` uniqueness constraint makes purchase verification idempotent.
-- `billing_sessions` holds flat per-operation charges keyed by the charge command id, so provider retries and refunds are idempotent.
-- `billing_daily_usage` holds daily per-operation charge counts and credits for compact history.
+- `billing_sessions` holds per-conversation charges keyed by the charge command id, so provider retries and refunds are idempotent. `operation` remains for historical rows; new charges are always `live` conversations.
+- `billing_daily_usage` holds daily conversation counts and credits for compact history and average-cost measurement.
 - The reserved `billing-registry` object stores `billing_purchase_owners` mappings so store notifications can find the owning user without scanning per-user objects.
 - Account deletion removes all rows from these user-scoped tables, deletes the billing wallet/purchase/session/usage rows, deletes the associated per-code pairing Durable Objects, and removes the user's purchase-owner mappings before removing the user profile. The schema remains in place so a replayed session fails cleanly as `session_invalid` rather than recreating the account.
 

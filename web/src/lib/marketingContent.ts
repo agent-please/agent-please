@@ -41,7 +41,7 @@ export const legalPages = {
     path: '/privacy',
     title: 'Privacy Policy — Agent Please',
     description:
-      'How Agent Please handles passkeys, sessions, live audio and visual context, local transcripts, AI providers, zero-retention migration, no third-party product analytics, and account deletion.',
+      'How Agent Please handles passkeys, sessions, live audio and visual context, local transcripts, AI providers, no third-party product analytics, and account deletion.',
     updatedAt: '2026-12-16'
   },
   terms: {
@@ -49,7 +49,7 @@ export const legalPages = {
     title: 'Terms of Service — Agent Please',
     description:
       'The terms for using Agent Please, including passkey accounts, AI limitations, live sharing, acceptable use, and account deletion.',
-    updatedAt: '2026-12-15'
+    updatedAt: '2026-12-16'
   },
   support: {
     path: '/support',
@@ -627,7 +627,7 @@ export const capabilities: Capability[] = [
     sections: [
       {
         title: 'Flat session pricing',
-        body: 'Each cloud operation has a fixed credit price: live, thinking, vision, and decision sessions. The server authorizes the charge before a provider session starts and refunds it if provider creation fails.'
+        body: 'Each new or resumed conversation costs one credit. The server authorizes the charge before the provider session starts and refunds it if provider creation fails; auxiliary thinking, vision, and decision operations are not billed separately.'
       },
       {
         title: 'Store verification, not client trust',

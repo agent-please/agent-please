@@ -19,10 +19,28 @@ App Store prices use the nearest available price point, so the exact $1/$5/$10/$
 values cannot be selected. Both stores sell in all available countries/regions;
 Apple and Google collect and remit indirect taxes as merchant of record.
 
-One credit is one cent of charged usage. The backend rate card is flat per
-cloud operation: live 100 credits, thinking 20, vision 20, decision 5. Override
-it with `BILLING_RATE_CARD_JSON` only when the provider cost model changes. The
-starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
+One credit is one cent of charged usage. Billing is per conversation, not per
+provider API call: starting a live conversation deducts
+`BILLING_CONVERSATION_CREDITS` (default 1), and stopping and resuming it deducts
+the same amount for the new session. Thinking, vision, and decision operations
+that run as part of a conversation are not billed separately. The starter grant
+is 100 credits once per account (`BILLING_STARTER_CREDITS`), which currently
+means 100 conversations.
+
+The per-conversation price is deliberately simple. Before setting final pack
+pricing, measure average conversation duration from the live-session records
+and provider cost from the provider billing exports; at 1 credit ($0.01) per
+conversation, the current packs only break even if an average conversation
+costs less than about one cent.
+
+## TODO: Sustainable per-conversation pricing
+
+- [ ] Measure average conversation duration and provider cost, including
+      context rebilling across turns.
+- [ ] Set `BILLING_CONVERSATION_CREDITS` and store prices to sustain the target
+      margin from monthly aggregate revenue and provider spend.
+- [ ] Decide whether long conversations need a duration cap or an additional
+      credit after a fixed interval.
 
 ## Apple
 

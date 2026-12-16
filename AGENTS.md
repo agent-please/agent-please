@@ -65,8 +65,10 @@ session creation and refunded when provider creation fails. Refund
 notifications are hints; the machine re-verifies the store state before changing
 the wallet.
 
-Product ids, store setup, verification steps, and the rate card live in
-`store/BILLING.md`. The public `/privacy` and `/terms` pages and the store
+Product ids, store setup, verification steps, and the per-conversation price
+live in `store/BILLING.md`. Starting or resuming a live conversation costs
+`BILLING_CONVERSATION_CREDITS`; thinking, vision, and decision operations are
+not billed separately. The public `/privacy` and `/terms` pages and the store
 privacy declarations must stay aligned with the billing data flow.
 
 Home surfaces show the server-owned available balance next to the home heading
@@ -105,13 +107,14 @@ Keep claims precise: distinguish available behavior from product principles and 
 **Privacy and analytics claims (Hard Rule).** Do not add third-party product
 or marketing analytics SDKs or use user activity for advertising profiles.
 Operational telemetry is first-party and limited to security, abuse
-prevention, purchase verification, and service reliability. The provider
-policy is zero-data-retention API configurations, but migration is still in
-progress for some credit-funded provider usage, including Google Cloud Vertex
-AI. Never claim all current provider processing is zero-retention until every
-active provider path is verified and recorded in
-`store/PRIVACY_DECLARATIONS.md`; keep the landing page, public policy, README,
-and store declarations aligned as that migration completes.
+prevention, purchase verification, and service reliability.
+
+**TODO: Zero-data-retention provider migration.** The goal is to use only
+zero-data-retention API configurations. Do not claim that policy publicly
+until every production provider path is verified and recorded in
+`store/PRIVACY_DECLARATIONS.md`. The migration checklist lives there; keep the
+landing page, public policy, README, and store declarations free of the claim
+until it is complete.
 
 ## Direct device transport
 

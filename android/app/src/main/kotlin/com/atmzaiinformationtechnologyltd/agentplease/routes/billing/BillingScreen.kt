@@ -162,6 +162,12 @@ private fun BillingContent(
     busy: Boolean
 ) {
     WalletCard(wallet)
+    Text(
+        text = "Starting a conversation uses 1 credit. Stopping and resuming " +
+            "it uses another credit.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     ProductGrid(products = products, machine = machine, busy = busy)
     OutlinedButton(
         onClick = { machine.send(BillingMachine.Event.RestoreRequested) },

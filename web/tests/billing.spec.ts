@@ -86,7 +86,7 @@ test('billing shows the server wallet and read-only history', async ({
   ).toBeVisible();
   await expect(page.getByText('250 credits', { exact: true })).toBeVisible();
   await expect(page.getByText('credits_500')).toBeVisible();
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Conversation', { exact: true })).toBeVisible();
   expect(requests).toEqual([
     { type: 'billing.wallet.read', payload: {} },
     { type: 'billing.history.read', payload: { limit: 50 } }
