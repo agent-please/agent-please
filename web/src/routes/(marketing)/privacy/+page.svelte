@@ -52,7 +52,7 @@
         'Connect live audio, camera, and screen-sharing sessions to the configured AI provider and return the provider’s responses.',
         'Display and continue your local conversation history when you ask to continue a conversation.',
         'Offer optional app updates through Google Play and the App Store without blocking access to the service.',
-        'Verify native store purchases, maintain the prepaid credit balance, and meter flat-priced cloud sessions.',
+        'Verify native store purchases, maintain the prepaid credit balance, and record per-conversation charges.',
         'Prevent replay, abuse, and unauthorized access; diagnose failures; and maintain service reliability.',
         'Respond to support requests, meet legal obligations, and enforce our terms.',
         'We do not sell personal data, use it for targeted advertising, build an advertising or behavioral profile, or allow third-party product or marketing analytics to log your activity. The app does not include third-party analytics or advertising SDKs.'
