@@ -62,6 +62,11 @@ costs less than about one cent.
 - The app finishes a transaction only after the Worker verifies and credits it.
   Restore uses `AppStore.sync()` and re-sends known transactions; the wallet is
   idempotent on the store transaction id.
+- Apple's system payment sheet is not customizable with per-product artwork.
+  It shows the app's App Store identity, which can be a placeholder until the
+  app is approved and live. The in-app Credit packs use per-pack SF Symbols
+  (iOS) and Material icons (Android); do not treat the system sheet as a
+  customizable surface.
 - The dedicated Sandbox tester is `agent-please-sandbox@atmz.ai` (United
   States). Its email and age-encrypted password are stored as
   `AGENT_PLEASE_APPLE_SANDBOX_TESTER_EMAIL` and

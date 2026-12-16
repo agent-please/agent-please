@@ -437,12 +437,12 @@ export const capabilities: Capability[] = [
     shortTitle: 'Direct desktop control',
     title: 'Your phone, running the desktop agent',
     summary:
-      'On macOS, a signed-in iPhone or iPad can start and stop desktop tasks over a direct WebRTC connection. The Durable Object handles authenticated presence and signaling only.',
+      'In development: a signed-in iPhone or iPad will start and stop desktop tasks on macOS over a direct WebRTC connection, with the Durable Object limited to authenticated presence and signaling.',
     metaDescription:
-      'Agent Please direct desktop control lets an iPhone or iPad control a macOS agent over WebRTC while prompts, tool calls, screenshots, and media stay on the direct peer connection.',
-    status: 'preview',
+      'Agent Please is developing direct desktop control that will let an iPhone or iPad control a macOS agent over WebRTC while prompts, tool calls, screenshots, and media stay on the direct peer connection.',
+    status: 'principle',
     art: 'directDesktopControl',
-    updatedAt: '2026-12-11',
+    updatedAt: '2026-12-17',
     highlights: [
       {
         title: 'Signaling without surveillance',
@@ -471,7 +471,7 @@ export const capabilities: Capability[] = [
       },
       {
         title: 'macOS and iOS first',
-        body: 'Direct desktop control is in preview on macOS with an iPhone or iPad controller. Windows and Linux companions follow the same account and transport model as they land.'
+        body: 'Direct desktop control is in development for macOS with an iPhone or iPad controller, and is not exposed in the current app-store builds. Windows and Linux companions will follow the same account and transport model.'
       }
     ]
   },

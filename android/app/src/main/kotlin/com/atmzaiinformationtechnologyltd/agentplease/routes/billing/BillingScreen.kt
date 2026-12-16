@@ -15,8 +15,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -254,7 +258,14 @@ private fun ProductGrid(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.CreditCard,
+                                imageVector = when (product.id) {
+                                    "credits_100" -> Icons.Filled.AutoAwesome
+                                    "credits_500" -> Icons.Filled.Star
+                                    "credits_1000" ->
+                                        Icons.Filled.WorkspacePremium
+                                    "credits_10000" -> Icons.Filled.Diamond
+                                    else -> Icons.Filled.CreditCard
+                                },
                                 contentDescription = null
                             )
                             Text(

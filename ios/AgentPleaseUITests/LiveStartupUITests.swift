@@ -47,7 +47,10 @@ final class LiveStartupUITests: XCTestCase {
         }
         XCTAssertTrue(app.tabBars.buttons["Home"].exists)
         XCTAssertTrue(app.tabBars.buttons["Conversations"].exists)
-        XCTAssertTrue(app.tabBars.buttons["Desktop"].exists)
+        XCTAssertFalse(
+            app.tabBars.buttons["Desktop"].exists,
+            "The desktop tab should stay hidden until the feature ships"
+        )
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists)
         guard ProcessInfo.processInfo.environment[
             "AGENT_PLEASE_LIVE_PROVIDER_TEST"
@@ -251,24 +254,9 @@ final class LiveStartupUITests: XCTestCase {
                 .waitForExistence(timeout: 10)
         )
 
-        app.tabBars.buttons["Desktop"].tap()
-        let connectDesktop = app.buttons["Connect desktop"]
-        XCTAssertTrue(
-            connectDesktop.waitForExistence(timeout: 10),
-            "The desktop tab did not offer a direct connection"
-        )
-        connectDesktop.tap()
-        let localNetworkRationale = app.alerts[
-            "Connect to your desktop?"
-        ]
-        XCTAssertTrue(
-            localNetworkRationale.waitForExistence(timeout: 5),
-            "Desktop connection did not explain local network access first"
-        )
-        localNetworkRationale.buttons["Not Now"].tap()
         XCTAssertFalse(
-            localNetworkRationale.exists,
-            "The local network rationale should be dismissible"
+            app.tabBars.buttons["Desktop"].exists,
+            "The desktop tab should stay hidden until the feature ships"
         )
 
         app.tabBars.buttons["Settings"].tap()

@@ -7,7 +7,6 @@ public final class AppNavigationMachine {
     public nonisolated enum Tab: String, CaseIterable, Hashable, Sendable {
         case home
         case conversations
-        case desktop
         case settings
     }
 

@@ -91,8 +91,23 @@ public struct BillingScreen: View {
                         machine.send(.purchaseRequested(product.id))
                     } label: {
                         VStack(spacing: 6) {
-                            Image(systemName: "creditcard")
-                                .font(.title2)
+                            switch product.id {
+                            case "credits_100":
+                                Image(systemName: "sparkles")
+                                    .font(.title2)
+                            case "credits_500":
+                                Image(systemName: "star")
+                                    .font(.title2)
+                            case "credits_1000":
+                                Image(systemName: "crown")
+                                    .font(.title2)
+                            case "credits_10000":
+                                Image(systemName: "diamond")
+                                    .font(.title2)
+                            default:
+                                Image(systemName: "creditcard")
+                                    .font(.title2)
+                            }
                             Text(product.displayPrice)
                                 .font(.headline)
                             Text("\(product.credits) credits")

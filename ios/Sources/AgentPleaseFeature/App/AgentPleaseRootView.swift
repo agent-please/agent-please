@@ -41,40 +41,6 @@ public struct AgentPleaseRootView: View {
         )
     }
 
-    private func remoteAgentSignalingConfiguration(
-        userID: String
-    ) -> RemoteAgentSignalingMachine.Configuration {
-        let baseURL: URL
-        #if DEBUG
-        if let value = ProcessInfo.processInfo.environment[
-            "AGENT_PLEASE_API_BASE_URL"
-        ],
-            let environmentURL = URL(string: value)
-        {
-            baseURL = environmentURL
-        } else {
-            baseURL = URL(string: "https://api.agentp.lease")!
-        }
-        #else
-        baseURL = URL(string: "https://api.agentp.lease")!
-        #endif
-        let sessionCookies = HTTPCookieStorage.shared.cookies?
-            .filter { $0.name == "agent_please_session" } ?? []
-        let authToken =
-            sessionCookies.first { $0.domain == baseURL.host }?.value
-            ?? sessionCookies.first?.value
-        return RemoteAgentSignalingMachine.Configuration(
-            baseURL: baseURL,
-            userID: userID,
-            role: .controller,
-            deviceID: UUID().uuidString,
-            deviceName: String(
-                ProcessInfo.processInfo.hostName.prefix(64)
-            ),
-            authToken: authToken
-        )
-    }
-
     private var showsGlobalMute: Bool {
         guard let machine = liveConversationCoordinator.activeMachine else {
             return false
@@ -338,22 +304,6 @@ public struct AgentPleaseRootView: View {
                         .tag(AppNavigationMachine.Tab.conversations)
 
                         tabNavigationStack(user: user) {
-                            RemoteAgentTab(
-                                signalingConfiguration:
-                                    remoteAgentSignalingConfiguration(
-                                        userID: user.id
-                                    )
-                            )
-                        }
-                        .tabItem {
-                            Label(
-                                "Desktop",
-                                systemImage: "desktopcomputer"
-                            )
-                        }
-                        .tag(AppNavigationMachine.Tab.desktop)
-
-                        tabNavigationStack(user: user) {
                             SettingsTab(
                                 user: user,
                                 onDismiss: {
@@ -497,19 +447,6 @@ private struct ConversationHistoryTab: View {
                 machine.send(.appeared)
             }
         }
-    }
-}
-
-private struct RemoteAgentTab: View {
-    let signalingConfiguration: RemoteAgentSignalingMachine.Configuration
-
-    @State private var machine = RemoteAgentClientMachine(actors: .live)
-
-    var body: some View {
-        RemoteAgentScreen(
-            machine: machine,
-            signalingConfiguration: signalingConfiguration
-        )
     }
 }
 

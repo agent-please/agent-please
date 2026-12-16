@@ -86,6 +86,22 @@ Run the owning app's mise tasks locally before pushing and use those results as 
 
 SOPS signing assets use the repository age recipient in `.sops.yaml`. Restore the private key with `mise run agent-please-signing-key-restore`; the task reads it from the cluster repository's Ansible vault. Restore the Android upload keystore and App Store Connect key with their platform signing tasks. For the local mise age secrets, run `mise run agent-please-machine-identity-restore` once to copy the SSH identity from the cluster checkout; it is the decryption recipient for those values.
 
+## State machines and XState
+
+XState v6 is beta as of 2026-12; the latest stable line is 5.33.x. Stay on
+stable v5 until v6 is stable. Our model matches XState's core guidance: behavior
+lives in states, supporting data lives in context, and work runs in effects or
+actors. v6's transition functions also keep decisions, context patches, and
+effects together.
+
+The "no helper functions" and "thin actors" rules are project conventions,
+not statechart requirements. XState permits named guards/actions and stateful
+child actors. Use child machines for independent lifecycles; simple request
+actors can remain thin I/O. v6 adds `actor.ask`/`enq.reply`, rejection events,
+invariants/ensures, stricter configuration validation, and persistence changes.
+Re-evaluate those features at stable; our `setup`/`provide`/`invoke` and
+object-target usage should migrate cleanly.
+
 ## TypeScript
 
 The SvelteKit apps stay on TypeScript 6 until TypeScript 7.1 is stable. SvelteKit 3.5+ supports TypeScript 7.1+ for sync, and svelte-check 4.8.0 supports its content-mapper mode; TypeScript 7.0.2 does not provide the compiler API SvelteKit needs. The Durable Object has no SvelteKit dependency and uses TypeScript 7 directly.
