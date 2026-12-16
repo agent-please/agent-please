@@ -44,6 +44,11 @@ final class PasskeyUITests: XCTestCase {
             startLiveConversation.waitForExistence(timeout: 20),
             "The signed-in home screen did not appear"
         )
+        guard ProcessInfo.processInfo.environment[
+            "AGENT_PLEASE_LIVE_PROVIDER_TEST"
+        ] == "1" else {
+            return
+        }
         startLiveConversation.tap()
 
         let agentPFace = app.images["Agent P the panda"]

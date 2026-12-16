@@ -49,6 +49,11 @@ final class LiveStartupUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Conversations"].exists)
         XCTAssertTrue(app.tabBars.buttons["Desktop"].exists)
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists)
+        guard ProcessInfo.processInfo.environment[
+            "AGENT_PLEASE_LIVE_PROVIDER_TEST"
+        ] == "1" else {
+            return
+        }
         let startedAt = Date()
         startLiveConversation.tap()
 
