@@ -10,10 +10,14 @@ ids are intentionally identical across stores.
 
 | Product id | Price (USD) | Credits | Type |
 | --- | --- | --- | --- |
-| `credits_100` | $1 | 100 | Consumable / one-time product |
-| `credits_500` | $5 | 500 | Consumable / one-time product |
-| `credits_1000` | $10 | 1,000 | Consumable / one-time product |
-| `credits_10000` | $100 | 10,000 | Consumable / one-time product |
+| `credits_100` | $0.99 | 100 | Consumable / one-time product |
+| `credits_500` | $4.99 | 500 | Consumable / one-time product |
+| `credits_1000` | $9.99 | 1,000 | Consumable / one-time product |
+| `credits_10000` | $99.99 | 10,000 | Consumable / one-time product |
+
+App Store prices use the nearest available price point, so the exact $1/$5/$10/$100
+values cannot be selected. Both stores sell in all available countries/regions;
+Apple and Google collect and remit indirect taxes as merchant of record.
 
 One credit is one cent of charged usage. The backend rate card is flat per
 cloud operation: live 100 credits, thinking 20, vision 20, decision 5. Override
@@ -63,6 +67,9 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
 ## Verification checklist
 
 - [x] Products exist in App Store Connect and Play Console with the exact ids.
+- [x] All four App Store IAPs have the review screenshot
+      `apps/agent-please/store/screenshots/ios-credits-review.jpg` and are
+      `READY_TO_SUBMIT`.
 - [x] Apple In-App Purchase key and Google service account are stored in the
       production Worker secrets.
 - [x] The App Store Connect Paid Apps Agreement is active, with the Mashreq
