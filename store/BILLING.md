@@ -44,6 +44,13 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
 - The app finishes a transaction only after the Worker verifies and credits it.
   Restore uses `AppStore.sync()` and re-sends known transactions; the wallet is
   idempotent on the store transaction id.
+- The dedicated Sandbox tester is `agent-please-sandbox@atmz.ai` (United
+  States). Its email and age-encrypted password are stored as
+  `AGENT_PLEASE_APPLE_SANDBOX_TESTER_EMAIL` and
+  `AGENT_PLEASE_APPLE_SANDBOX_TESTER_PASSWORD` in the root `mise.toml`. Sign in
+  once on the test device under Settings → Developer → Sandbox Apple Account;
+  do not use a personal Apple ID for purchase testing. The local StoreKit test
+  does not need this account.
 
 ## Google Play
 
@@ -79,8 +86,13 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
 - [x] `mise run agent-please-ios-billing-test` loads the local StoreKit catalog,
       completes a purchase without Apple credentials, and updates the debug
       wallet from 100 to 200 credits.
-- [ ] Sandbox and license-test purchases each grant the expected credits once.
-- [ ] Replaying the same transaction does not change the balance.
+- [x] The dedicated `agent-please-sandbox@atmz.ai` Sandbox tester exists.
+- [x] A Release-build Sandbox purchase of `credits_100` grants 100 credits once.
+      Verified on 2026-12-16: the wallet went from 0 to 100 credits, and restoring
+      the same transaction left it at 100.
+- [x] Restoring the same Sandbox transaction leaves the balance unchanged.
+- [ ] Google Play license-test purchases grant the expected credits once.
+- [ ] Replaying the same Google Play purchase does not change the balance.
 - [ ] A failed provider session refunds the session charge.
 - [ ] Apple refund and Google voided-purchase notifications adjust the wallet.
 - [ ] Web shows the same balance and read-only purchase/session history.

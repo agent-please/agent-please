@@ -23,8 +23,10 @@ truth for users is <https://agentp.lease/privacy>.
 ## App Store Connect — App Privacy
 
 Tracking: **No**. Do not mark any data as used for tracking. There are no
-advertising SDKs, data-broker relationships, or cross-app advertising
-identifiers.
+advertising SDKs, third-party product or marketing analytics SDKs,
+data-broker relationships, or cross-app advertising identifiers. Operational
+logs are first-party and limited to security, abuse prevention, purchase
+verification, and service reliability.
 
 Declare the following data as **linked to the user's identity** and used only
 for **App Functionality**. Add **Other Purposes** only for the support email
@@ -47,15 +49,19 @@ Health, Financial Info, Contacts, Browsing History, Search History, Sensitive In
 Diagnostics, or Usage Data: there are no such app features,
 analytics SDKs, or crash-reporting SDKs in the current implementation.
 
-### Provider caveat
+### Provider retention policy and current caveat
 
 Audio, visual frames, prompts, and continuation context are processed by the
 configured provider (Google Cloud Vertex AI, Amazon Bedrock, or Microsoft
 Azure). The relay path is used for providers that require it and direct
-WebRTC/WebSocket paths are used where supported. The provider may retain data
-under its own contract and settings; do not claim that all provider processing
-is ephemeral unless the production provider configuration has been verified
-and recorded here.
+WebRTC/WebSocket paths are used where supported.
+
+The product policy is to use only zero-data-retention API configurations. The
+migration is in progress: some credit-funded provider usage, including Google
+Cloud Vertex AI, has not yet moved to that model. Do not claim that all current
+provider processing is zero-retention or ephemeral. Record each provider's
+actual retention setting here as it is verified; until then, provider handling
+is governed by its own contract and configuration.
 
 Feedback submissions are user-initiated bug reports, feature requests, or
 general feedback sent to the public `agent-please/agent-please` GitHub

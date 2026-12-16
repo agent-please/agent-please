@@ -102,6 +102,17 @@ Use Nano Banana 3 for stills and Omni 1.2 Flash for motion studies. Record promp
 
 Keep claims precise: distinguish available behavior from product principles and roadmap work, and never present an unshipped capability as live. A feature is not fully documented until a visitor and a search engine can discover what changed without signing in.
 
+**Privacy and analytics claims (Hard Rule).** Do not add third-party product
+or marketing analytics SDKs or use user activity for advertising profiles.
+Operational telemetry is first-party and limited to security, abuse
+prevention, purchase verification, and service reliability. The provider
+policy is zero-data-retention API configurations, but migration is still in
+progress for some credit-funded provider usage, including Google Cloud Vertex
+AI. Never claim all current provider processing is zero-retention until every
+active provider path is verified and recorded in
+`store/PRIVACY_DECLARATIONS.md`; keep the landing page, public policy, README,
+and store declarations aligned as that migration completes.
+
 ## Direct device transport
 
 Use WebRTC for direct mobile-to-desktop control first. It provides the NAT

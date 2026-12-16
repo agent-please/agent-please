@@ -32,6 +32,7 @@
         'Command and security records: command identifiers, command types, results, and timestamps used to make requests idempotent and keep sessions secure.',
         'Billing records: available and starter credits, store product identifiers, transaction or purchase-token identifiers, credit amounts, purchase/refund timestamps, and flat per-session charges. We use these records to verify purchases, prevent duplicate credit grants, and show your balance and history.',
         'Connection data: network and service providers necessarily process IP addresses, user-agent or device connection metadata, and security logs to deliver and protect the service.',
+        'Product and marketing analytics: we do not run third-party product or marketing analytics, use advertising SDKs, or build behavioral profiles from your activity. Operational logs are limited to security, abuse prevention, purchase verification, and service reliability.',
         'App update metadata: Android update checks send the app version and device metadata to Google Play, and iOS update checks send the app bundle identifier to Apple, to determine whether a newer version is available. Neither store is used for advertising or tracking.'
       ]
     },
@@ -54,7 +55,7 @@
         'Verify native store purchases, maintain the prepaid credit balance, and meter flat-priced cloud sessions.',
         'Prevent replay, abuse, and unauthorized access; diagnose failures; and maintain service reliability.',
         'Respond to support requests, meet legal obligations, and enforce our terms.',
-        'We do not sell personal data, use it for targeted advertising, or build an advertising profile. The app does not include third-party analytics or advertising SDKs.'
+        'We do not sell personal data, use it for targeted advertising, build an advertising or behavioral profile, or allow third-party product or marketing analytics to log your activity. The app does not include third-party analytics or advertising SDKs.'
       ]
     },
     {
@@ -62,6 +63,7 @@
       paragraphs: [
         'We use service providers to operate Agent Please and deliver the features you request. Depending on configuration, live conversation and visual context may be processed by Google Cloud Vertex AI (Gemini), Amazon Web Services (Bedrock), or Microsoft Azure. When a provider uses an Agent Please relay, the relay forwards live traffic to that provider; when the provider supports a direct connection, your device connects to the provider directly.',
         'These providers process audio, video frames, prompts, continuation context, and connection metadata to return model output. Their handling and retention of that content are governed by their own terms and privacy notices. We do not promise that provider processing is end-to-end encrypted: the provider must be able to process the content to generate a response.',
+        'Our provider policy is to use only zero-data-retention API configurations. The migration is still in progress: some usage funded by provider credits, including Google Cloud Vertex AI, has not yet moved to that model. We do not describe those current sessions as zero-retention. As each provider path is verified against the policy, it will replace the remaining transitional paths; until then, the applicable provider terms and configuration govern retention.',
         'Agent Please signaling and account services run on Cloudflare Workers and Durable Objects. Direct WebRTC connections may use a STUN service, including Google’s public STUN service, to discover a network path. STUN and network providers can process IP addresses and connection metadata. Prompts, screenshots, tool calls, and media on direct desktop-control connections stay on the peer connection rather than being stored by the signaling service.',
         'Feedback submissions made through the voice agent are stored as issues in the public Agent Please GitHub repository. The feedback type, title, description, platform, and app version are visible to anyone who can access the repository. Do not include sensitive information in a feedback submission. GitHub processes those submissions under its own privacy terms.',
         'Google Play and Apple process app-update checks and in-app purchases under their own platform terms. When you buy credits, the native store returns a transaction or purchase token that we verify with the store before adding credits. These store paths are not used for advertising or cross-app tracking.',
@@ -99,7 +101,7 @@
       title: 'Retention',
       paragraphs: [
         'Account profiles and passkeys remain until you delete the account. Sessions expire after 30 days, pairing records after five minutes, desktop handoffs after two minutes, and live relay tickets after 60 seconds. Expired records may remain until cleanup or account deletion. Billing purchases and session receipts remain with the account for receipts, refunds, and abuse prevention, and are removed when the account is deleted.',
-        'Local transcripts remain on each device until you delete them, delete the account from that device, or clear the app or browser storage. Support correspondence is retained as long as needed to resolve the request and meet legal obligations. Feedback submissions made to GitHub remain in the public repository until they are removed. AI provider retention is controlled by the provider and the configuration we use; contact us if you need the active provider identified.'
+        'Local transcripts remain on each device until you delete them, delete the account from that device, or clear the app or browser storage. Support correspondence is retained as long as needed to resolve the request and meet legal obligations. Feedback submissions made to GitHub remain in the public repository until they are removed. AI provider retention is controlled by the provider and the configuration we use. Our policy is zero-data-retention provider configurations; transitional credit-funded providers, including Google Cloud Vertex AI, may not yet meet it. Contact us if you need the active provider and its retention setting identified.'
       ]
     },
     {

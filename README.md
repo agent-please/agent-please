@@ -45,9 +45,9 @@ Agent Please is a private, cross-platform personal agent for live conversation, 
 
 ## Privacy and boundaries
 
-Passkeys replace reusable passwords, sessions use platform credential storage, and there is no advertising profile. Transcripts are stored locally on the device that held the conversation; continuing sends a bounded recent transcript as context to a new session.
+Passkeys replace reusable passwords, sessions use platform credential storage, and there is no advertising profile. There are no third-party product or marketing analytics SDKs logging user activity; operational telemetry is limited to security, abuse prevention, purchase verification, and service reliability. Transcripts are stored locally on the device that held the conversation; continuing sends a bounded recent transcript as context to a new session.
 
-Live audio, visual frames, prompts, and continuation context are processed by the configured AI provider to deliver the conversation. Agent Please does not claim end-to-end encryption, and provider retention is governed by the provider contract and configuration. Feedback submitted through the voice agent becomes a **public GitHub issue** containing the feedback kind, title, description, platform, and app version; do not include sensitive information. See the [privacy policy](https://agentp.lease/privacy) for the full data map.
+Live audio, visual frames, prompts, and continuation context are processed by the configured AI provider to deliver the conversation. Agent Please does not claim end-to-end encryption. Our provider policy is zero-data-retention API configurations, but the migration is still in progress for some credit-funded provider usage, including Google Cloud Vertex AI; those current sessions are not represented as zero-retention. Provider retention is governed by the provider contract and configuration. Feedback submitted through the voice agent becomes a **public GitHub issue** containing the feedback kind, title, description, platform, and app version; do not include sensitive information. See the [privacy policy](https://agentp.lease/privacy) for the full data map.
 
 ## Explore the source
 

@@ -39,6 +39,12 @@ final class LiveStartupUITests: XCTestCase {
             startLiveConversation.waitForExistence(timeout: 60),
             "The signed-in home screen did not appear"
         )
+        if app.descendants(matching: .any)["Credits: 0"]
+            .waitForExistence(timeout: 10) {
+            throw XCTSkip(
+                "The shared UI-test account has no prepaid credits."
+            )
+        }
         XCTAssertTrue(app.tabBars.buttons["Home"].exists)
         XCTAssertTrue(app.tabBars.buttons["Conversations"].exists)
         XCTAssertTrue(app.tabBars.buttons["Desktop"].exists)
@@ -59,8 +65,8 @@ final class LiveStartupUITests: XCTestCase {
             predicate: NSPredicate(format: "exists == true"),
             object: insufficientCredits
         )
-        _ = XCTWaiter.wait(
-            for: [shareScreenExists, insufficientCreditsExists],
+        await fulfillment(
+            of: [shareScreenExists, insufficientCreditsExists],
             timeout: 90
         )
         if insufficientCredits.exists {
@@ -188,7 +194,7 @@ final class LiveStartupUITests: XCTestCase {
                 for: NSPredicate(format: "exists == false"),
                 evaluatedWith: liveActivityControl
             )
-            wait(for: [activityDisappeared], timeout: 10)
+            await fulfillment(of: [activityDisappeared], timeout: 10)
             app.activate()
             if app.buttons["Done"].waitForExistence(timeout: 10) {
                 app.buttons["Done"].tap()

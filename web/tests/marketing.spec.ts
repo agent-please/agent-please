@@ -29,6 +29,14 @@ test('the signed-out home page is the indexable product pitch', async ({
     })
   ).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(
+    page.getByText('No product or marketing analytics', { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText('no behavioral profile built from your conversations', {
+      exact: false
+    })
+  ).toBeVisible();
 
   const structuredData = await page
     .locator('script[type="application/ld+json"]')
@@ -141,6 +149,26 @@ for (const page of Object.values(legalPages)) {
     ).toBeVisible();
   });
 }
+
+test('the privacy policy states the analytics and retention position', async ({
+  page
+}) => {
+  await page.goto('/privacy');
+
+  await expect(
+    page.getByText('we do not run third-party product or marketing analytics', {
+      exact: false
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByText('Our provider policy is to use only zero-data-retention API configurations', {
+      exact: false
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByText('including Google Cloud Vertex AI', { exact: false })
+  ).toHaveCount(2);
+});
 
 test('the account-deletion resource is reachable without the mobile app', async ({
   page

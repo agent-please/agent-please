@@ -272,6 +272,7 @@
         <li>Full-duplex voice</li>
         <li>Visual context in preview</li>
         <li>No advertising feed</li>
+        <li>No product or marketing analytics</li>
       </ul>
 
       <section class="principles" aria-labelledby="principles-heading">
@@ -295,7 +296,9 @@
           </p>
           <p>
             That means visible actions, clear permissions, and a personal agent
-            whose loyalty is not divided by an advertising model.
+            whose loyalty is not divided by an advertising model. There are no
+            third-party product or marketing analytics SDKs logging what you do,
+            and no behavioral profile built from your conversations.
           </p>
         </div>
       </section>
@@ -384,8 +387,8 @@
         <p class="eyebrow">A little please goes a long way</p>
         <h2 id="closing-heading">Meet the agent on your side.</h2>
         <p>
-          Start with a passkey. No password, no advertising feed, and no
-          engagement quota.
+          Start with a passkey. No password, no advertising feed, no third-party
+          product or marketing analytics, and no engagement quota.
         </p>
         <a class="primary-link" href="/login">Start with a passkey</a>
       </section>
