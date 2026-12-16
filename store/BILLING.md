@@ -76,6 +76,9 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
       AED bank account and US tax forms also active.
 - [x] The RTDN topic, push subscription, and Google-managed publisher grant are
       configured.
+- [x] `mise run agent-please-ios-billing-test` loads the local StoreKit catalog,
+      completes a purchase without Apple credentials, and updates the debug
+      wallet from 100 to 200 credits.
 - [ ] Sandbox and license-test purchases each grant the expected credits once.
 - [ ] Replaying the same transaction does not change the balance.
 - [ ] A failed provider session refunds the session charge.

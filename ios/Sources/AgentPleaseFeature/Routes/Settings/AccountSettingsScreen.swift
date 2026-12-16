@@ -139,6 +139,18 @@ public struct AccountSettingsScreen: View {
                 }
             }
 
+            #if DEBUG
+            Section {
+                NavigationLink {
+                    BillingTestScreen()
+                } label: {
+                    Label("Billing test lab", systemImage: "testtube.2")
+                }
+            } header: {
+                Text("Developer")
+            }
+            #endif
+
             Section("Privacy and legal") {
                 Link(
                     "Privacy policy",

@@ -40,6 +40,7 @@ public struct BillingScreen: View {
         }
         .navigationTitle("Credits")
         .task {
+            machine.startTransactionUpdates()
             machine.send(.appeared)
         }
     }

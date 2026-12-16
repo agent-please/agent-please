@@ -19,6 +19,7 @@
   "files": [
     { "kind": "folder", "path": "agent-please-ios", "target-membership": [ "agent-please-ios" ] },
     { "kind": "folder", "path": "AgentPleaseUITests", "target-membership": [ "AgentPleaseUITests" ] },
+    { "kind": "folder", "path": "StoreKit", "target-membership": [ "AgentPleaseUITests", "agent-please-ios" ] },
     {
       "kind": "group",
       "name": "Products",

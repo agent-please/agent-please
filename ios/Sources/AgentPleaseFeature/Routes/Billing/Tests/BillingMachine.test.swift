@@ -99,6 +99,28 @@ struct BillingMachineTests {
     }
 
     @Test
+    func verifiedTransactionUpdatesRefreshTheReadyWallet() {
+        let updatedWallet = BillingMachine.Wallet(
+            availableCredits: 600,
+            starterCredits: 100,
+            starterGrantedAt: 1_000,
+            updatedAt: 3_000
+        )
+
+        let ready = BillingMachine.transition(
+            from: .ready(wallet, products),
+            on: .purchaseCompleted(purchase, updatedWallet)
+        )
+        #expect(ready.state == .ready(updatedWallet, products))
+
+        let pending = BillingMachine.transition(
+            from: .pending(wallet, products, "credits_500"),
+            on: .purchaseCompleted(purchase, updatedWallet)
+        )
+        #expect(pending.state == .ready(updatedWallet, products))
+    }
+
+    @Test
     func purchaseCancellationAndPendingStates() {
         let purchasing = BillingMachine.State.purchasing(
             wallet,

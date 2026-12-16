@@ -179,17 +179,24 @@ public final class BillingMachine {
             _ productID: String
         ) async throws -> PurchaseOutcome
         public var restore: @MainActor () async throws -> Wallet
+        public var observeTransactions: @MainActor (
+            _ onVerified: @escaping @MainActor (Purchase, Wallet) -> Void
+        ) async -> Void
 
         public init(
             load: @escaping @MainActor () async throws -> (Wallet, [Product]),
             purchase: @escaping @MainActor (
                 _ productID: String
             ) async throws -> PurchaseOutcome,
-            restore: @escaping @MainActor () async throws -> Wallet
+            restore: @escaping @MainActor () async throws -> Wallet,
+            observeTransactions: @escaping @MainActor (
+                _ onVerified: @escaping @MainActor (Purchase, Wallet) -> Void
+            ) async -> Void = { _ in }
         ) {
             self.load = load
             self.purchase = purchase
             self.restore = restore
+            self.observeTransactions = observeTransactions
         }
     }
 
@@ -197,6 +204,7 @@ public final class BillingMachine {
 
     private let actors: Actors
     private var task: Task<Void, Never>?
+    private var transactionTask: Task<Void, Never>?
 
     public init(actors: Actors) {
         self.actors = actors
@@ -212,6 +220,16 @@ public final class BillingMachine {
         state = transition.state
         if let effect = transition.effect {
             run(effect)
+        }
+    }
+
+    public func startTransactionUpdates() {
+        guard transactionTask == nil else { return }
+        transactionTask = Task { [weak self] in
+            guard let self else { return }
+            await self.actors.observeTransactions { [weak self] purchase, wallet in
+                self?.send(.purchaseCompleted(purchase, wallet))
+            }
         }
     }
 
@@ -231,7 +249,9 @@ public final class BillingMachine {
                 state: .purchasing(wallet, products, productID),
                 effect: .purchase(productID)
             )
-        case let (.purchasing(_, products, _), .purchaseCompleted(_, wallet)):
+        case let (.purchasing(_, products, _), .purchaseCompleted(_, wallet)),
+             let (.ready(_, products), .purchaseCompleted(_, wallet)),
+             let (.pending(_, products, _), .purchaseCompleted(_, wallet)):
             return Transition(state: .ready(wallet, products))
         case let (.purchasing(wallet, products, _), .purchasePending(productID)):
             return Transition(state: .pending(wallet, products, productID))
@@ -444,6 +464,33 @@ extension BillingMachine.Actors {
                     )
                 }
                 return wallet
+            },
+            observeTransactions: { onVerified in
+                for await result in StoreKit.Transaction.updates {
+                    guard let transaction = try? result.payloadValue,
+                          BillingMachine.productIDs.contains(
+                            transaction.productID
+                          )
+                    else {
+                        continue
+                    }
+                    guard let response = try? await transport.perform(
+                        .billingPurchaseVerify(
+                            .apple(
+                                productID: transaction.productID,
+                                transactionID: String(transaction.id)
+                            )
+                        ),
+                        userID: userID
+                    ),
+                        case let .billingPurchaseCompleted(purchase, wallet) =
+                            response
+                    else {
+                        continue
+                    }
+                    await transaction.finish()
+                    onVerified(purchase, wallet)
+                }
             }
         )
     }
