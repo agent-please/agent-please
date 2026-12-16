@@ -51,6 +51,9 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
   once on the test device under Settings → Developer → Sandbox Apple Account;
   do not use a personal Apple ID for purchase testing. The local StoreKit test
   does not need this account.
+- TestFlight build 22 was uploaded on 2026-12-16 with the matching WebRTC
+  dSYM. The `Agent Please Internal` group has access to all builds, so it will
+  appear there after Apple finishes processing.
 
 ## Google Play
 
