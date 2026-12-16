@@ -220,7 +220,7 @@ public final class BillingMachine {
         on event: Event
     ) -> Transition {
         switch (state, event) {
-        case (.idle, .appeared), (.failed, .appeared):
+        case (.idle, .appeared), (.failed, .appeared), (.ready, .appeared):
             return Transition(state: .loading, effect: .load)
         case let (.loading, .loadCompleted(wallet, products)):
             return Transition(state: .ready(wallet, products))

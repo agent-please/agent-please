@@ -50,6 +50,17 @@ class BillingMachineTest {
     }
 
     @Test
+    fun refreshesWhenReadyScreenAppears() {
+        val transition = BillingMachine.transition(
+            BillingMachine.State.Ready(wallet, products),
+            BillingMachine.Event.Appeared
+        )
+
+        assertEquals(BillingMachine.State.Loading, transition.state)
+        assertEquals(BillingMachine.Effect.Load, transition.effect)
+    }
+
+    @Test
     fun loadsIntoReadyState() {
         val transition = BillingMachine.transition(
             BillingMachine.State.Loading,

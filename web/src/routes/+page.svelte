@@ -12,6 +12,7 @@
     capabilityStatusLabels,
     marketingSite,
   } from "#lib/marketingContent.js";
+  import CreditsCounter from "./_components/CreditsCounter.svelte";
   import { homeSessionMachine } from "./_components/HomeSessionMachine.js";
   import { conversationHistoryMachine } from "./(app)/conversations/ConversationHistoryMachine.js";
   import type { PageProps } from "./$types";
@@ -90,7 +91,10 @@
   <AppShell user={currentUser}>
     <section class="home-hero" aria-labelledby="home-heading">
       <div>
-        <p class="eyebrow">Home</p>
+        <div class="home-heading-row">
+          <p class="eyebrow">Home</p>
+          <CreditsCounter user={currentUser} />
+        </div>
         <h1 id="home-heading">Welcome, {currentUser.displayName}</h1>
         <p class="description">
           Start a conversation, link another device, or manage this session.
@@ -507,6 +511,13 @@
     gap: 1.5rem;
     align-items: center;
     margin-bottom: 1.5rem;
+  }
+
+  .home-heading-row {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
   }
 
   .home-hero .agent-p-hero {

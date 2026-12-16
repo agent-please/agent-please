@@ -43,6 +43,8 @@ Android update nudges rely on Play In-App Updates. They are available only for a
 
 **Expose a global mute control only while a conversation is active (Hard Preference).** When a live conversation continues while the user navigates elsewhere in the app, show a persistent floating mute/unmute control on non-live surfaces. Hide it on the live-conversation surface (where the primary controls already exist) and when no conversation is active; never show a disabled always-on microphone button. The control reflects the actual microphone mode and is a shortcut to the same state machine, not a second source of truth. On iOS, prefer the existing Live Activity/Dynamic Island for system-level control; on Android, the foreground-service notification is the equivalent system surface.
 
+**Return to the live UI for an ongoing conversation (Hard Rule).** A conversation-list or history entry whose id matches the active coordinator's conversation must open the live surface, not the saved-transcript detail. Mark that entry as ongoing. Opening a different conversation with Continue ends the previous live machine before starting the replacement. A child machine's initial `idle` snapshot is pre-start state, not evidence that the coordinator ended; only terminal `failed`/`ended` child states move the coordinator to its ended state. Cover the transient startup state and same-conversation reuse in coordinator tests on every platform.
+
 ## Billing and credits
 
 Paid cloud usage is prepaid. iOS uses StoreKit 2 and Android uses Google Play
@@ -66,6 +68,11 @@ the wallet.
 Product ids, store setup, verification steps, and the rate card live in
 `store/BILLING.md`. The public `/privacy` and `/terms` pages and the store
 privacy declarations must stay aligned with the billing data flow.
+
+Home surfaces show the server-owned available balance next to the home heading
+and link to billing. Native home billing machines load on first appearance and
+refresh when the home surface resumes, so a purchase completed on the billing
+screen is reflected without a manual restart.
 
 ## Voice feedback
 

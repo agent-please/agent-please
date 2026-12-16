@@ -27,9 +27,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.AgentPFace
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.BrandPrimaryButton
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.BrandSecondaryButton
-import com.atmzaiinformationtechnologyltd.agentplease.components.organisms.AgentPHero
+import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHistoryMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.liveConversationHistoryActors
@@ -46,14 +47,43 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenHistory: (String) -> Unit = {},
-    onOpenConversation: (String, ConversationRecord) -> Unit = { _, _ -> }
+    onOpenConversation: (String, ConversationRecord) -> Unit = { _, _ -> },
+    billingState: BillingMachine.State? = null,
+    onOpenBilling: () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Agent Please") }
+                title = {},
+                actions = {
+                    if (billingState != null) {
+                        val credits =
+                            when (val current = billingState) {
+                                is BillingMachine.State.Ready ->
+                                    current.wallet.availableCredits
+                                        .toString()
+                                is BillingMachine.State.Purchasing ->
+                                    current.wallet.availableCredits
+                                        .toString()
+                                is BillingMachine.State.Restoring ->
+                                    current.wallet.availableCredits
+                                        .toString()
+                                is BillingMachine.State.Pending ->
+                                    current.wallet.availableCredits
+                                        .toString()
+                                is BillingMachine.State.Failed ->
+                                    current.wallet?.availableCredits
+                                        ?.toString() ?: "—"
+                                BillingMachine.State.Idle,
+                                BillingMachine.State.Loading -> "—"
+                            }
+                        TextButton(onClick = onOpenBilling) {
+                            Text("Credits: $credits")
+                        }
+                    }
+                }
             )
         }
     ) { contentPadding ->
@@ -71,9 +101,9 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                AgentPHero(
-                    headline = "Agent Please",
-                    imageSize = 120.dp
+                AgentPFace(
+                    isSpeaking = false,
+                    size = 96.dp
                 )
                 when (state) {
                     is HomeMachine.State.SignedIn ->

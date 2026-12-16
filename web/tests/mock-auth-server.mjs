@@ -91,6 +91,43 @@ const server = http.createServer((request, response) => {
       return;
     }
 
+    if (message.type === 'billing.wallet.read') {
+      if (!authenticated) {
+        response.writeHead(401);
+        response.end('{}');
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          type: 'billing.wallet',
+          payload: {
+            wallet: {
+              availableCredits: 250,
+              starterCredits: 100,
+              starterGrantedAt: 1_000,
+              updatedAt: 2_000
+            }
+          }
+        })
+      );
+      return;
+    }
+
+    if (message.type === 'billing.history.read') {
+      if (!authenticated) {
+        response.writeHead(401);
+        response.end('{}');
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          type: 'billing.history',
+          payload: { purchases: [], sessions: [] }
+        })
+      );
+      return;
+    }
+
     response.writeHead(400);
     response.end('{}');
   });

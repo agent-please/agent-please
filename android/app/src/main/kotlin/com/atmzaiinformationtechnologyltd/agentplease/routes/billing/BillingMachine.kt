@@ -267,6 +267,8 @@ class BillingMachine(
                     }
                 is State.Ready ->
                     when (on) {
+                        Event.Appeared ->
+                            Transition(State.Loading, Effect.Load)
                         is Event.PurchaseRequested ->
                             Transition(
                                 State.Purchasing(
@@ -582,7 +584,11 @@ fun playBillingActors(
                     )
                 }
                 val purchase = purchases
-                    ?.firstOrNull { it.products.contains(productId) }
+                    ?.firstOrNull { purchase ->
+                        purchase.productsList.any {
+                            it.productId == productId
+                        }
+                    }
                     ?: throw AgentPleaseApiError(
                         statusCode = 200,
                         body = null,
@@ -629,7 +635,9 @@ fun playBillingActors(
                 if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) {
                     continue
                 }
-                val productId = purchase.products.firstOrNull()
+                val productId = purchase.productsList
+                    .firstOrNull()
+                    ?.productId
                     ?: continue
                 if (verifiedTokens.add(purchase.purchaseToken)) {
                     verifyPurchase(productId, purchase.purchaseToken)

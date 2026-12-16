@@ -126,6 +126,23 @@ public struct AgentPleaseRootView: View {
         }
     }
 
+    private func openConversation(
+        userID: String,
+        conversation: SavedConversation
+    ) {
+        if conversation.id
+            == liveConversationCoordinator.ongoingConversationID {
+            openLiveConversation(userID: userID)
+        } else {
+            navigationMachine.send(
+                .conversationDetailRequested(
+                    userID: userID,
+                    conversation: conversation
+                )
+            )
+        }
+    }
+
     private func openLiveConversation(
         userID: String,
         continuation: SavedConversation? = nil
@@ -240,6 +257,8 @@ public struct AgentPleaseRootView: View {
                     navigationMachine.send(.backRequested)
                 }
             )
+        case let .billing(userID):
+            BillingDestination(userID: userID)
         case let .deviceEnrollment(userID):
             DeviceEnrollmentScreen(
                 machine: DeviceEnrollmentMachine(userID: userID),
@@ -272,15 +291,18 @@ public struct AgentPleaseRootView: View {
                                     )
                                 },
                                 onOpenConversation: { userID, conversation in
-                                    navigationMachine.send(
-                                        .conversationDetailRequested(
-                                            userID: userID,
-                                            conversation: conversation
-                                        )
+                                    openConversation(
+                                        userID: userID,
+                                        conversation: conversation
                                     )
                                 },
                                 onSignedOut: {
                                     authMachine.send(.sessionCleared)
+                                },
+                                onOpenBilling: { userID in
+                                    navigationMachine.send(
+                                        .billingRequested(userID: userID)
+                                    )
                                 }
                             )
                         }
@@ -299,11 +321,9 @@ public struct AgentPleaseRootView: View {
                                     liveConversationCoordinator
                                         .ongoingConversationID,
                                 onOpenConversation: { conversation in
-                                    navigationMachine.send(
-                                        .conversationDetailRequested(
-                                            userID: user.id,
-                                            conversation: conversation
-                                        )
+                                    openConversation(
+                                        userID: user.id,
+                                        conversation: conversation
                                     )
                                 }
                             )
@@ -490,6 +510,22 @@ private struct RemoteAgentTab: View {
             machine: machine,
             signalingConfiguration: signalingConfiguration
         )
+    }
+}
+
+private struct BillingDestination: View {
+    @State private var machine: BillingMachine
+
+    init(userID: String) {
+        _machine = State(
+            initialValue: BillingMachine(
+                actors: .live(userID: userID)
+            )
+        )
+    }
+
+    var body: some View {
+        BillingScreen(machine: machine)
     }
 }
 

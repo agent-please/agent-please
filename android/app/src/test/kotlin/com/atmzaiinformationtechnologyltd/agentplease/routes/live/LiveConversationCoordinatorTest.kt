@@ -62,14 +62,23 @@ class LiveConversationCoordinatorTest {
 
     @Test
     fun openPresentsANewConversation() = runTest {
+        val coordinatorScope =
+            CoroutineScope(StandardTestDispatcher(testScheduler))
         val coordinator = LiveConversationCoordinator(
-            backgroundScope
+            coordinatorScope
         ) { _, _ -> machine(LiveConversationMachine.State.Idle) }
 
         val presentation =
             coordinator.send(LiveConversationCoordinator.Event.Open("user"))
 
         assertNotNull(presentation)
+        assertTrue(
+            coordinator.state.value
+                is LiveConversationCoordinator.State.Ongoing
+        )
+
+        advanceUntilIdle()
+
         assertTrue(
             coordinator.state.value
                 is LiveConversationCoordinator.State.Ongoing
@@ -100,6 +109,33 @@ class LiveConversationCoordinatorTest {
         assertTrue(state.machine === replacement)
         assertTrue(
             existing.state.value is LiveConversationMachine.State.Ended
+        )
+    }
+
+    @Test
+    fun continuingTheSameConversationReusesItsMachine() = runTest {
+        val existing = machine(listening("conversation"))
+        val coordinator = LiveConversationCoordinator(backgroundScope) { _, _ ->
+            existing
+        }
+        coordinator.send(LiveConversationCoordinator.Event.Open("user"))
+
+        val presentation = coordinator.send(
+            LiveConversationCoordinator.Event.Continue(
+                userId = "user",
+                conversationID = "conversation",
+                context = "Earlier context"
+            )
+        )
+        advanceUntilIdle()
+
+        val state = coordinator.state.value
+            as LiveConversationCoordinator.State.Ongoing
+        assertTrue(state.machine === existing)
+        assertTrue(presentation?.machine === existing)
+        assertEquals(
+            LiveConversationCoordinator.Destination.Conversation("user"),
+            presentation?.destination
         )
     }
 

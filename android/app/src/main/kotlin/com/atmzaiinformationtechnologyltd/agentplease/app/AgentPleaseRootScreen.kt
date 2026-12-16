@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -268,6 +271,23 @@ fun AgentPleaseRootRoute(
         }
     }
 
+    fun openConversation(
+        userId: String,
+        conversation: ConversationRecord
+    ) {
+        if (conversation.id == ongoingConversationId) {
+            presentLiveConversation(
+                liveConversationCoordinator.send(
+                    LiveConversationCoordinator.Event.Open(userId)
+                )
+            )
+        } else {
+            navController.navigate(
+                "conversation/$userId/${conversation.id}"
+            )
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets =
@@ -386,9 +406,10 @@ fun AgentPleaseRootRoute(
                     navController.navigate("history/$userId")
                 },
                 onOpenConversation = { userId, conversation ->
-                    navController.navigate(
-                        "conversation/$userId/${conversation.id}"
-                    )
+                    openConversation(userId, conversation)
+                },
+                                onOpenBilling = { userId ->
+                                    navController.navigate("billing/$userId")
                 },
                 onSignedOut = {
                     authMachine.send(AuthMachine.Event.SessionCleared)
@@ -444,9 +465,7 @@ fun AgentPleaseRootRoute(
                 ongoingConversationId = ongoingConversationId,
                 onBack = { navController.popBackStack() },
                 onOpenConversation = { conversation ->
-                    navController.navigate(
-                        "conversation/$userId/${conversation.id}"
-                    )
+                    openConversation(userId, conversation)
                 }
             )
         }
@@ -579,7 +598,9 @@ fun AgentPleaseRootScreen(
         String,
         ConversationRecord
     ) -> Unit = { _, _ -> },
-    previewHomeState: HomeMachine.State? = null
+    onOpenBilling: (String) -> Unit = {},
+    previewHomeState: HomeMachine.State? = null,
+    previewBillingState: BillingMachine.State? = null
 ) {
     if (previewHomeState != null) {
         HomeScreen(
@@ -590,7 +611,8 @@ fun AgentPleaseRootScreen(
             onOpenSettings = onOpenSettings,
             onOpenHistory = onOpenHistory,
             onOpenConversation = onOpenConversation,
-            modifier = modifier
+            modifier = modifier,
+            billingState = previewBillingState
         )
     } else if (authState is AuthMachine.State.Authenticated) {
         val scope = rememberCoroutineScope()
@@ -607,10 +629,49 @@ fun AgentPleaseRootScreen(
         }
         val homeState by homeMachine.state
             .collectAsStateWithLifecycle()
+        val billingActivity = LocalActivity.current
+        val billingMachine = remember(
+            authState.user.id,
+            transportActors,
+            billingActivity
+        ) {
+            billingActivity?.let { activity ->
+                BillingMachine(
+                    actors = playBillingActors(
+                        context = activity,
+                        activity = activity,
+                        transport = transportActors,
+                        userId = authState.user.id
+                    ),
+                    scope = scope
+                )
+            }
+        }
+        val billingState by
+            (billingMachine?.state
+                ?: MutableStateFlow<BillingMachine.State?>(null))
+                .collectAsStateWithLifecycle()
 
         LaunchedEffect(homeState) {
             if (homeState is HomeMachine.State.SignedOut) {
                 onSignedOut()
+            }
+        }
+        LaunchedEffect(billingMachine) {
+            billingMachine?.send(BillingMachine.Event.Appeared)
+        }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner, billingMachine) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    billingMachine?.send(
+                        BillingMachine.Event.Appeared
+                    )
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
             }
         }
 
@@ -622,7 +683,11 @@ fun AgentPleaseRootScreen(
             onOpenSettings = onOpenSettings,
             onOpenHistory = onOpenHistory,
             onOpenConversation = onOpenConversation,
-            modifier = modifier
+            modifier = modifier,
+            billingState = billingState,
+            onOpenBilling = {
+                onOpenBilling(authState.user.id)
+            }
         )
     } else {
         AuthScreen(
@@ -671,7 +736,16 @@ private fun AgentPleaseRootScreenSignedInPreview() {
             onStartLiveConversation = {},
             onOpenSettings = {},
             onSignedOut = {},
-            previewHomeState = HomeMachine.State.SignedIn(previewUser)
+            previewHomeState = HomeMachine.State.SignedIn(previewUser),
+            previewBillingState = BillingMachine.State.Ready(
+                wallet = BillingMachine.Wallet(
+                    availableCredits = 240,
+                    starterCredits = 100,
+                    starterGrantedAt = 1_000,
+                    updatedAt = 2_000
+                ),
+                products = emptyList()
+            )
         )
     }
 }

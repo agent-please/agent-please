@@ -3715,6 +3715,12 @@ function liveSnapshotIsActive(
   }
 }
 
+function liveSnapshotIsTerminal(
+  snapshot: SnapshotFrom<typeof liveConversationMachine>
+): boolean {
+  return snapshot.matches('failed') || snapshot.matches('ended');
+}
+
 export const liveConversationCoordinatorMachine = setup({
   types: {
     context: {} as LiveConversationCoordinatorContext,
@@ -3736,10 +3742,10 @@ export const liveConversationCoordinatorMachine = setup({
       event.type === 'live.snapshot' &&
       event.actor === context.actor &&
       liveSnapshotIsActive(event.snapshot),
-    isCurrentActorInactive: ({ context, event }) =>
+    isCurrentActorTerminal: ({ context, event }) =>
       event.type === 'live.snapshot' &&
       event.actor === context.actor &&
-      !liveSnapshotIsActive(event.snapshot),
+      liveSnapshotIsTerminal(event.snapshot),
     isSameConversation: ({ context, event }) =>
       event.type === 'continue' &&
       context.liveSnapshot !== null &&
@@ -3822,11 +3828,11 @@ export const liveConversationCoordinatorMachine = setup({
       on: {
         open: {
           target: 'ongoing',
-          actions: ['startNew', 'subscribeToActor', 'startSpawned']
+          actions: ['startNew', 'startSpawned', 'subscribeToActor']
         },
         continue: {
           target: 'ongoing',
-          actions: ['startNew', 'subscribeToActor', 'startSpawned']
+          actions: ['startNew', 'startSpawned', 'subscribeToActor']
         }
       }
     },
@@ -3852,8 +3858,8 @@ export const liveConversationCoordinatorMachine = setup({
             actions: [
               'endCurrent',
               'startNew',
-              'subscribeToActor',
-              'startSpawned'
+              'startSpawned',
+              'subscribeToActor'
             ]
           }
         ],
@@ -3864,8 +3870,13 @@ export const liveConversationCoordinatorMachine = setup({
             actions: 'recordSnapshot'
           },
           {
-            guard: 'isCurrentActorInactive',
+            guard: 'isCurrentActorTerminal',
             target: 'ended',
+            actions: 'recordSnapshot'
+          },
+          {
+            guard: 'isCurrentActor',
+            target: 'ongoing',
             actions: 'recordSnapshot'
           }
         ]
@@ -3882,8 +3893,8 @@ export const liveConversationCoordinatorMachine = setup({
           actions: [
             'endCurrent',
             'startNew',
-            'subscribeToActor',
-            'startSpawned'
+            'startSpawned',
+            'subscribeToActor'
           ]
         },
         'live.snapshot': [
@@ -3893,7 +3904,12 @@ export const liveConversationCoordinatorMachine = setup({
             actions: 'recordSnapshot'
           },
           {
-            guard: 'isCurrentActorInactive',
+            guard: 'isCurrentActorTerminal',
+            target: 'ended',
+            actions: 'recordSnapshot'
+          },
+          {
+            guard: 'isCurrentActor',
             target: 'ended',
             actions: 'recordSnapshot'
           }

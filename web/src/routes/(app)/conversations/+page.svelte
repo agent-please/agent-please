@@ -60,8 +60,12 @@
   {:else}
     <ul class="conversation-list">
       {#each conversations as conversation (conversation.id)}
+        {@const ongoing = conversation.id === ongoingConversationID}
         <li>
-          <a class="conversation-link" href={`/conversations/${conversation.id}`}>
+          <a
+            class="conversation-link"
+            href={ongoing ? '/live' : `/conversations/${conversation.id}`}
+          >
             <span class="conversation-title">
               {conversation.title}
               {#if conversation.id === ongoingConversationID}

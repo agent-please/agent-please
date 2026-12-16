@@ -9,8 +9,10 @@ public struct HomeScreen: View {
         SavedConversation
     ) -> Void
     private let onSignedOut: @MainActor () -> Void
+    private let onOpenBilling: @MainActor (String) -> Void
 
     @State private var historyMachine: ConversationHistoryMachine?
+    @State private var billingMachine: BillingMachine?
 
     public init(
         machine: HomeMachine,
@@ -20,21 +22,31 @@ public struct HomeScreen: View {
             String,
             SavedConversation
         ) -> Void = { _, _ in },
-        onSignedOut: @escaping @MainActor () -> Void = {}
+        onSignedOut: @escaping @MainActor () -> Void = {},
+        onOpenBilling: @escaping @MainActor (String) -> Void = { _ in }
     ) {
         self.machine = machine
         self.onStartLiveConversation = onStartLiveConversation
         self.onShowAllConversations = onShowAllConversations
         self.onOpenConversation = onOpenConversation
         self.onSignedOut = onSignedOut
+        self.onOpenBilling = onOpenBilling
+    }
+
+    private var trailingToolbarPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarTrailing
+        #else
+        .automatic
+        #endif
     }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                AgentPHero(
-                    headline: "Agent Please",
-                    imageSize: 120
+                AgentPFace(
+                    isSpeaking: false,
+                    size: 96
                 )
 
                 stateContent
@@ -44,7 +56,34 @@ public struct HomeScreen: View {
             .frame(maxWidth: .infinity)
         }
         .background { BrandTheme.pageBackground.ignoresSafeArea() }
-        .navigationTitle("Agent Please")
+        .navigationTitle("")
+        .toolbar(content: {
+            ToolbarItem(placement: trailingToolbarPlacement) {
+                if let billingMachine {
+                    Button {
+                        if case let .signedIn(user) = machine.state {
+                            onOpenBilling(user.id)
+                        }
+                    } label: {
+                        switch billingMachine.state {
+                        case let .ready(wallet, _),
+                             let .purchasing(wallet, _, _),
+                             let .restoring(wallet, _),
+                             let .pending(wallet, _, _):
+                            Text("Credits: \(wallet.availableCredits)")
+                        case let .failed(wallet, _, _):
+                            Text(
+                                "Credits: "
+                                    + (wallet?.availableCredits
+                                        .description ?? "—")
+                            )
+                        case .idle, .loading:
+                            Text("Credits: —")
+                        }
+                    }
+                }
+            }
+        })
         .onChange(of: machine.state) { _, state in
             if state == .signedOut {
                 onSignedOut()
@@ -102,6 +141,16 @@ public struct HomeScreen: View {
                 )
             }
             historyMachine?.send(.appeared)
+        }
+        .task(id: user.id) {
+            let machine = BillingMachine(
+                actors: .live(userID: user.id)
+            )
+            billingMachine = machine
+            machine.send(.appeared)
+        }
+        .onAppear {
+            billingMachine?.send(.appeared)
         }
     }
 

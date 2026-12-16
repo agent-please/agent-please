@@ -117,6 +117,36 @@ describe('live conversation coordinator', () => {
     ).toBe(actor);
   });
 
+  test('opening never exposes a transient ended state', async () => {
+    const { coordinator } = harness();
+    const states: string[] = [];
+    coordinator.subscribe((state) => states.push(state.value));
+
+    coordinator.send({ type: 'open' });
+
+    await waitFor(coordinator, (state) =>
+      state.matches('ongoing')
+    );
+    expect(states).not.toContain('ended');
+  });
+
+  test('child termination ends the coordinator and session end clears it', async () => {
+    const { coordinator } = harness();
+    coordinator.send({ type: 'open' });
+    const actor = await makeListening(coordinator);
+
+    actor.send({ type: 'conversation.end' });
+    await waitFor(coordinator, (state) => state.matches('ended'));
+    expect(
+      coordinator.getSnapshot().context.liveSnapshot?.matches('ended')
+    ).toBe(true);
+
+    coordinator.send({ type: 'session.ended' });
+    await waitFor(coordinator, (state) => state.matches('idle'));
+    expect(coordinator.getSnapshot().context.actor).toBeNull();
+    expect(coordinator.getSnapshot().context.liveSnapshot).toBeNull();
+  });
+
   test('continuing another conversation ends the previous actor', async () => {
     const { coordinator } = harness();
     coordinator.send({ type: 'open' });

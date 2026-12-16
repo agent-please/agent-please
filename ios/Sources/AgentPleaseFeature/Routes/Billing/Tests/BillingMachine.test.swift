@@ -53,6 +53,17 @@ struct BillingMachineTests {
     }
 
     @Test
+    func refreshesWhenReadyScreenAppears() {
+        let transition = BillingMachine.transition(
+            from: .ready(wallet, products),
+            on: .appeared
+        )
+
+        #expect(transition.state == .loading)
+        #expect(transition.effect == .load)
+    }
+
+    @Test
     func loadsIntoReadyState() {
         let transition = BillingMachine.transition(
             from: .loading,

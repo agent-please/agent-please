@@ -21,6 +21,7 @@ public final class AppNavigationMachine {
             userID: String,
             conversation: SavedConversation
         )
+        case billing(userID: String)
         case deviceEnrollment(userID: String)
     }
 
@@ -42,6 +43,7 @@ public final class AppNavigationMachine {
             userID: String,
             conversation: SavedConversation
         )
+        case billingRequested(userID: String)
         case deviceEnrollmentRequested(userID: String)
         case backRequested
         case pathChanged([Destination])
@@ -129,6 +131,14 @@ public final class AppNavigationMachine {
                             conversation: conversation
                         )
                     ]
+                )
+            )
+        case let (.active(selectedTab, path),
+                  .billingRequested(userID)):
+            Transition(
+                state: .active(
+                    selectedTab: selectedTab,
+                    path: path + [.billing(userID: userID)]
                 )
             )
         case let (.active(selectedTab, path),

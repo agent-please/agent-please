@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -4469,7 +4470,10 @@ class LiveConversationCoordinator(
                         LiveConversationMachine.Event.EndRequested
                     )
                 is Effect.Observe -> observe(effect.machine)
-                is Effect.Dispose -> effect.machine.dispose()
+                is Effect.Dispose -> {
+                    observationJob?.cancel()
+                    effect.machine.dispose()
+                }
             }
         }
         return transition.presentation
@@ -4543,6 +4547,7 @@ class LiveConversationCoordinator(
                                 ),
                                 effects = listOf(
                                     Effect.End(from.machine),
+                                    Effect.Dispose(from.machine),
                                     Effect.Observe(machine)
                                 ),
                                 presentation = Presentation(
@@ -4669,7 +4674,7 @@ class LiveConversationCoordinator(
     private fun observe(machine: LiveConversationMachine) {
         observationJob?.cancel()
         observationJob = scope.launch {
-            machine.state.collect { childState ->
+            machine.state.drop(1).collect { childState ->
                 send(
                     Event.MachineStateChanged(
                         machine,
