@@ -1,10 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { createActor, fromPromise, waitFor } from 'xstate';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { User } from '../../user.js';
 import {
   billingMachine,
+  fetchAppleTransaction,
   type BillingCommand,
   type BillingResult
 } from './billingMachine.js';
@@ -109,6 +110,71 @@ function chargeCommand(
     ...overrides
   };
 }
+
+function signedTransaction(transactionId: string): string {
+  const payload = btoa(JSON.stringify({ transactionId }))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  return `header.${payload}.signature`;
+}
+
+describe('Apple transaction lookup', () => {
+  test.each([401, 404])(
+    'falls back to sandbox when production returns HTTP %i',
+    async (status) => {
+      const requestedHosts: string[] = [];
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const host = new URL(String(input)).hostname;
+        requestedHosts.push(host);
+        if (host === 'api.storekit.itunes.apple.com') {
+          return new Response('production unavailable', { status });
+        }
+        return Response.json({
+          signedTransactionInfo: signedTransaction('apple-transaction')
+        });
+      });
+
+      try {
+        const transaction = await fetchAppleTransaction(
+          { BILLING_APPLE_ENVIRONMENT: 'production' } as never,
+          'token',
+          'apple-transaction'
+        );
+
+        expect(transaction.transactionId).toBe('apple-transaction');
+        expect(requestedHosts).toEqual([
+          'api.storekit.itunes.apple.com',
+          'api.storekit-sandbox.itunes.apple.com'
+        ]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  test('does not query sandbox after a successful production lookup', async () => {
+    const requestedHosts: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      requestedHosts.push(new URL(String(input)).hostname);
+      return Response.json({
+        signedTransactionInfo: signedTransaction('apple-transaction')
+      });
+    });
+
+    try {
+      await fetchAppleTransaction(
+        { BILLING_APPLE_ENVIRONMENT: 'production' } as never,
+        'token',
+        'apple-transaction'
+      );
+
+      expect(requestedHosts).toEqual(['api.storekit.itunes.apple.com']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe('billing machine', () => {
   test('grants the one-time starter credit on the first wallet read', async () => {

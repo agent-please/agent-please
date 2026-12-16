@@ -160,7 +160,7 @@ type SessionReceiptRow = {
   refunded_at: number | null;
 };
 
-type AppleTransaction = {
+export type AppleTransaction = {
   transactionId?: string;
   bundleId?: string;
   productId?: string;
@@ -406,6 +406,54 @@ async function appleServerToken(
     textEncoder.encode(signingInput)
   );
   return `${signingInput}.${base64UrlEncode(signature)}`;
+}
+
+export async function fetchAppleTransaction(
+  environment: WorkerEnvironment,
+  token: string,
+  transactionId: string
+): Promise<AppleTransaction> {
+  // ! App Review and TestFlight transact in Sandbox, and production returns 401
+  // ! until the app is approved. Fall back only for those lookup failures.
+  const productionHost = 'https://api.storekit.itunes.apple.com';
+  const sandboxHost = 'https://api.storekit-sandbox.itunes.apple.com';
+  const useSandboxOnly =
+    environment.BILLING_APPLE_ENVIRONMENT?.trim() === 'sandbox';
+  const hosts = useSandboxOnly
+    ? [sandboxHost]
+    : [productionHost, sandboxHost];
+  const failures: string[] = [];
+
+  for (const [index, host] of hosts.entries()) {
+    const response = await fetch(
+      `${host}/inApps/v1/transactions/${encodeURIComponent(transactionId)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const responseText = await response.text();
+    if (response.ok) {
+      const body = JSON.parse(responseText) as {
+        signedTransactionInfo?: string;
+      };
+      if (!body.signedTransactionInfo) {
+        throw new Error(
+          'Apple transaction lookup returned no signed transaction.'
+        );
+      }
+      // * The lookup is authenticated by our App Store Server API JWT and HTTPS.
+      return decodeJwsPayload<AppleTransaction>(body.signedTransactionInfo);
+    }
+
+    failures.push(
+      `${new URL(host).hostname} returned HTTP ${response.status}: ${responseText}`
+    );
+    const canFallBack =
+      !useSandboxOnly &&
+      index === 0 &&
+      (response.status === 401 || response.status === 404);
+    if (!canFallBack) break;
+  }
+
+  throw new Error(`Apple transaction lookup failed: ${failures.join('; ')}`);
 }
 
 async function googleAccessToken(
@@ -784,32 +832,11 @@ export const billingMachine = setup({
           input.environment,
           command.currentTime
         );
-        const host =
-          input.environment.BILLING_APPLE_ENVIRONMENT === 'sandbox'
-            ? 'https://api.storekit-sandbox.itunes.apple.com'
-            : 'https://api.storekit.itunes.apple.com';
-        const response = await fetch(
-          `${host}/inApps/v1/transactions/${encodeURIComponent(command.purchase.transactionId)}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-        const responseText = await response.text();
-        if (!response.ok) {
-          throw new Error(
-            `Apple transaction lookup failed with HTTP ${response.status}: ${responseText}`
-          );
-        }
-        const body = JSON.parse(responseText) as {
-          signedTransactionInfo?: string;
-        };
-        if (!body.signedTransactionInfo) {
-          throw new Error(
-            'Apple transaction lookup returned no signed transaction.'
-          );
-        }
-        // * The lookup is authenticated by our App Store Server API JWT and HTTPS.
         return {
-          appleTransaction: decodeJwsPayload<AppleTransaction>(
-            body.signedTransactionInfo
+          appleTransaction: await fetchAppleTransaction(
+            input.environment,
+            token,
+            command.purchase.transactionId
           )
         };
       }
@@ -972,32 +999,11 @@ export const billingMachine = setup({
           input.environment,
           command.currentTime
         );
-        const host =
-          input.environment.BILLING_APPLE_ENVIRONMENT === 'sandbox'
-            ? 'https://api.storekit-sandbox.itunes.apple.com'
-            : 'https://api.storekit.itunes.apple.com';
-        const response = await fetch(
-          `${host}/inApps/v1/transactions/${encodeURIComponent(command.externalId)}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-        const responseText = await response.text();
-        if (!response.ok) {
-          throw new Error(
-            `Apple transaction lookup failed with HTTP ${response.status}: ${responseText}`
-          );
-        }
-        const body = JSON.parse(responseText) as {
-          signedTransactionInfo?: string;
-        };
-        if (!body.signedTransactionInfo) {
-          throw new Error(
-            'Apple transaction lookup returned no signed transaction.'
-          );
-        }
-        // * The lookup is authenticated by our App Store Server API JWT and HTTPS.
         return {
-          appleTransaction: decodeJwsPayload<AppleTransaction>(
-            body.signedTransactionInfo
+          appleTransaction: await fetchAppleTransaction(
+            input.environment,
+            token,
+            command.externalId
           )
         };
       }

@@ -30,8 +30,11 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
   The private key, issuer, and key id are stored as
   `BILLING_APPLE_PRIVATE_KEY`, `BILLING_APPLE_ISSUER_ID`, and
   `BILLING_APPLE_KEY_ID` in the production Worker secrets.
-- Set `BILLING_APPLE_ENVIRONMENT=production` in production; use `sandbox` for
-  sandbox verification.
+- Set `BILLING_APPLE_ENVIRONMENT=production` in production. A production
+  lookup falls back to Sandbox on HTTP 401/404 because Apple returns 401 until
+  the app is approved and App Review/TestFlight use Sandbox transactions. Set
+  `sandbox` only on a dedicated test deployment that must never query
+  production.
 - App Store Server Notifications V2 is configured for both production and
   sandbox at `https://api.agentp.lease/billing/apple/notifications`.
 - The app finishes a transaction only after the Worker verifies and credits it.
@@ -62,7 +65,8 @@ starter grant is 100 credits once per account (`BILLING_STARTER_CREDITS`).
 - [x] Products exist in App Store Connect and Play Console with the exact ids.
 - [x] Apple In-App Purchase key and Google service account are stored in the
       production Worker secrets.
-- [ ] The App Store Connect Paid Apps Agreement is active.
+- [x] The App Store Connect Paid Apps Agreement is active, with the Mashreq
+      AED bank account and US tax forms also active.
 - [x] The RTDN topic, push subscription, and Google-managed publisher grant are
       configured.
 - [ ] Sandbox and license-test purchases each grant the expected credits once.
