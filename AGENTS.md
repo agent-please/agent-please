@@ -80,9 +80,39 @@ screen is reflected without a manual restart.
 
 Users can report bugs, request features, or give general feedback from a live conversation. The agent calls the `submit_feedback` tool with a kind, short title, and detailed description; the client opens a native/web confirmation form, submits `feedback.submitted` through the authenticated user transition, and returns the tool response to the provider. The Worker creates the GitHub issue server-side through GitHub's hosted MCP server (`issue_write` in the issues toolset) with a GitHub App installation token scoped to Issues write on the configured repository and returns `issueNumber`/`issueUrl`; clients never see the credential. Each submission gets a random support reference that appears in the public issue and in structured server logs alongside the user id, issue number, and kind; the public issue never includes the raw user id. `GITHUB_ISSUE_REPOSITORY` defaults to the public `agent-please/agent-please` repository, so every confirmation surface must warn users not to include sensitive information. `feedbackTool.ts` is the shared live-agent tool declaration (`submit_feedback`) consumed by Vertex and Azure session setup and mirrored by the native/AWS client transports. Clients confirm the kind and collected text before submitting. The form is also available from the live controls when the agent does not call the tool.
 
-## Device-side web search
+## Local-first orchestration and web search
 
-**Device-side agent actions (Hard Preference).** Execute actions the agent
+**Local-first orchestration and tool execution (Hard Preference).** Keep task
+orchestration, state, correlation, cancellation, result processing, and tool
+execution on the user's device whenever practical. Remote models remain the
+default for reasoning and speech because they are currently stronger than local
+models; remote inference does not imply remote orchestration or tool execution.
+When the current device cannot perform a tool call—for example because of
+browser CORS or sandbox limits, or a mobile OS capability gap—delegate it to a
+capable enrolled device, normally the user's desktop, over direct device
+transport. Reach for a remote machine only when local execution is impossible
+or impractical, and use the Durable Object only for identity, enrollment, and
+signaling. Server-side calls remain appropriate for trusted service operations
+that require server-held credentials, such as feedback, billing, and session
+setup.
+
+**Voice remains conversational while tools run (Target Architecture).** Model
+tool calls as asynchronous tasks with explicit states, correlation IDs,
+timeouts, cancellation, and stale-result protection. The voice model handles
+audio and short acknowledgements while tasks execute; it processes simple
+results and delegates multi-step work to the thinking model or orchestrator.
+Provider adapters must preserve this behavior even when the realtime protocol
+requires a tool response before the next model generation. Stop must cancel the
+task and its child operations, not only audio.
+
+Current native `web_search` executes asynchronously on-device, but the live
+voice path still returns the completed result directly to the provider; the
+general task orchestrator and live-voice delegation to an enrolled desktop are
+not yet implemented.
+
+### Device-side web search
+
+**On-device web retrieval (Hard Preference).** Execute actions the agent
 performs on the user's behalf—web search, browsing, and other tool execution—on
 the user's device whenever practical. Outbound requests then originate from the
 user's network and appear to providers as ordinary user traffic, avoiding a
