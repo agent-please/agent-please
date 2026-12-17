@@ -25,7 +25,7 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
-export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1';
+export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1.1';
 
 const AZURE_PROVIDER: LiveProvider = 'azure-gpt-live';
 

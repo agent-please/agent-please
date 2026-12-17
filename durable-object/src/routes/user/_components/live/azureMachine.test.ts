@@ -161,7 +161,7 @@ describe('Azure GPT Live sessions', () => {
     };
     expect(requestBody).toMatchObject({
       session: {
-        model: 'gpt-live-1',
+        model: 'gpt-live-1.1',
         delegation: { type: 'client' },
         audio: {
           output: {

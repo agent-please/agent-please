@@ -156,6 +156,16 @@ the system permission dialog and uses the debug-only
 `ScreenCaptureTestActivity`; no signing-in is required. The debug APK is
 `app/build/outputs/apk/debug/app-debug.apk`.
 
+**Play Billing testing (Hard Rule).** A sideloaded debug build can make Play
+purchases only when the Google account used for billing is a license tester in
+Play Console (`Setup > License testing`). Otherwise Play shows "This version of
+the application is not configured for billing through Google Play" and the
+purchase cannot start. With multiple Google accounts, Play uses the account
+that downloaded the app, or the first account when the app was sideloaded.
+Confirm the Play Store account via its profile UI; do not guess. For end-to-end
+distribution testing, install the signed build from the internal testing track
+instead of ADB. See [Google's billing test setup](https://developer.android.com/google/play/billing/test/setup).
+
 **Zero warnings and errors is required on every change.** Run
 `mise run agent-please-android-checks` (which also runs `lintDebug`) before
 considering work complete, and fix every Kotlin, lint, and generated-code
