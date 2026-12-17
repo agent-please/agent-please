@@ -7,7 +7,10 @@ on:
       - "android/**"
       - "ios/**"
       - "apple-transport/**"
+      - "mise/**"
+      - "mise.toml"
       - "VERSION"
+      - ".github/workflows/release-internal.yml"
       - "!**/*.md"
   workflow_dispatch:
 
