@@ -20,9 +20,9 @@ struct SearchMachineTests {
     ]
 
     @Test
-    func parsesOrganicResultsAndSkipsAds() {
-        let results = SearchTransport.parseDuckDuckGoResults(
-            html: searchResultsHTML
+    func parsesExtractedResultsAndDropsIncompleteEntries() {
+        let results = SearchTransport.parseResults(
+            json: searchResultsJSON
         )
 
         #expect(results.count == 2)
@@ -76,7 +76,10 @@ struct SearchMachineTests {
 
         #expect(
             transition.snapshot.state
-                == .failed(message: "The search query was empty.")
+                == .failed(
+                    message: "The search query was empty.",
+                    searchURL: nil
+                )
         )
         guard case let .respond(response) = transition.effect else {
             Issue.record("Expected a tool response")
@@ -131,12 +134,19 @@ struct SearchMachineTests {
         )
         let transition = SearchMachine.transition(
             requested.snapshot,
-            on: .failed(toolCall, "DuckDuckGo returned HTTP 503.")
+            on: .failed(
+                toolCall,
+                "DuckDuckGo returned HTTP 503.",
+                URL(string: "https://duckduckgo.com")
+            )
         )
 
         #expect(
             transition.snapshot.state
-                == .failed(message: "DuckDuckGo returned HTTP 503.")
+                == .failed(
+                    message: "DuckDuckGo returned HTTP 503.",
+                    searchURL: URL(string: "https://duckduckgo.com")
+                )
         )
         guard case let .respond(response) = transition.effect else {
             Issue.record("Expected a tool response")
@@ -171,7 +181,7 @@ struct SearchMachineTests {
     }
 
     @Test
-    func liveDuckDuckGoReturnsResults() async throws {
+    func liveWebSearchReturnsResults() async throws {
         guard
             ProcessInfo.processInfo.environment[
                 "RUN_LIVE_SEARCH_TEST"
@@ -179,11 +189,22 @@ struct SearchMachineTests {
         else {
             return
         }
-        let results = try await SearchTransport.live().search(
-            "latest stable Swift version"
-        )
-        print("LIVE_SEARCH_RESULTS: \(results)")
-        #expect(!results.isEmpty)
+        var successfulEngines = 0
+        for engine in SearchEngine.allCases {
+            do {
+                let results =
+                    try await SearchTransport.engine(engine).search(
+                        "latest stable Swift version"
+                    )
+                print("LIVE_SEARCH_RESULTS engine=\(engine): \(results)")
+                if !results.isEmpty {
+                    successfulEngines += 1
+                }
+            } catch {
+                print("LIVE_SEARCH_FAILURE engine=\(engine): \(error)")
+            }
+        }
+        #expect(successfulEngines > 0)
     }
 
     private func responsePayload(
@@ -199,26 +220,23 @@ struct SearchMachineTests {
         return payload
     }
 
-    private let searchResultsHTML = #"""
-    <html><body>
-      <div class="result results_links">
-        <h2 class="result__title">
-          <a class="result__a" href="https://www.swift.org/blog/swift-6.4-released/">Swift 6.4 Released</a>
-        </h2>
-        <a class="result__snippet">Highlights include Swift Build.</a>
-      </div>
-      <div class="result result--ad">
-        <h2 class="result__title">
-          <a class="result__a" href="https://ads.example/">Advertisement</a>
-        </h2>
-        <a class="result__snippet">Sponsored result.</a>
-      </div>
-      <div class="result results_links">
-        <h2 class="result__title">
-          <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fswiftlang%2Fswift">Swift Releases</a>
-        </h2>
-        <a class="result__snippet">Swift releases on GitHub.</a>
-      </div>
-    </body></html>
+    private let searchResultsJSON = #"""
+    [
+      {
+        "title": "Swift 6.4 Released",
+        "url": "https://www.swift.org/blog/swift-6.4-released/",
+        "snippet": "Highlights include Swift Build."
+      },
+      {
+        "title": "",
+        "url": "https://ads.example/",
+        "snippet": "Incomplete result"
+      },
+      {
+        "title": "Swift Releases",
+        "url": "https://github.com/swiftlang/swift",
+        "snippet": "Swift releases on GitHub."
+      }
+    ]
     """#
 }

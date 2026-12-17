@@ -1,6 +1,11 @@
 import Foundation
 import Observation
-import SwiftSoup
+import WebKit
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 public nonisolated struct SearchResult: Codable, Equatable, Sendable,
     Identifiable
@@ -19,19 +24,200 @@ public nonisolated struct SearchResult: Codable, Equatable, Sendable,
 }
 
 public nonisolated enum SearchFailure: Error, Equatable, Sendable {
-    case blocked
-    case httpStatus(Int)
-    case invalidResponse
+    case blocked(engine: String, searchURL: URL)
+    case httpStatus(engine: String, statusCode: Int, searchURL: URL)
+    case noResults(engine: String, searchURL: URL)
+    case allEnginesFailed(searchURL: URL)
 
     public var message: String {
         switch self {
-        case .blocked:
-            "DuckDuckGo returned its bot check instead of search results."
-        case let .httpStatus(statusCode):
-            "DuckDuckGo returned HTTP \(statusCode)."
-        case .invalidResponse:
-            "DuckDuckGo returned an unreadable response."
+        case let .blocked(engine, _):
+            "\(engine) asked for human verification instead of returning results."
+        case let .httpStatus(engine, statusCode, _):
+            if statusCode > 0 {
+                "\(engine) returned HTTP \(statusCode)."
+            } else {
+                "\(engine) could not load results."
+            }
+        case let .noResults(engine, _):
+            "\(engine) did not return readable search results."
+        case .allEnginesFailed:
+            "Web search could not retrieve results from any search engine."
         }
+    }
+
+    public var searchURL: URL {
+        switch self {
+        case let .blocked(_, searchURL),
+             let .httpStatus(_, _, searchURL),
+             let .noResults(_, searchURL),
+             let .allEnginesFailed(searchURL):
+            searchURL
+        }
+    }
+}
+
+public nonisolated enum SearchEngine: String, CaseIterable, Sendable {
+    case bing
+    case duckDuckGo
+    case google
+    case brave
+
+    public var displayName: String {
+        switch self {
+        case .bing:
+            "Bing"
+        case .duckDuckGo:
+            "DuckDuckGo"
+        case .google:
+            "Google"
+        case .brave:
+            "Brave"
+        }
+    }
+
+    public func searchURL(query: String) -> URL {
+        let encodedQuery =
+            query.addingPercentEncoding(
+                withAllowedCharacters: .urlQueryAllowed
+            ) ?? ""
+        let urlString: String
+        switch self {
+        case .bing:
+            urlString =
+                "https://www.bing.com/search?q=\(encodedQuery)"
+        case .duckDuckGo:
+            urlString =
+                "https://duckduckgo.com/?q=\(encodedQuery)&ia=web"
+        case .google:
+            urlString =
+                "https://www.google.com/search?q=\(encodedQuery)&hl=en"
+        case .brave:
+            urlString =
+                "https://search.brave.com/search?q=\(encodedQuery)"
+        }
+        return URL(string: urlString)!
+    }
+
+    public var readySelector: String {
+        switch self {
+        case .bing:
+            "li.b_algo"
+        case .duckDuckGo:
+            "[data-testid=result]"
+        case .google:
+            "div.MjjYud"
+        case .brave:
+            "[data-type=web]"
+        }
+    }
+
+    public var extractionScript: String {
+        let rootSelector: String
+        let snippetSelector: String
+        switch self {
+        case .bing:
+            rootSelector = "li.b_algo"
+            snippetSelector = ".b_caption p"
+        case .duckDuckGo:
+            rootSelector = "[data-testid=result]"
+            snippetSelector = "[data-testid=result-snippet]"
+        case .google:
+            rootSelector = "div.MjjYud"
+            snippetSelector = ".VwiC3b"
+        case .brave:
+            rootSelector = "[data-type=web]"
+            snippetSelector = ".snippet-description"
+        }
+        return """
+        (() => {
+          const rootSelector = "\(rootSelector)";
+          const snippetSelector = "\(snippetSelector)";
+          const text = (element) =>
+            (element?.innerText || element?.textContent || "").trim();
+          const citeToURL = (cite) => {
+            const displayURL = cite
+              .replace(/\\s*›\\s*/g, "/")
+              .replace(/\\s+/g, "");
+            return displayURL.startsWith("http")
+              ? displayURL
+              : `https://${displayURL}`;
+          };
+          const normalize = (href) => {
+            try {
+              const url = new URL(href, document.baseURI);
+              if (url.hostname.endsWith("duckduckgo.com")
+                  && url.pathname === "/l/") {
+                return url.searchParams.get("uddg") || url.href;
+              }
+              if (url.hostname.endsWith("google.com")
+                  && url.pathname === "/url") {
+                return url.searchParams.get("q")
+                  || url.searchParams.get("url")
+                  || url.href;
+              }
+              return url.href;
+            } catch {
+              return href;
+            }
+          };
+          const results = [];
+          for (const root of document.querySelectorAll(rootSelector)) {
+            const lines = text(root)
+              .split("\\n")
+              .map(line => line.trim())
+              .filter(Boolean);
+            const cite = text(root.querySelector("cite"));
+            const urlIndex = lines.findIndex(line =>
+              line.includes("›") || line.startsWith("http")
+            );
+            const urlLine = urlIndex >= 0 ? lines[urlIndex] : "";
+            const linkURL = normalize(
+              root.querySelector("a[href]")?.href || ""
+            );
+            const linkHost = (() => {
+              try {
+                return new URL(linkURL).hostname;
+              } catch {
+                return "";
+              }
+            })();
+            const searchHosts = [
+              "bing.com",
+              "duckduckgo.com",
+              "google.com",
+              "search.brave.com",
+            ];
+            const isDirectLink = linkURL && !searchHosts.some(host =>
+              linkHost === host || linkHost.endsWith(`.${host}`)
+            );
+            const url = isDirectLink
+              ? linkURL
+              : (cite
+                  ? citeToURL(cite)
+                  : (urlLine ? citeToURL(urlLine) : linkURL));
+            const title = (urlIndex >= 0
+              ? lines.slice(urlIndex + 1)
+              : lines
+            ).find(line => line && line !== url
+              && !line.includes("›")) || "";
+            const titleIndex = lines.indexOf(title);
+            const snippet = text(root.querySelector(snippetSelector))
+              || lines.slice(
+                  titleIndex >= 0 ? titleIndex + 1 : 1
+                ).join(" ").slice(0, 300);
+            if (title && url
+                && title.length <= 200
+                && !url.includes("google.com/search?")) {
+              results.push({ title, url, snippet });
+            }
+            if (results.length >= 5) {
+              break;
+            }
+          }
+          return JSON.stringify(results);
+        })()
+        """
     }
 }
 
@@ -46,128 +232,290 @@ public nonisolated struct SearchTransport: Sendable {
 
     public static func live() -> SearchTransport {
         SearchTransport { query in
-            try await duckDuckGoSearch(query)
+            try await WebViewSearchEngine.search(
+                query,
+                engines: SearchEngine.allCases
+            )
         }
     }
 
-    private static func duckDuckGoSearch(
-        _ query: String
-    ) async throws -> [SearchResult] {
-        let url = URL(string: "https://html.duckduckgo.com/html/")!
-        // * DuckDuckGo returns a 202 bot challenge for GETs and
-        // some mobile browser user agents. A POST with mobile Safari's
-        // user agent is the device-side request that returns results.
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 15
-        request.setValue(
-            "application/x-www-form-urlencoded",
-            forHTTPHeaderField: "Content-Type"
-        )
-        request.setValue(
-            "text/html,application/xhtml+xml",
-            forHTTPHeaderField: "Accept"
-        )
-        request.setValue(
-            safariUserAgent,
-            forHTTPHeaderField: "User-Agent"
-        )
-
-        var allowedCharacters = CharacterSet.alphanumerics
-        allowedCharacters.insert(charactersIn: "-._~")
-        let encodedQuery =
-            query.addingPercentEncoding(
-                withAllowedCharacters: allowedCharacters
-            ) ?? ""
-        request.httpBody = Data("q=\(encodedQuery)".utf8)
-
-        let (data, response) = try await URLSession.shared.data(
-            for: request
-        )
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw SearchFailure.invalidResponse
-        }
-        let html = String(decoding: data, as: UTF8.self)
-        if httpResponse.statusCode == 202
-            || html.localizedCaseInsensitiveContains(
-                "complete the following challenge"
+    static func engine(_ engine: SearchEngine) -> SearchTransport {
+        SearchTransport { query in
+            try await WebViewSearchEngine.search(
+                query,
+                engines: [engine]
             )
-            || html.localizedCaseInsensitiveContains(
-                "bots use DuckDuckGo"
-            )
-        {
-            throw SearchFailure.blocked
         }
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            throw SearchFailure.httpStatus(httpResponse.statusCode)
-        }
-        return parseDuckDuckGoResults(html: html)
     }
 
-    private static let safariUserAgent =
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) "
-        + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 "
-        + "Mobile/15E148 Safari/604.1"
-
-    public static func parseDuckDuckGoResults(
-        html: String,
-        limit: Int = 5
-    ) -> [SearchResult] {
-        guard let document = try? SwiftSoup.parse(html) else {
+    public static func parseResults(json: String) -> [SearchResult] {
+        guard
+            let data = json.data(using: .utf8),
+            let rawResults = try? JSONSerialization.jsonObject(
+                with: data
+            ) as? [[String: Any]]
+        else {
             return []
         }
-        let elements =
-            (try? document.select("div.result:not(.result--ad)").array())
-            ?? []
-        var results: [SearchResult] = []
-        for element in elements {
+        return rawResults.compactMap { result in
             guard
-                let anchor = try? element.select("a.result__a").first(),
-                let title = try? anchor.text(),
-                let rawURL = try? anchor.attr("href"),
+                let title = result["title"] as? String,
+                let url = result["url"] as? String,
                 !title.trimmingCharacters(in: .whitespacesAndNewlines)
                     .isEmpty,
-                !rawURL.isEmpty
+                !url.isEmpty
             else {
-                continue
+                return nil
             }
-            let snippet =
-                (try? element.select(
-                    "a.result__snippet, .result__snippet"
-                ).first()?.text()) ?? ""
-            results.append(
-                SearchResult(
-                    title: title.trimmingCharacters(
-                        in: .whitespacesAndNewlines
-                    ),
-                    url: normalizeResultURL(rawURL),
-                    snippet: snippet.trimmingCharacters(
-                        in: .whitespacesAndNewlines
-                    )
-                )
+            return SearchResult(
+                title: title.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                ),
+                url: url,
+                snippet: (result["snippet"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
             )
-            if results.count == limit {
-                break
+        }
+    }
+}
+
+@MainActor
+private final class WebViewSearchEngine: NSObject, WKNavigationDelegate {
+    private let engine: SearchEngine
+    private let webView: WKWebView
+    private var hostWindow: AnyObject?
+    private var didFinishNavigation = false
+    private var navigationError: Error?
+    private var httpStatusCode: Int?
+
+    private init(engine: SearchEngine) {
+        self.engine = engine
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        self.webView = WKWebView(
+            frame: CGRect(x: 0, y: 0, width: 390, height: 844),
+            configuration: configuration
+        )
+        super.init()
+        webView.navigationDelegate = self
+        webView.customUserAgent = Self.userAgent
+        #if os(iOS)
+        let window = UIWindow(
+            frame: CGRect(x: 0, y: 0, width: 390, height: 844)
+        )
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(webView)
+        self.hostWindow = window
+        #elseif os(macOS)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 390, height: 844),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView?.addSubview(webView)
+        self.hostWindow = window
+        #else
+        self.hostWindow = nil
+        #endif
+    }
+
+    static func search(
+        _ query: String,
+        engines: [SearchEngine]
+    ) async throws -> [SearchResult] {
+        var lastError: SearchFailure?
+        for engine in engines {
+            let searchURL = engine.searchURL(query: query)
+            do {
+                let results =
+                    try await WebViewSearchEngine(
+                        engine: engine
+                    ).run(query)
+                if !results.isEmpty {
+                    return results
+                }
+                lastError = .noResults(
+                    engine: engine.displayName,
+                    searchURL: searchURL
+                )
+            } catch let failure as SearchFailure {
+                lastError = failure
+            } catch {
+                lastError = .httpStatus(
+                    engine: engine.displayName,
+                    statusCode: -1,
+                    searchURL: searchURL
+                )
             }
+        }
+        throw lastError ?? .allEnginesFailed(
+            searchURL: (engines.first ?? .bing).searchURL(query: query)
+        )
+    }
+
+    private func run(_ query: String) async throws -> [SearchResult] {
+        let searchURL = engine.searchURL(query: query)
+        webView.load(URLRequest(url: searchURL))
+        try await waitForNavigation(searchURL: searchURL)
+        if let navigationError {
+            throw navigationError
+        }
+        if let httpStatusCode, !(200..<400).contains(httpStatusCode) {
+            throw SearchFailure.httpStatus(
+                engine: engine.displayName,
+                statusCode: httpStatusCode,
+                searchURL: searchURL
+            )
+        }
+        let foundResults = try await waitForResults()
+        if !foundResults {
+            if try await isChallengePage() {
+                throw SearchFailure.blocked(
+                    engine: engine.displayName,
+                    searchURL: searchURL
+                )
+            }
+            throw SearchFailure.noResults(
+                engine: engine.displayName,
+                searchURL: searchURL
+            )
+        }
+        let json = try await webView.evaluateJavaScript(
+            engine.extractionScript
+        ) as? String ?? "[]"
+        let results = SearchTransport.parseResults(json: json)
+        if results.isEmpty {
+            throw SearchFailure.noResults(
+                engine: engine.displayName,
+                searchURL: searchURL
+            )
         }
         return results
     }
 
-    private static func normalizeResultURL(_ rawURL: String) -> String {
-        let resolvedURL =
-            rawURL.hasPrefix("//") ? "https:\(rawURL)" : rawURL
-        guard
-            let components = URLComponents(string: resolvedURL),
-            components.host?.hasSuffix("duckduckgo.com") == true,
-            let redirectTarget = components.queryItems?.first(
-                where: { $0.name == "uddg" }
-            )?.value,
-            !redirectTarget.isEmpty
-        else {
-            return resolvedURL
+    private func waitForNavigation(
+        searchURL: URL
+    ) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        while !didFinishNavigation {
+            try Task.checkCancellation()
+            if ContinuousClock.now >= deadline {
+                throw SearchFailure.noResults(
+                    engine: engine.displayName,
+                    searchURL: searchURL
+                )
+            }
+            try await Task.sleep(for: .milliseconds(50))
         }
-        return redirectTarget
     }
+
+    private func waitForResults() async throws -> Bool {
+        let selector = engine.readySelector
+        for _ in 0..<48 {
+            let value = try await webView.evaluateJavaScript(
+                "document.querySelector(\(Self.quoted(selector))) !== null"
+            )
+            let found: Bool
+            if let number = value as? NSNumber {
+                found = number.boolValue
+            } else {
+                found = value as? Bool ?? false
+            }
+            if found {
+                return true
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
+    private static func quoted(_ value: String) -> String {
+        let data = try? JSONSerialization.data(
+            withJSONObject: [value]
+        )
+        let json =
+            data.flatMap { String(data: $0, encoding: .utf8) }
+            ?? "[\"\"]"
+        return String(json.dropFirst().dropLast())
+    }
+
+    private func isChallengePage() async throws -> Bool {
+        let value = try await webView.evaluateJavaScript(
+            """
+            (() => {
+              const text = (document.body?.innerText || "").toLowerCase();
+              const title = (document.title || "").toLowerCase();
+              return title.includes("captcha")
+                || title.includes("verification required")
+                || text.includes("complete the following challenge")
+                || text.includes("bots use duckduckgo")
+                || text.includes("unusual traffic")
+                || text.includes("verify you are human");
+            })()
+            """
+        ) as? Bool ?? false
+        return value
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        didFinish navigation: WKNavigation!
+    ) {
+        Task { @MainActor in
+            didFinishNavigation = true
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        didFail navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        Task { @MainActor in
+            navigationError = error
+            didFinishNavigation = true
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        Task { @MainActor in
+            navigationError = error
+            didFinishNavigation = true
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse
+    ) async -> WKNavigationResponsePolicy {
+        if let response = navigationResponse.response as? HTTPURLResponse {
+            await MainActor.run {
+                httpStatusCode = response.statusCode
+            }
+        }
+        return .allow
+    }
+
+    nonisolated func webViewWebContentProcessDidTerminate(
+        _ webView: WKWebView
+    ) {
+        Task { @MainActor in
+            navigationError = SearchFailure.allEnginesFailed(
+                searchURL: engine.searchURL(query: "")
+            )
+            didFinishNavigation = true
+        }
+    }
+
+    private static let userAgent =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) "
+        + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 "
+        + "Mobile/15E148 Safari/604.1"
 }
 
 @MainActor
@@ -181,7 +529,7 @@ public final class SearchMachine {
         case idle
         case searching(query: String)
         case showingResults(query: String, results: [SearchResult])
-        case failed(message: String)
+        case failed(message: String, searchURL: URL?)
     }
 
     public nonisolated enum Event: Equatable, Sendable {
@@ -190,7 +538,11 @@ public final class SearchMachine {
             LiveConversationMachine.ToolCall,
             [SearchResult]
         )
-        case failed(LiveConversationMachine.ToolCall, String)
+        case failed(
+            LiveConversationMachine.ToolCall,
+            String,
+            URL?
+        )
         case dismissed
         case cancelled
     }
@@ -262,7 +614,8 @@ public final class SearchMachine {
                 return Transition(
                     snapshot: Snapshot(
                         state: .failed(
-                            message: "The search query was empty."
+                            message: "The search query was empty.",
+                            searchURL: nil
                         )
                     ),
                     effect: .respond(
@@ -319,13 +672,16 @@ public final class SearchMachine {
                 )
             )
 
-        case let .failed(call, message):
+        case let .failed(call, message, searchURL):
             guard snapshot.pendingCall == call else {
                 return Transition(snapshot: snapshot)
             }
             return Transition(
                 snapshot: Snapshot(
-                    state: .failed(message: message)
+                    state: .failed(
+                        message: message,
+                        searchURL: searchURL
+                    )
                 ),
                 effect: .respond(
                     toolResponse(
@@ -358,10 +714,16 @@ public final class SearchMachine {
                 } catch is CancellationError {
                     return
                 } catch {
+                    let failure = error as? SearchFailure
                     let message =
-                        (error as? SearchFailure)?.message
-                        ?? error.localizedDescription
-                    send(.failed(call, message))
+                        failure?.message ?? error.localizedDescription
+                    send(
+                        .failed(
+                            call,
+                            message,
+                            failure?.searchURL
+                        )
+                    )
                 }
             }
         case let .respond(response):

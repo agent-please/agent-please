@@ -199,7 +199,7 @@ fun LiveConversationRoute(
     val searchMachine = remember(scope) {
         SearchMachine(
             scope = scope,
-            client = OkHttpClient()
+            context = context.applicationContext
         ) { response ->
             machine.sendToolResponse(response)
         }
@@ -476,14 +476,29 @@ private fun SearchStatusSection(state: SearchMachine.State) {
                 }
             }
         }
-        is SearchMachine.State.Failed ->
-            Text(
-                text = state.message,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+        is SearchMachine.State.Failed -> {
+            val uriHandler = LocalUriHandler.current
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = state.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (state.searchUrl != null) {
+                    TextButton(
+                        onClick = { uriHandler.openUri(state.searchUrl) }
+                    ) {
+                        Text("Open search in browser")
+                    }
+                }
+            }
+        }
     }
 }
 

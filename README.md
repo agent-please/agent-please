@@ -41,7 +41,7 @@ Agent Please is a private, cross-platform personal agent for live conversation, 
 - **Backend:** a Worker and Durable Objects running on workerd, with WebAuthn/passkeys, device pairing, live-session routing, and GitHub issue creation through GitHub's hosted MCP server.
 - **Native:** Swift/SwiftUI on iOS and macOS, Kotlin on Android, Rust on Windows (WinUI Reactor) and Linux (egui/eframe), plus a shared Apple WebRTC transport.
 - **Direct device transport:** WebRTC for control and media. The Durable Object is limited to identity, enrollment, and batched signaling; prompts, tool calls, and media stay direct between devices.
-- **Device-side web search:** iOS and Android call DuckDuckGo directly from the device and parse compact results natively; no search proxy or model-written script runtime is involved.
+- **Device-side web search:** iOS and Android load search engines in a real WebView and extract compact results on-device; no search API key, cloud search proxy, or model-written script runtime is involved.
 - **Voice feedback:** the live agent calls `submit_feedback`; the user reviews the kind, title, and description, and the backend creates a public GitHub issue with a scoped GitHub App installation token. The credential never reaches the client.
 - **State:** user-visible lifecycles are explicit state machines, with deterministic transitions and thin I/O actors. This is how connection, capture, playback, feedback, and remote-task state stay understandable.
 

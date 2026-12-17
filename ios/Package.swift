@@ -19,7 +19,6 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-openapi-urlsession", from: "1.4.0"),
         .package(url: "https://github.com/awslabs/aws-sdk-swift", from: "1.8.45"),
         .package(url: "https://github.com/stasel/WebRTC", from: "158.0.0"),
-        .package(url: "https://github.com/scinfu/SwiftSoup", from: "2.15.0"),
     ],
     targets: [
         .target(
@@ -29,7 +28,6 @@ let package = Package(
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
                 .product(name: "AWSBedrockRuntime", package: "aws-sdk-swift"),
-                .product(name: "SwiftSoup", package: "SwiftSoup"),
                 .product(name: "AWSSDKIdentity", package: "aws-sdk-swift"),
                 .product(name: "WebRTC", package: "WebRTC"),
                 .product(name: "WebRTCTransport", package: "apple-transport"),

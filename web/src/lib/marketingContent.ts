@@ -523,9 +523,9 @@ export const capabilities: Capability[] = [
     shortTitle: 'Web search',
     title: 'Search the web from your device',
     summary:
-      'On iOS and Android, Agent P can search the web during a live conversation. The request goes directly from your device to DuckDuckGo, with results returned to the conversation as sources.',
+      'On iOS and Android, Agent P can search the web during a live conversation. A real browser engine on your device loads the search engine and extracts results, with sources returned to the conversation.',
     metaDescription:
-      'Agent Please device-side web search lets the live agent on iOS and Android query DuckDuckGo directly from the user device and cite results without a cloud search proxy.',
+      'Agent Please device-side web search lets the live agent on iOS and Android query search engines from the user device and cite results without a cloud search proxy.',
     status: 'preview',
     art: 'research',
     updatedAt: '2026-12-17',
@@ -533,7 +533,7 @@ export const capabilities: Capability[] = [
       {
         title: 'No search proxy',
         description:
-          'The search request goes from your device to DuckDuckGo. The Agent Please Worker is not in the lookup path and does not receive the query.'
+          'The search request goes from your device to the search engine. The Agent Please Worker is not in the lookup path and does not receive the query.'
       },
       {
         title: 'Answers with sources',
@@ -543,21 +543,21 @@ export const capabilities: Capability[] = [
       {
         title: 'A typed native tool',
         description:
-          'The agent calls web_search with a query. Native code performs the HTTP request and HTML parsing; it does not execute model-written scripts.'
+          'The agent calls web_search with a query. A native WebView loads the page and deterministic code extracts results; it does not execute model-written scripts.'
       }
     ],
     sections: [
       {
         title: 'Native execution',
-        body: 'iOS uses URLSession and SwiftSoup, while Android uses OkHttp and Jsoup. Both apply timeouts, limit the returned results, and send a tool response back through the existing live transport.'
+        body: 'iOS uses WKWebView and Android uses WebView. They try Bing, DuckDuckGo, Google, and Brave in order, apply timeouts, limit the returned results, and send a tool response back through the existing live transport.'
       },
       {
         title: 'Best-effort by design',
-        body: 'DuckDuckGo can return an anomaly or bot-check page instead of results. The app reports that failure to the model instead of pretending the search succeeded, and the user can still open a browser for a manual lookup.'
+        body: 'Search engines can return an anomaly or bot-check page instead of results. The app detects that case and offers an explicit browser fallback rather than pretending the search succeeded.'
       },
       {
         title: 'Current scope',
-        body: 'Device-side search is rolling out on iOS and Android. Browser clients return an unsupported response because browser CORS prevents direct DuckDuckGo HTML requests. Provider-native cloud grounding is not used for this feature.'
+        body: 'Device-side search is rolling out on iOS and Android. Browser clients return an unsupported response because browser CORS prevents direct search-engine requests. Provider-native cloud grounding is not used for this feature.'
       }
     ]
   },

@@ -304,10 +304,16 @@ public struct LiveConversationScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        case let .failed(message):
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.red)
+        case let .failed(message, searchURL):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                if let searchURL {
+                    Link("Open search in browser", destination: searchURL)
+                        .font(.caption)
+                }
+            }
         }
     }
 

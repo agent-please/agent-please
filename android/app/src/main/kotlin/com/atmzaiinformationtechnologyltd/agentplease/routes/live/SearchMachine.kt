@@ -1,5 +1,14 @@
 package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,8 +16,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -16,16 +27,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.FormBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.jsoup.Jsoup
+import org.json.JSONObject
 import java.io.IOException
-import java.net.URI
-import java.net.URLDecoder
-import java.util.concurrent.TimeUnit
+import java.net.URLEncoder
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class SearchResult(
     val title: String,
@@ -33,24 +43,143 @@ data class SearchResult(
     val snippet: String
 )
 
-private sealed class SearchException(message: String) :
-    IOException(message) {
-    data object Blocked : SearchException(
-        "DuckDuckGo returned its bot check instead of search results."
-    )
+private class SearchException(
+    val engine: String,
+    val statusCode: Int?,
+    val searchUrl: String,
+    message: String
+) : IOException(message)
 
-    data class HttpStatus(val statusCode: Int) : SearchException(
-        "DuckDuckGo returned HTTP $statusCode."
-    )
+private enum class SearchEngine(
+    val displayName: String,
+    private val baseUrl: String,
+    val rootSelector: String,
+    private val snippetSelector: String
+) {
+    Bing(
+        "Bing",
+        "https://www.bing.com/search?q=",
+        "li.b_algo",
+        ".b_caption p"
+    ),
+    DuckDuckGo(
+        "DuckDuckGo",
+        "https://duckduckgo.com/?ia=web&q=",
+        "[data-testid=result]",
+        "[data-testid=result-snippet]"
+    ),
+    Google(
+        "Google",
+        "https://www.google.com/search?hl=en&q=",
+        "div.MjjYud",
+        ".VwiC3b"
+    ),
+    Brave(
+        "Brave",
+        "https://search.brave.com/search?q=",
+        "[data-type=web]",
+        ".snippet-description"
+    );
+
+    fun searchUrl(query: String): String =
+        baseUrl + URLEncoder.encode(query, "UTF-8")
+
+    fun extractionScript(): String =
+        """
+        (() => {
+          const rootSelector = "$rootSelector";
+          const snippetSelector = "$snippetSelector";
+          const text = (element) =>
+            (element?.innerText || element?.textContent || "").trim();
+          const citeToURL = (cite) => {
+            const displayURL = cite
+              .replace(/\s*›\s*/g, "/")
+              .replace(/\s+/g, "");
+            return displayURL.startsWith("http")
+              ? displayURL
+              : "https://" + displayURL;
+          };
+          const normalize = (href) => {
+            try {
+              const url = new URL(href, document.baseURI);
+              if (url.hostname.endsWith("duckduckgo.com")
+                  && url.pathname === "/l/") {
+                return url.searchParams.get("uddg") || url.href;
+              }
+              if (url.hostname.endsWith("google.com")
+                  && url.pathname === "/url") {
+                return url.searchParams.get("q")
+                  || url.searchParams.get("url")
+                  || url.href;
+              }
+              return url.href;
+            } catch {
+              return href;
+            }
+          };
+          const results = [];
+          for (const root of document.querySelectorAll(rootSelector)) {
+            const lines = text(root)
+              .split("\n")
+              .map(line => line.trim())
+              .filter(Boolean);
+            const cite = text(root.querySelector("cite"));
+            const urlIndex = lines.findIndex(line =>
+              line.includes("›") || line.startsWith("http")
+            );
+            const urlLine = urlIndex >= 0 ? lines[urlIndex] : "";
+            const linkURL = normalize(
+              root.querySelector("a[href]")?.href || ""
+            );
+            const linkHost = (() => {
+              try {
+                return new URL(linkURL).hostname;
+              } catch {
+                return "";
+              }
+            })();
+            const searchHosts = [
+              "bing.com",
+              "duckduckgo.com",
+              "google.com",
+              "search.brave.com",
+            ];
+            const isDirectLink = linkURL && !searchHosts.some(host =>
+              linkHost === host || linkHost.endsWith("." + host)
+            );
+            const url = isDirectLink
+              ? linkURL
+              : (cite
+                  ? citeToURL(cite)
+                  : (urlLine ? citeToURL(urlLine) : linkURL));
+            const title = (urlIndex >= 0
+              ? lines.slice(urlIndex + 1)
+              : lines
+            ).find(line => line && line !== url
+              && !line.includes("›")) || "";
+            const titleIndex = lines.indexOf(title);
+            const snippet = text(root.querySelector(snippetSelector))
+              || lines.slice(
+                  titleIndex >= 0 ? titleIndex + 1 : 1
+                ).join(" ").slice(0, 300);
+            if (title && url
+                && title.length <= 200
+                && !url.includes("google.com/search?")) {
+              results.push({ title, url, snippet });
+            }
+            if (results.length >= 5) {
+              break;
+            }
+          }
+          return JSON.stringify(results);
+        })()
+        """.trimIndent()
 }
 
 class SearchMachine(
     private val scope: CoroutineScope,
-    client: OkHttpClient = OkHttpClient(),
-    private val search: suspend (String) -> List<SearchResult> = {
-            query ->
-        duckDuckGoSearch(client, query)
-    },
+    context: Context? = null,
+    search: (suspend (String) -> List<SearchResult>)? = null,
     private val onToolResponse: (LiveToolResponse) -> Unit = {}
 ) {
     sealed interface State {
@@ -60,7 +189,10 @@ class SearchMachine(
             val query: String,
             val results: List<SearchResult>
         ) : State
-        data class Failed(val message: String) : State
+        data class Failed(
+            val message: String,
+            val searchUrl: String? = null
+        ) : State
     }
 
     sealed interface Event {
@@ -71,7 +203,8 @@ class SearchMachine(
         ) : Event
         data class Failed(
             val call: LiveToolCall,
-            val message: String
+            val message: String,
+            val searchUrl: String? = null
         ) : Event
         data object Dismissed : Event
         data object Cancelled : Event
@@ -102,6 +235,10 @@ class SearchMachine(
 
     private var snapshot = Snapshot()
     private var searchJob: Job? = null
+    private val search: suspend (String) -> List<SearchResult> =
+        search ?: { query ->
+            webViewSearch(scope, context, query)
+        }
 
     fun send(event: Event) {
         if (event is Event.Cancelled) {
@@ -126,11 +263,14 @@ class SearchMachine(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Throwable) {
+                        val failure = error as? SearchException
                         send(
                             Event.Failed(
                                 effect.call,
-                                error.message
-                                    ?: "The web search failed."
+                                failure?.message
+                                    ?: error.message
+                                    ?: "The web search failed.",
+                                failure?.searchUrl
                             )
                         )
                     }
@@ -150,9 +290,9 @@ class SearchMachine(
                 "the search results and cite the relevant sources."
 
         private const val USER_AGENT =
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) " +
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 " +
-                "Mobile/15E148 Safari/604.1"
+            "Mozilla/5.0 (Linux; Android 16; Pixel 9) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/138.0.0.0 Mobile Safari/537.36"
 
         fun transition(
             snapshot: Snapshot,
@@ -253,7 +393,10 @@ class SearchMachine(
                     } else {
                         Transition(
                             Snapshot(
-                                State.Failed(event.message)
+                                State.Failed(
+                                    event.message,
+                                    event.searchUrl
+                                )
                             ),
                             Effect.Respond(
                                 toolResponse(
@@ -271,116 +414,332 @@ class SearchMachine(
                 Event.Cancelled -> Transition(Snapshot())
             }
 
-        fun parseDuckDuckGoResults(
-            html: String,
-            limit: Int = 5
-        ): List<SearchResult> {
-            val document = Jsoup.parse(html)
-            return document
-                .select("div.result:not(.result--ad)")
-                .mapNotNull { element ->
-                    val anchor =
-                        element.selectFirst("a.result__a")
-                            ?: return@mapNotNull null
-                    val title = anchor.text().trim()
-                    val rawUrl = anchor.attr("href").trim()
-                    if (title.isEmpty() || rawUrl.isEmpty()) {
-                        return@mapNotNull null
+        fun parseResults(json: String): List<SearchResult> {
+            val raw =
+                try {
+                    val element = Json.parseToJsonElement(json)
+                    if (element is JsonPrimitive && element.isString) {
+                        element.content
+                    } else {
+                        json
                     }
-                    val snippet =
-                        element
-                            .selectFirst(
-                                "a.result__snippet, .result__snippet"
-                            )
-                            ?.text()
-                            ?.trim()
-                            .orEmpty()
+                } catch (_: Throwable) {
+                    json
+                }
+            val array =
+                try {
+                    Json.parseToJsonElement(raw).jsonArray
+                } catch (_: Throwable) {
+                    return emptyList()
+                }
+            return array.mapNotNull { element ->
+                val item = element.jsonObject
+                val title =
+                    item["title"]
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        ?.trim()
+                        .orEmpty()
+                val url =
+                    item["url"]
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        ?.trim()
+                        .orEmpty()
+                if (title.isEmpty() || url.isEmpty()) {
+                    null
+                } else {
                     SearchResult(
                         title = title,
-                        url = normalizeResultUrl(rawUrl),
-                        snippet = snippet
+                        url = url,
+                        snippet =
+                            item["snippet"]
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                ?.trim()
+                                .orEmpty()
                     )
                 }
-                .take(limit)
+            }
         }
 
-        private suspend fun duckDuckGoSearch(
-            client: OkHttpClient,
+        private suspend fun webViewSearch(
+            scope: CoroutineScope,
+            context: Context?,
+            query: String
+        ): List<SearchResult> {
+            val appContext =
+                context ?: throw SearchException(
+                    "Web search",
+                    null,
+                    SearchEngine.Bing.searchUrl(query),
+                    "Web search is unavailable without an Android context."
+                )
+            var lastFailure: SearchException? = null
+            for (engine in SearchEngine.entries) {
+                val searchUrl = engine.searchUrl(query)
+                try {
+                    val results =
+                        searchWithEngine(
+                            scope,
+                            appContext,
+                            engine,
+                            query
+                        )
+                    if (results.isNotEmpty()) {
+                        return results
+                    }
+                    lastFailure = SearchException(
+                        engine.displayName,
+                        null,
+                        searchUrl,
+                        "${engine.displayName} did not return readable results."
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: SearchException) {
+                    lastFailure = failure
+                } catch (_: Throwable) {
+                    lastFailure = SearchException(
+                        engine.displayName,
+                        null,
+                        searchUrl,
+                        "${engine.displayName} could not load results."
+                    )
+                }
+            }
+            throw lastFailure ?: SearchException(
+                "Web search",
+                null,
+                SearchEngine.Bing.searchUrl(query),
+                "Web search could not retrieve results."
+            )
+        }
+
+        @SuppressLint("SetJavaScriptEnabled")
+        private suspend fun searchWithEngine(
+            scope: CoroutineScope,
+            context: Context,
+            engine: SearchEngine,
             query: String
         ): List<SearchResult> =
-            withContext(Dispatchers.IO) {
-                // * DuckDuckGo returns a 202 bot challenge for GETs and
-                // some mobile browser user agents. A POST with mobile
-                // Safari's user agent is the device-side request that
-                // returns results.
-                val request = Request.Builder()
-                    .url("https://html.duckduckgo.com/html/")
-                    .post(FormBody.Builder().add("q", query).build())
-                    .header("User-Agent", USER_AGENT)
-                    .header(
-                        "Accept",
-                        "text/html,application/xhtml+xml"
+            withContext(Dispatchers.Main) {
+                val searchUrl = engine.searchUrl(query)
+                val webView = WebView(context)
+                webView.settings.javaScriptEnabled = true
+                webView.settings.domStorageEnabled = true
+                webView.settings.userAgentString = USER_AGENT
+                webView.layoutParams = ViewGroup.LayoutParams(
+                    1080,
+                    1920
+                )
+                webView.measure(
+                    View.MeasureSpec.makeMeasureSpec(
+                        1080,
+                        View.MeasureSpec.EXACTLY
+                    ),
+                    View.MeasureSpec.makeMeasureSpec(
+                        1920,
+                        View.MeasureSpec.EXACTLY
                     )
-                    .build()
-                val boundedClient =
-                    client.newBuilder()
-                        .callTimeout(15, TimeUnit.SECONDS)
-                        .readTimeout(15, TimeUnit.SECONDS)
-                        .build()
-                boundedClient.newCall(request).execute().use { response ->
-                    val html = response.body.string()
-                    if (response.code == 202 ||
-                        html.contains(
-                            "complete the following challenge",
-                            ignoreCase = true
-                        ) ||
-                        html.contains(
-                            "bots use DuckDuckGo",
-                            ignoreCase = true
-                        )
-                    ) {
-                        throw SearchException.Blocked
+                )
+                webView.layout(0, 0, 1080, 1920)
+
+                suspendCancellableCoroutine { continuation ->
+                    var completed = false
+                    var destroyed = false
+                    var httpStatus: Int? = null
+
+                    fun cleanup() {
+                        if (destroyed) return
+                        destroyed = true
+                        webView.stopLoading()
+                        webView.destroy()
                     }
-                    if (!response.isSuccessful) {
-                        throw SearchException.HttpStatus(
-                            response.code
-                        )
+
+                    continuation.invokeOnCancellation {
+                        webView.post { cleanup() }
                     }
-                    parseDuckDuckGoResults(html)
+
+                    webView.webViewClient =
+                        object : WebViewClient() {
+                            override fun onPageFinished(
+                                view: WebView,
+                                url: String
+                            ) {
+                                if (completed) return
+                                scope.launch {
+                                    try {
+                                        val found =
+                                            waitForSelector(
+                                                view,
+                                                engine.rootSelector
+                                            )
+                                        if (!found) {
+                                            val blocked =
+                                                isChallengePage(view)
+                                            throw SearchException(
+                                                engine.displayName,
+                                                httpStatus,
+                                                searchUrl,
+                                                if (blocked) {
+                                                    "${engine.displayName} " +
+                                                        "asked for human " +
+                                                        "verification."
+                                                } else {
+                                                    "${engine.displayName} " +
+                                                        "did not return " +
+                                                        "readable results."
+                                                }
+                                            )
+                                        }
+                                        val json =
+                                            evaluateJavascript(
+                                                view,
+                                                engine.extractionScript()
+                                            ) ?: "[]"
+                                        val results =
+                                            parseResults(json)
+                                        if (results.isEmpty()) {
+                                            throw SearchException(
+                                                engine.displayName,
+                                                httpStatus,
+                                                searchUrl,
+                                                "${engine.displayName} " +
+                                                    "did not return " +
+                                                    "readable results."
+                                            )
+                                        }
+                                        if (continuation.isActive &&
+                                            !completed
+                                        ) {
+                                            completed = true
+                                            continuation.resume(
+                                                results
+                                            )
+                                            cleanup()
+                                        }
+                                    } catch (error: Throwable) {
+                                        if (continuation.isActive &&
+                                            !completed
+                                        ) {
+                                            completed = true
+                                            continuation
+                                                .resumeWithException(
+                                                    error
+                                                )
+                                            cleanup()
+                                        }
+                                    }
+                                }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                error: WebResourceError
+                            ) {
+                                if (request.isForMainFrame &&
+                                    continuation.isActive &&
+                                    !completed
+                                ) {
+                                    completed = true
+                                    continuation.resumeWithException(
+                                        SearchException(
+                                            engine.displayName,
+                                            httpStatus,
+                                            searchUrl,
+                                            error.description.toString()
+                                        )
+                                    )
+                                    cleanup()
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                errorResponse: WebResourceResponse
+                            ) {
+                                if (request.isForMainFrame) {
+                                    httpStatus =
+                                        errorResponse.statusCode
+                                }
+                            }
+                        }
+                    webView.loadUrl(searchUrl)
+                    scope.launch {
+                        delay(15_000)
+                        if (continuation.isActive && !completed) {
+                            completed = true
+                            continuation.resumeWithException(
+                                SearchException(
+                                    engine.displayName,
+                                    httpStatus,
+                                    searchUrl,
+                                    "${engine.displayName} timed out."
+                                )
+                            )
+                            cleanup()
+                        }
+                    }
                 }
             }
 
-        private fun normalizeResultUrl(rawUrl: String): String {
-            val resolved =
-                if (rawUrl.startsWith("//")) {
-                    "https:$rawUrl"
-                } else {
-                    rawUrl
+        private suspend fun waitForSelector(
+            webView: WebView,
+            selector: String
+        ): Boolean {
+            repeat(48) {
+                val value =
+                    evaluateJavascript(
+                        webView,
+                        "document.querySelector("
+                            + JSONObject.quote(selector)
+                            + ") !== null"
+                    )
+                if (value == "true") {
+                    return true
                 }
-            return try {
-                val uri = URI(resolved)
-                if (uri.host?.endsWith("duckduckgo.com") == true &&
-                    uri.path == "/l/"
-                ) {
-                    uri.query
-                        .orEmpty()
-                        .split("&")
-                        .firstOrNull {
-                            it.substringBefore("=") == "uddg"
-                        }
-                        ?.substringAfter("=", "")
-                        ?.let {
-                            URLDecoder.decode(it, "UTF-8")
-                        }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: resolved
-                } else {
-                    resolved
-                }
-            } catch (_: Exception) {
-                resolved
+                delay(250)
             }
+            return false
         }
+
+        private suspend fun isChallengePage(
+            webView: WebView
+        ): Boolean {
+            val value =
+                evaluateJavascript(
+                    webView,
+                    """
+                    (() => {
+                      const text = (document.body?.innerText || "")
+                        .toLowerCase();
+                      const title = (document.title || "").toLowerCase();
+                      return title.includes("captcha")
+                        || title.includes("verification required")
+                        || text.includes(
+                          "complete the following challenge"
+                        )
+                        || text.includes("bots use duckduckgo")
+                        || text.includes("unusual traffic")
+                        || text.includes("verify you are human");
+                    })()
+                    """.trimIndent()
+                )
+            return value == "true"
+        }
+
+        private suspend fun evaluateJavascript(
+            webView: WebView,
+            script: String
+        ): String? =
+            suspendCancellableCoroutine { continuation ->
+                webView.evaluateJavascript(script) { value ->
+                    continuation.resume(value)
+                }
+            }
 
         private fun toolResponse(
             call: LiveToolCall,

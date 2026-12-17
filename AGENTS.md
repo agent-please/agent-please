@@ -82,9 +82,28 @@ Users can report bugs, request features, or give general feedback from a live co
 
 ## Device-side web search
 
-The `web_search` function tool is declared in `searchTool.ts`, included in Vertex and Azure session setup, and mirrored by the native/AWS client transports. iOS and Android execute it on the user's device with URLSession/OkHttp and parse DuckDuckGo HTML with SwiftSoup/Jsoup; they return compact title/URL/snippet results to the model. Do not proxy lookups through our Worker or execute model-written scripts. Browser clients respond that search is unavailable because browser CORS cannot call DuckDuckGo directly.
+**Device-side agent actions (Hard Preference).** Execute actions the agent
+performs on the user's behalf—web search, browsing, and other tool execution—on
+the user's device whenever practical. Outbound requests then originate from the
+user's network and appear to providers as ordinary user traffic, avoiding a
+central API-key chokepoint, service-wide rate limits, and per-query API cost.
+Models that need GPUs may run remotely, including HTML or screenshot parsing
+models, but web retrieval and the actions the agent performs stay on the
+device. Do not proxy user web searches through our Worker or execute
+model-written scripts.
 
-DuckDuckGo HTML is best-effort: POST the query, use the mobile Safari user agent, and treat HTTP 202 or an anomaly/challenge page as a blocked result. `RUN_LIVE_SEARCH_TEST=1` runs the live search tests; the normal suites use fixtures. Provider-native search does not currently satisfy both requirements: Google Search grounding retains derived context for up to three days, AWS Bedrock Web Search does not fit the current live path or have unconditional ZDR, and Azure/Bing grounding leaves the Azure compliance boundary. Google Web Grounding for Enterprise is the only reviewed zero-retention cloud option, but it is cloud-side and conflicts with function tools such as feedback.
+The `web_search` function tool is declared in `searchTool.ts`, included in Vertex and Azure session setup, and mirrored by the native/AWS client transports. The model only sees the provider-neutral `web_search(query)` contract; search execution is independent of the model provider. Browser clients respond that search is unavailable because browser CORS cannot call search engines directly.
+
+The native `SearchMachine` implementations use WKWebView on iOS and Android WebView for retrieval, with engine-specific DOM selectors behind the same tool contract. They try Bing, DuckDuckGo, Google, and Brave in order, detect challenge/CAPTCHA pages, and return compact title/URL/snippet records. If every engine fails, the live screen offers an "Open search in browser" fallback instead of pretending the search succeeded. `RUN_LIVE_SEARCH_TEST=1` runs the live search tests; the normal suites use fixtures.
+
+A real browser engine is required for keyless retrieval because it executes JavaScript and retains normal browser state. DOM extraction is the primary input because it preserves links and structure; screenshots with OCR or vision models are fallbacks when DOM is unavailable. The extraction model may run locally or remotely. A WebView is not a guarantee: search engines can still challenge automated clients or change their markup, so engine selectors need regression coverage and live validation.
+
+Keyed search APIs are not the default architecture. They centralize quota and
+abuse risk and require either an embedded secret or a server-side proxy. If a
+user supplies their own search-provider key, store it in platform credential
+storage and call the provider directly from the device.
+
+Provider-native search does not currently satisfy both requirements: Google Search grounding retains derived context for up to three days, AWS Bedrock Web Search does not fit the current live path or have unconditional ZDR, and Azure/Bing grounding leaves the Azure compliance boundary. Google Web Grounding for Enterprise is the only reviewed zero-retention cloud option, but it is cloud-side and conflicts with function tools such as feedback.
 
 ## Local Validation First
 

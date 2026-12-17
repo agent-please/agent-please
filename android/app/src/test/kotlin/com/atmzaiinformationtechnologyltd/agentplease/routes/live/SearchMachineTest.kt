@@ -1,16 +1,11 @@
 package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class SearchMachineTest {
@@ -33,9 +28,8 @@ class SearchMachineTest {
         )
 
     @Test
-    fun parsesOrganicResultsAndSkipsAds() {
-        val results =
-            SearchMachine.parseDuckDuckGoResults(searchResultsHtml)
+    fun parsesExtractedResultsAndDropsIncompleteEntries() {
+        val results = SearchMachine.parseResults(searchResultsJson)
 
         assertEquals(2, results.size)
         assertEquals("Swift 6.4 Released", results[0].title)
@@ -216,43 +210,23 @@ class SearchMachineTest {
         assertEquals(null, transition.effect)
     }
 
-    @Test
-    fun liveDuckDuckGoReturnsResults() = runBlocking {
-        assumeTrue(
-            System.getenv("RUN_LIVE_SEARCH_TEST") == "1"
-        )
-        val response = CompletableDeferred<LiveToolResponse>()
-        val machine =
-            SearchMachine(
-                scope = this,
-                onToolResponse = { response.complete(it) }
-            )
-        machine.send(SearchMachine.Event.Requested(toolCall))
-        val result = withTimeout(20_000) { response.await() }
-        println("LIVE_SEARCH_RESPONSE: ${result.responseJson}")
-        assertTrue(result.responseJson.contains("swift.org"))
-    }
-
-    private val searchResultsHtml = """
-        <html><body>
-          <div class="result results_links">
-            <h2 class="result__title">
-              <a class="result__a" href="https://www.swift.org/blog/swift-6.4-released/">Swift 6.4 Released</a>
-            </h2>
-            <a class="result__snippet">Highlights include Swift Build.</a>
-          </div>
-          <div class="result result--ad">
-            <h2 class="result__title">
-              <a class="result__a" href="https://ads.example/">Advertisement</a>
-            </h2>
-            <a class="result__snippet">Sponsored result.</a>
-          </div>
-          <div class="result results_links">
-            <h2 class="result__title">
-              <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fswiftlang%2Fswift">Swift Releases</a>
-            </h2>
-            <a class="result__snippet">Swift releases on GitHub.</a>
-          </div>
-        </body></html>
+    private val searchResultsJson = """
+        [
+          {
+            "title": "Swift 6.4 Released",
+            "url": "https://www.swift.org/blog/swift-6.4-released/",
+            "snippet": "Highlights include Swift Build."
+          },
+          {
+            "title": "",
+            "url": "https://ads.example/",
+            "snippet": "Incomplete result"
+          },
+          {
+            "title": "Swift Releases",
+            "url": "https://github.com/swiftlang/swift",
+            "snippet": "Swift releases on GitHub."
+          }
+        ]
     """.trimIndent()
 }
