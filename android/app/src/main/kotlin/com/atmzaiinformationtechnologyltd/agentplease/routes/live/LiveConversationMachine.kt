@@ -79,6 +79,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -104,6 +105,27 @@ import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.audio.JavaAudioDeviceModule
 
+data class LiveToolCall(
+    val name: String,
+    val callId: String,
+    val contentId: String? = null,
+    val argumentsJson: String = "{}"
+) {
+    fun arguments(): JsonObject? =
+        try {
+            Json.parseToJsonElement(argumentsJson).jsonObject
+        } catch (_: Throwable) {
+            null
+        }
+}
+
+data class LiveToolResponse(
+    val name: String,
+    val callId: String,
+    val contentId: String? = null,
+    val responseJson: String
+)
+
 class LiveConversationMachine(
     private val userId: String = "anonymous",
     initialState: State = State.Idle,
@@ -125,7 +147,7 @@ class LiveConversationMachine(
         fun sendText(text: String)
 
         fun sendToolResponse(
-            response: FeedbackMachine.ToolResponse
+            response: LiveToolResponse
         ) = Unit
 
         suspend fun interrupt()
@@ -141,7 +163,7 @@ class LiveConversationMachine(
             val payload: ByteArray
         ) : TransportEvent
         data class ToolCall(
-            val call: FeedbackMachine.ToolCall
+            val call: LiveToolCall
         ) : TransportEvent
         data class Closed(
             val reason: String?
@@ -272,7 +294,7 @@ class LiveConversationMachine(
             val mimeType: String
         ) : Effect
         data class EmitToolCall(
-            val call: FeedbackMachine.ToolCall
+            val call: LiveToolCall
         ) : Effect
         data object Interrupt : Effect
         data object End : Effect
@@ -310,7 +332,7 @@ class LiveConversationMachine(
     val state: StateFlow<State> = _state.asStateFlow()
 
     private var transport: Transport? = null
-    var onToolCall: ((FeedbackMachine.ToolCall) -> Unit)? = null
+    var onToolCall: ((LiveToolCall) -> Unit)? = null
     private var transportEventsJob: Job? = null
     private var microphoneJob: Job? = null
     private var initialContext: String? = initialContext
@@ -339,7 +361,7 @@ class LiveConversationMachine(
     }
 
     fun sendToolResponse(
-        response: FeedbackMachine.ToolResponse
+        response: LiveToolResponse
     ) {
         transport?.sendToolResponse(response)
     }
@@ -758,7 +780,7 @@ class LiveConversationMachine(
                                     "The live provider reported an error."
                                 var errorRetryable = false
                                 var toolCall:
-                                    FeedbackMachine.ToolCall? = null
+                                    LiveToolCall? = null
                                 val text =
                                     on.payload.decodeToString()
                                 val isAws =
@@ -834,61 +856,19 @@ class LiveConversationMachine(
                                                         "contentId"
                                                     )?.jsonPrimitive
                                                         ?.contentOrNull
-                                                val arguments =
-                                                    toolUse?.get(
-                                                        "content"
-                                                    )?.jsonPrimitive
-                                                        ?.contentOrNull
-                                                        ?.let { content ->
-                                                            try {
-                                                                protocolJson
-                                                                    .parseToJsonElement(
-                                                                        content
-                                                                    )
-                                                                    .jsonObject
-                                                            } catch (
-                                                                _: Throwable
-                                                            ) {
-                                                                null
-                                                            }
-                                                        }
                                                 if (name != null &&
                                                     callId != null
                                                 ) {
-                                                    toolCall =
-                                                        FeedbackMachine
-                                                            .ToolCall(
-                                                                name = name,
-                                                                callId = callId,
-                                                                contentId =
-                                                                    contentId,
-                                                                kind =
-                                                                    FeedbackKind
-                                                                        .fromWireValue(
-                                                                            arguments
-                                                                                ?.get(
-                                                                                    "kind"
-                                                                                )
-                                                                                ?.jsonPrimitive
-                                                                                ?.contentOrNull
-                                                                        ),
-                                                                title =
-                                                                    arguments
-                                                                        ?.get(
-                                                                            "title"
-                                                                        )
-                                                                        ?.jsonPrimitive
-                                                                        ?.contentOrNull
-                                                                        .orEmpty(),
-                                                                description =
-                                                                    arguments
-                                                                        ?.get(
-                                                                            "description"
-                                                                        )
-                                                                        ?.jsonPrimitive
-                                                                        ?.contentOrNull
-                                                                        .orEmpty()
-                                                            )
+                                                    toolCall = LiveToolCall(
+                                                        name = name,
+                                                        callId = callId,
+                                                        contentId = contentId,
+                                                        argumentsJson =
+                                                            toolUse["content"]
+                                                                ?.jsonPrimitive
+                                                                ?.contentOrNull
+                                                                ?: "{}"
+                                                    )
                                                 }
                                             }
                                             event?.get(
@@ -980,38 +960,13 @@ class LiveConversationMachine(
                                             if (name != null &&
                                                 callId != null
                                             ) {
-                                                toolCall =
-                                                    FeedbackMachine
-                                                        .ToolCall(
-                                                            name = name,
-                                                            callId = callId,
-                                                            kind =
-                                                                FeedbackKind
-                                                                    .fromWireValue(
-                                                                        arguments
-                                                                            ?.get(
-                                                                                "kind"
-                                                                            )
-                                                                            ?.jsonPrimitive
-                                                                            ?.contentOrNull
-                                                                    ),
-                                                            title =
-                                                                arguments
-                                                                    ?.get(
-                                                                        "title"
-                                                                    )
-                                                                    ?.jsonPrimitive
-                                                                    ?.contentOrNull
-                                                                    .orEmpty(),
-                                                            description =
-                                                                arguments
-                                                                    ?.get(
-                                                                        "description"
-                                                                    )
-                                                                    ?.jsonPrimitive
-                                                                    ?.contentOrNull
-                                                                    .orEmpty()
-                                                        )
+                                                toolCall = LiveToolCall(
+                                                    name = name,
+                                                    callId = callId,
+                                                    argumentsJson =
+                                                        arguments?.toString()
+                                                            ?: "{}"
+                                                )
                                             }
                                         }
                                         "response.function_call_arguments.done" -> {
@@ -1027,54 +982,15 @@ class LiveConversationMachine(
                                                 root["arguments"]
                                                     ?.jsonPrimitive
                                                     ?.contentOrNull
-                                                    ?.let { value ->
-                                                        try {
-                                                            protocolJson
-                                                                .parseToJsonElement(
-                                                                    value
-                                                                )
-                                                                .jsonObject
-                                                        } catch (
-                                                            _: Throwable
-                                                        ) {
-                                                            null
-                                                        }
-                                                    }
                                             if (name != null &&
                                                 callId != null
                                             ) {
-                                                toolCall =
-                                                    FeedbackMachine
-                                                        .ToolCall(
-                                                            name = name,
-                                                            callId = callId,
-                                                            kind =
-                                                                FeedbackKind
-                                                                    .fromWireValue(
-                                                                        arguments
-                                                                            ?.get(
-                                                                                "kind"
-                                                                            )
-                                                                            ?.jsonPrimitive
-                                                                            ?.contentOrNull
-                                                                    ),
-                                                            title =
-                                                                arguments
-                                                                    ?.get(
-                                                                        "title"
-                                                                    )
-                                                                    ?.jsonPrimitive
-                                                                    ?.contentOrNull
-                                                                    .orEmpty(),
-                                                            description =
-                                                                arguments
-                                                                    ?.get(
-                                                                        "description"
-                                                                    )
-                                                                    ?.jsonPrimitive
-                                                                    ?.contentOrNull
-                                                                    .orEmpty()
-                                                        )
+                                                toolCall = LiveToolCall(
+                                                    name = name,
+                                                    callId = callId,
+                                                    argumentsJson =
+                                                        arguments ?: "{}"
+                                                )
                                             }
                                         }
                                         "transcript" -> {
@@ -1670,7 +1586,7 @@ private sealed interface OutboundAwsEvent {
     data class Audio(val pcm16: ByteArray) : OutboundAwsEvent
     data class Text(val text: String) : OutboundAwsEvent
     data class ToolResponse(
-        val response: FeedbackMachine.ToolResponse
+        val response: LiveToolResponse
     ) : OutboundAwsEvent
     data object Interrupt : OutboundAwsEvent
     data object End : OutboundAwsEvent
@@ -1705,6 +1621,15 @@ private val awsPromptStartJson =
                   "description": "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information.",
                   "inputSchema": {
                     "json": "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"bug\",\"feature\",\"feedback\"],\"description\":\"The kind of feedback: bug for a defect, feature for a requested capability, feedback for anything else.\"},\"title\":{\"type\":\"string\",\"description\":\"A short, specific issue title, at most 200 characters.\"},\"description\":{\"type\":\"string\",\"description\":\"What happened or what is wanted, including steps to reproduce, expected behavior, and actual behavior when relevant.\"}},\"required\":[\"kind\",\"title\",\"description\"]}"
+                  }
+                }
+              },
+              {
+                "toolSpec": {
+                  "name": "${SearchMachine.TOOL_NAME}",
+                  "description": "${SearchMachine.TOOL_DESCRIPTION}",
+                  "inputSchema": {
+                    "json": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"A concise web search query.\"}},\"required\":[\"query\"]}"
                   }
                 }
               }
@@ -2502,7 +2427,7 @@ fun liveConversationActors(
                         }
 
                         override fun sendToolResponse(
-                            response: FeedbackMachine.ToolResponse
+                            response: LiveToolResponse
                         ) {
                             val name =
                                 JsonPrimitive(response.name).toString()
@@ -3331,7 +3256,7 @@ fun liveConversationActors(
                         }
 
                         override fun sendToolResponse(
-                            response: FeedbackMachine.ToolResponse
+                            response: LiveToolResponse
                         ) {
                             outbound.trySend(
                                 OutboundAwsEvent.ToolResponse(response)
@@ -3468,7 +3393,7 @@ fun liveConversationActors(
                         }
 
                         override fun sendToolResponse(
-                            response: FeedbackMachine.ToolResponse
+                            response: LiveToolResponse
                         ) {
                             if (dataChannel.state() !=
                                 DataChannel.State.OPEN

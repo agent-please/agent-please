@@ -199,6 +199,8 @@ class FeedbackMachine(
     }
 
     companion object {
+        const val TOOL_NAME = "submit_feedback"
+
         fun transition(
             snapshot: Snapshot,
             event: Event

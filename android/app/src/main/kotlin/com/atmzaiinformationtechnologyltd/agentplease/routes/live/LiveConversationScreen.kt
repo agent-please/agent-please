@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -49,7 +50,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
@@ -72,6 +75,9 @@ import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.generated
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.LiveTransport
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.TransportActors
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 
 @Composable
@@ -180,7 +186,7 @@ fun LiveConversationRoute(
                         """.trimIndent()
                 }
                 machine.sendToolResponse(
-                    FeedbackMachine.ToolResponse(
+                    LiveToolResponse(
                         name = call.name,
                         callId = call.callId,
                         contentId = call.contentId,
@@ -190,16 +196,72 @@ fun LiveConversationRoute(
             }
         )
     }
+    val searchMachine = remember(scope) {
+        SearchMachine(
+            scope = scope,
+            client = OkHttpClient()
+        ) { response ->
+            machine.sendToolResponse(response)
+        }
+    }
     SideEffect {
         machine.onToolCall = { call ->
-            feedbackMachine.send(
-                FeedbackMachine.Event.Opened(
-                    kind = call.kind,
-                    title = call.title,
-                    description = call.description,
-                    toolCall = call
-                )
-            )
+            when (call.name) {
+                FeedbackMachine.TOOL_NAME -> {
+                    val arguments = call.arguments()
+                    val kind =
+                        FeedbackKind.fromWireValue(
+                            arguments
+                                ?.get("kind")
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                        )
+                    val title =
+                        arguments
+                            ?.get("title")
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            .orEmpty()
+                    val description =
+                        arguments
+                            ?.get("description")
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            .orEmpty()
+                    feedbackMachine.send(
+                        FeedbackMachine.Event.Opened(
+                            kind = kind,
+                            title = title,
+                            description = description,
+                            toolCall = FeedbackMachine.ToolCall(
+                                name = call.name,
+                                callId = call.callId,
+                                contentId = call.contentId,
+                                kind = kind,
+                                title = title,
+                                description = description
+                            )
+                        )
+                    )
+                }
+                SearchMachine.TOOL_NAME ->
+                    searchMachine.send(
+                        SearchMachine.Event.Requested(call)
+                    )
+                else ->
+                    machine.sendToolResponse(
+                        LiveToolResponse(
+                            name = call.name,
+                            callId = call.callId,
+                            contentId = call.contentId,
+                            responseJson =
+                                "{\"status\":\"error\"," +
+                                    "\"error\":\"The " +
+                                    "${call.name} tool is not " +
+                                    "available on this device.\"}"
+                        )
+                    )
+            }
         }
     }
 
@@ -365,9 +427,64 @@ fun LiveConversationRoute(
             feedbackMachine.send(
                 FeedbackMachine.Event.Opened()
             )
-        }
+        },
+        searchState = searchMachine.state
     )
     FeedbackSheet(machine = feedbackMachine)
+}
+
+@Composable
+private fun SearchStatusSection(state: SearchMachine.State) {
+    when (state) {
+        SearchMachine.State.Idle -> Unit
+        is SearchMachine.State.Searching -> {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Searching the web for “${state.query}”…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        is SearchMachine.State.ShowingResults -> {
+            val uriHandler = LocalUriHandler.current
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Web results",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                state.results.take(3).forEach { result ->
+                    TextButton(onClick = { uriHandler.openUri(result.url) }) {
+                        Text(
+                            text = result.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        is SearchMachine.State.Failed ->
+            Text(
+                text = state.message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -383,7 +500,8 @@ fun LiveConversationScreen(
     cameraPreview: CameraPreview? = null,
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit = {},
     onAttachCameraPreview: (PreviewView) -> Unit = {},
-    onFeedback: () -> Unit = {}
+    onFeedback: () -> Unit = {},
+    searchState: SearchMachine.State = SearchMachine.State.Idle
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -427,6 +545,7 @@ fun LiveConversationScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                SearchStatusSection(searchState)
                 val activePresentation =
                     when (state) {
                         is LiveConversationMachine.State.Connecting ->

@@ -301,8 +301,12 @@ struct LiveTransportTests {
             as? [String: Any]
         let tools = toolConfiguration?["tools"] as? [[String: Any]]
         let toolSpec = tools?.first?["toolSpec"] as? [String: Any]
+        let searchToolSpec = tools?.dropFirst().first?["toolSpec"]
+            as? [String: Any]
 
+        #expect(tools?.count == 2)
         #expect(toolSpec?["name"] as? String == "submit_feedback")
+        #expect(searchToolSpec?["name"] as? String == "web_search")
 
         let inputSchema = toolSpec?["inputSchema"] as? [String: Any]
         let schemaJSON = inputSchema?["json"] as? String
@@ -330,15 +334,20 @@ struct LiveTransportTests {
             session: relaySession(),
             json: #"{"type":"tool_call","name":"submit_feedback","callId":"call-1","arguments":{"kind":"bug","title":"Bug title","description":"Bug description"}}"#
         )
-        #expect(relay.effect == .emitToolCall(
-            FeedbackMachine.ToolCall(
-                name: "submit_feedback",
-                callId: "call-1",
-                kind: .bug,
-                title: "Bug title",
-                description: "Bug description"
-            )
-        ))
+        let relayCall: LiveConversationMachine.ToolCall?
+        if case let .emitToolCall(call) = relay.effect {
+            relayCall = call
+        } else {
+            relayCall = nil
+        }
+        #expect(relayCall?.name == "submit_feedback")
+        #expect(relayCall?.callId == "call-1")
+        #expect(relayCall?.arguments["kind"] as? String == "bug")
+        #expect(relayCall?.arguments["title"] as? String == "Bug title")
+        #expect(
+            relayCall?.arguments["description"] as? String
+                == "Bug description"
+        )
 
         let realtime = frameTransition(
             from: .listening(realtimeSession()),
@@ -346,12 +355,11 @@ struct LiveTransportTests {
             json: #"{"type":"response.function_call_arguments.done","name":"submit_feedback","call_id":"call-2","arguments":"{\"kind\":\"feature\",\"title\":\"Feature title\",\"description\":\"Feature description\"}"}"#
         )
         #expect(realtime.effect == .emitToolCall(
-            FeedbackMachine.ToolCall(
+            LiveConversationMachine.ToolCall(
                 name: "submit_feedback",
                 callId: "call-2",
-                kind: .feature,
-                title: "Feature title",
-                description: "Feature description"
+                argumentsJSON:
+                    #"{"kind":"feature","title":"Feature title","description":"Feature description"}"#
             )
         ))
 
@@ -361,13 +369,12 @@ struct LiveTransportTests {
             json: #"{"event":{"toolUse":{"toolName":"submit_feedback","toolUseId":"call-3","contentId":"content-3","content":"{\"kind\":\"feedback\",\"title\":\"Feedback title\",\"description\":\"Feedback description\"}"}}}"#
         )
         #expect(bedrock.effect == .emitToolCall(
-            FeedbackMachine.ToolCall(
+            LiveConversationMachine.ToolCall(
                 name: "submit_feedback",
                 callId: "call-3",
                 contentId: "content-3",
-                kind: .feedback,
-                title: "Feedback title",
-                description: "Feedback description"
+                argumentsJSON:
+                    #"{"kind":"feedback","title":"Feedback title","description":"Feedback description"}"#
             )
         ))
     }

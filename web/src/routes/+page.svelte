@@ -271,6 +271,7 @@
         <li>Desktop companions in development</li>
         <li>Full-duplex voice</li>
         <li>Visual context in preview</li>
+        <li>Device-side web search in preview</li>
         <li>No advertising feed</li>
         <li>No product or marketing analytics</li>
       </ul>

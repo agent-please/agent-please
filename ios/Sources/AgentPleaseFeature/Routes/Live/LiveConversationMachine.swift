@@ -1426,9 +1426,64 @@ public final class LiveConversationMachine {
         }
     }
 
+    public nonisolated struct ToolCall: Equatable, Sendable {
+        public let name: String
+        public let callId: String
+        public let contentId: String?
+        public let argumentsJSON: String
+
+        public init(
+            name: String,
+            callId: String,
+            contentId: String? = nil,
+            argumentsJSON: String = "{}"
+        ) {
+            self.name = name
+            self.callId = callId
+            self.contentId = contentId
+            self.argumentsJSON = argumentsJSON
+        }
+
+        public init(
+            name: String,
+            callId: String,
+            contentId: String? = nil,
+            arguments: [String: Any]
+        ) {
+            self.init(
+                name: name,
+                callId: callId,
+                contentId: contentId,
+                argumentsJSON: Self.serializeArguments(arguments)
+            )
+        }
+
+        public var arguments: [String: Any] {
+            guard
+                let data = argumentsJSON.data(using: .utf8),
+                let object = try? JSONSerialization.jsonObject(with: data),
+                let arguments = object as? [String: Any]
+            else {
+                return [:]
+            }
+            return arguments
+        }
+
+        static func serializeArguments(_ arguments: [String: Any]) -> String {
+            guard
+                JSONSerialization.isValidJSONObject(arguments),
+                let data = try? JSONSerialization.data(withJSONObject: arguments),
+                let json = String(data: data, encoding: .utf8)
+            else {
+                return "{}"
+            }
+            return json
+        }
+    }
+
     public nonisolated enum TransportEvent: Equatable, Sendable {
         case audio(Data)
-        case toolCall(FeedbackMachine.ToolCall)
+        case toolCall(ToolCall)
         case remoteAudioStarted
         case transcript(Transcript)
         case userSpeechStarted
@@ -1488,7 +1543,7 @@ public final class LiveConversationMachine {
         case sendAudio(Data)
         case sendText(String)
         case sendToolResponse(ToolResponse)
-        case emitToolCall(FeedbackMachine.ToolCall)
+        case emitToolCall(ToolCall)
         case sendVideo(Data, mimeType: String)
         case playAudio(Data)
         case flushAudio
@@ -1704,7 +1759,7 @@ public final class LiveConversationMachine {
     public let userID: String
     public private(set) var state: State
     public var onToolCall:
-        (@MainActor (FeedbackMachine.ToolCall) -> Void)?
+        (@MainActor (ToolCall) -> Void)?
 
     private let actors: Actors
     #if os(iOS)
@@ -2175,19 +2230,10 @@ public final class LiveConversationMachine {
                                     let arguments = message["arguments"]
                                         as? [String: Any]
                                     transportEventValue = .toolCall(
-                                        FeedbackMachine.ToolCall(
+                                        ToolCall(
                                             name: name,
                                             callId: callId,
-                                            kind: FeedbackKind(
-                                                rawValue:
-                                                    arguments?["kind"]
-                                                    as? String ?? ""
-                                            ) ?? .feedback,
-                                            title: arguments?["title"]
-                                                as? String ?? "",
-                                            description:
-                                                arguments?["description"]
-                                                as? String ?? ""
+                                            arguments: arguments ?? [:]
                                         )
                                     )
                                 } else {
@@ -2314,19 +2360,14 @@ public final class LiveConversationMachine {
                                     arguments = parsed
                                 }
                                 transportEventValue = .toolCall(
-                                    FeedbackMachine.ToolCall(
+                                    ToolCall(
                                         name: name,
                                         callId: callId,
-                                        kind: FeedbackKind(
-                                            rawValue:
-                                                arguments["kind"]
-                                                as? String ?? ""
-                                        ) ?? .feedback,
-                                        title: arguments["title"]
-                                            as? String ?? "",
-                                        description:
-                                            arguments["description"]
-                                            as? String ?? ""
+                                        argumentsJSON:
+                                            (event["arguments"] as? String)
+                                            ?? ToolCall.serializeArguments(
+                                                arguments
+                                            )
                                     )
                                 )
                             }
@@ -2464,21 +2505,16 @@ public final class LiveConversationMachine {
                                     arguments = parsed
                                 }
                                 transportEventValue = .toolCall(
-                                    FeedbackMachine.ToolCall(
+                                    ToolCall(
                                         name: name,
                                         callId: callId,
                                         contentId: toolUse["contentId"]
                                             as? String,
-                                        kind: FeedbackKind(
-                                            rawValue:
-                                                arguments["kind"]
-                                                as? String ?? ""
-                                        ) ?? .feedback,
-                                        title: arguments["title"]
-                                            as? String ?? "",
-                                        description:
-                                            arguments["description"]
-                                            as? String ?? ""
+                                        argumentsJSON:
+                                            (toolUse["content"] as? String)
+                                            ?? ToolCall.serializeArguments(
+                                                arguments
+                                            )
                                     )
                                 )
                             } else if let contentStart = event["contentStart"]
@@ -3476,6 +3512,18 @@ public final class AWSConnectionResource: @unchecked Sendable {
                 ],
             ]
         )
+        let searchToolSchema = try JSONSerialization.data(
+            withJSONObject: [
+                "type": "object",
+                "properties": [
+                    "query": [
+                        "type": "string",
+                        "description": "A concise web search query.",
+                    ],
+                ],
+                "required": ["query"],
+            ]
+        )
         return [
             eventData([
                 "sessionStart": [
@@ -3511,11 +3559,25 @@ public final class AWSConnectionResource: @unchecked Sendable {
                         "tools": [
                             [
                                 "toolSpec": [
-                                    "name": "submit_feedback",
-                                    "description": "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information.",
+                                    "name": FeedbackMachine.toolName,
+                                    "description":
+                                        FeedbackMachine.toolDescription,
                                     "inputSchema": [
                                         "json": String(
                                             decoding: toolSchema,
+                                            as: UTF8.self
+                                        ),
+                                    ],
+                                ],
+                            ],
+                            [
+                                "toolSpec": [
+                                    "name": SearchMachine.toolName,
+                                    "description":
+                                        SearchMachine.toolDescription,
+                                    "inputSchema": [
+                                        "json": String(
+                                            decoding: searchToolSchema,
                                             as: UTF8.self
                                         ),
                                     ],

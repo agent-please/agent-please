@@ -11,6 +11,11 @@ import {
   FEEDBACK_TOOL_DESCRIPTION,
   FEEDBACK_TOOL_PARAMETERS
 } from '../feedbackTool.js';
+import {
+  SEARCH_TOOL_DESCRIPTION,
+  SEARCH_TOOL_NAME,
+  SEARCH_TOOL_PARAMETERS
+} from '../searchTool.js';
 
 type SocketListener = (event: any) => void;
 
@@ -171,6 +176,11 @@ describe('Azure GPT Live sessions', () => {
       name: 'submit_feedback',
       description: FEEDBACK_TOOL_DESCRIPTION,
       parameters: FEEDBACK_TOOL_PARAMETERS
+    });
+    expect(requestBody.session.tools?.[1]).toMatchObject({
+      name: SEARCH_TOOL_NAME,
+      description: SEARCH_TOOL_DESCRIPTION,
+      parameters: SEARCH_TOOL_PARAMETERS
     });
 
     expect(result.transport).toEqual({

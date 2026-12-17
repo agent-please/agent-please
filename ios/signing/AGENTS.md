@@ -21,3 +21,11 @@ Connect, and leaves TestFlight group assignment to App Store Connect. The
 archive and upload use the API key, so no interactive Apple Account session is
 required. Rotate the key in App Store Connect and replace the encrypted file
 if it is ever exposed.
+
+`agent-please-ios-release` depends on `agent-please-ios-signing-prune`. Xcode
+creates a fresh cloud-managed development certificate on every CI archive and
+Apple caps the number of development certificates, so the release task revokes
+only certificates named `Apple Development: Created via API` before archiving.
+Personal development certificates are never touched. Keep this pruning step
+unless the release moves to a persistent signing identity; otherwise TestFlight
+CI fails with "Choose a certificate to revoke" once the account reaches the cap.

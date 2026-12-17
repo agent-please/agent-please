@@ -15,6 +15,7 @@ public struct LiveConversationScreen: View {
     @State private var screenCaptureMachine = ScreenCaptureMachine()
     @State private var cameraMachine = CameraCaptureMachine()
     @State private var feedbackMachine: FeedbackMachine
+    @State private var searchMachine = SearchMachine()
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -102,6 +103,7 @@ public struct LiveConversationScreen: View {
                 .foregroundStyle(BrandTheme.secondaryText)
             }
 
+            searchStatusSection
             statusSection
             visualPreviewSection
             VStack(spacing: 0) {
@@ -125,15 +127,64 @@ public struct LiveConversationScreen: View {
         #endif
         .onAppear {
             let feedback = feedbackMachine
+            let search = searchMachine
+            search.onToolResponse = { response in
+                machine.send(.toolResponseSubmitted(response))
+            }
             machine.onToolCall = { call in
-                feedback.send(
-                    .opened(
-                        kind: call.kind,
-                        title: call.title,
-                        description: call.description,
-                        toolCall: call
+                switch call.name {
+                case FeedbackMachine.toolName:
+                    let arguments = call.arguments
+                    let kind =
+                        FeedbackKind(
+                            rawValue:
+                                arguments["kind"] as? String ?? ""
+                        ) ?? .feedback
+                    let title = arguments["title"] as? String ?? ""
+                    let description =
+                        arguments["description"] as? String ?? ""
+                    feedback.send(
+                        .opened(
+                            kind: kind,
+                            title: title,
+                            description: description,
+                            toolCall: FeedbackMachine.ToolCall(
+                                name: call.name,
+                                callId: call.callId,
+                                contentId: call.contentId,
+                                kind: kind,
+                                title: title,
+                                description: description
+                            )
+                        )
                     )
-                )
+                case SearchMachine.toolName:
+                    search.send(.requested(call))
+                default:
+                    let payload: [String: Any] = [
+                        "status": "error",
+                        "error":
+                            "The \(call.name) tool is not available on this device.",
+                    ]
+                    let data =
+                        (try? JSONSerialization.data(
+                            withJSONObject: payload
+                        )) ?? Data("{}".utf8)
+                    machine.send(
+                        .toolResponseSubmitted(
+                            LiveConversationMachine.ToolResponse(
+                                name: call.name,
+                                callId: call.callId,
+                                contentId: call.contentId,
+                                responseJSON:
+                                    String(
+                                        data: data,
+                                        encoding: .utf8
+                                    ) ?? "{}"
+                            )
+                        )
+                    )
+                }
             }
             if startOnAppear, machine.state == .idle {
                 machine.send(.startRequested)
@@ -221,6 +272,42 @@ public struct LiveConversationScreen: View {
         .onDisappear {
             screenCaptureMachine.send(.stopRequested)
             cameraMachine.send(.stopRequested)
+        }
+    }
+
+    @ViewBuilder
+    private var searchStatusSection: some View {
+        switch searchMachine.state {
+        case .idle:
+            EmptyView()
+        case let .searching(query):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Searching the web for “\(query)”…")
+                    .font(.caption)
+                    .foregroundStyle(BrandTheme.secondaryText)
+            }
+        case let .showingResults(_, results):
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Web results")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(BrandTheme.primaryText)
+                ForEach(Array(results.prefix(3))) { result in
+                    if let destination = URL(string: result.url) {
+                        Link(destination: destination) {
+                            Text(result.title)
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case let .failed(message):
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.red)
         }
     }
 

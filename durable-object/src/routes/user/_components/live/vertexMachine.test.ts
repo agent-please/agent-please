@@ -18,6 +18,11 @@ import {
   FEEDBACK_TOOL_NAME,
   FEEDBACK_TOOL_PARAMETERS
 } from '../feedbackTool.js';
+import {
+  SEARCH_TOOL_DESCRIPTION,
+  SEARCH_TOOL_NAME,
+  SEARCH_TOOL_PARAMETERS
+} from '../searchTool.js';
 
 function encodePcm16(samples: Int16Array): string {
   const bytes = new Uint8Array(samples.length * 2);
@@ -542,7 +547,7 @@ describe('Vertex protocol mapping', () => {
     });
   });
 
-  test('maps tool responses and declares the feedback tool', () => {
+  test('maps tool responses and declares the feedback and search tools', () => {
     expect(
       mapClientMessageToVertex({
         type: 'tool_response',
@@ -581,6 +586,12 @@ describe('Vertex protocol mapping', () => {
             name: FEEDBACK_TOOL_NAME,
             description: FEEDBACK_TOOL_DESCRIPTION,
             parameters: FEEDBACK_TOOL_PARAMETERS,
+            behavior: 'BLOCKING'
+          },
+          {
+            name: SEARCH_TOOL_NAME,
+            description: SEARCH_TOOL_DESCRIPTION,
+            parameters: SEARCH_TOOL_PARAMETERS,
             behavior: 'BLOCKING'
           }
         ]

@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -1310,7 +1312,7 @@ class LiveConversationMachineTest {
             actors = noopActors,
             scope = this
         )
-        var received: FeedbackMachine.ToolCall? = null
+        var received: LiveToolCall? = null
         machine.onToolCall = { received = it }
 
         machine.send(
@@ -1331,15 +1333,21 @@ class LiveConversationMachineTest {
         )
         advanceUntilIdle()
 
+        val call = requireNotNull(received)
+        assertEquals("submit_feedback", call.name)
+        assertEquals("call-1", call.callId)
+        val arguments = call.arguments()
         assertEquals(
-            FeedbackMachine.ToolCall(
-                name = "submit_feedback",
-                callId = "call-1",
-                kind = FeedbackKind.Feature,
-                title = "Feature title",
-                description = "Feature description"
-            ),
-            received
+            "feature",
+            arguments?.get("kind")?.jsonPrimitive?.contentOrNull
+        )
+        assertEquals(
+            "Feature title",
+            arguments?.get("title")?.jsonPrimitive?.contentOrNull
+        )
+        assertEquals(
+            "Feature description",
+            arguments?.get("description")?.jsonPrimitive?.contentOrNull
         )
         machine.dispose()
     }

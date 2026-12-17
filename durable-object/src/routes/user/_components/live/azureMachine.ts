@@ -20,6 +20,11 @@ import {
   FEEDBACK_TOOL_NAME,
   FEEDBACK_TOOL_PARAMETERS
 } from '../feedbackTool.js';
+import {
+  SEARCH_TOOL_DESCRIPTION,
+  SEARCH_TOOL_NAME,
+  SEARCH_TOOL_PARAMETERS
+} from '../searchTool.js';
 export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1';
 
 const AZURE_PROVIDER: LiveProvider = 'azure-gpt-live';
@@ -126,6 +131,12 @@ export const azureMachine = setup({
             name: FEEDBACK_TOOL_NAME,
             description: FEEDBACK_TOOL_DESCRIPTION,
             parameters: FEEDBACK_TOOL_PARAMETERS
+          },
+          {
+            type: 'function',
+            name: SEARCH_TOOL_NAME,
+            description: SEARCH_TOOL_DESCRIPTION,
+            parameters: SEARCH_TOOL_PARAMETERS
           }
         ]
       };

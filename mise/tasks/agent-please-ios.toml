@@ -89,8 +89,122 @@ chmod 600 "$key_path"
 echo "Restored App Store Connect API key to $key_path"
 '''
 
+[agent-please-ios-signing-prune]
+description = "Revoke CI-created iOS development certificates before automatic signing"
+dir = "ios"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+key_id="${APP_STORE_CONNECT_API_KEY_ID:-9HST3S269W}"
+issuer_id="${APP_STORE_CONNECT_API_ISSUER_ID:-0dd957d2-ba66-40a7-99a2-fd8eaade0ce5}"
+key_path="${APP_STORE_CONNECT_API_KEY_PATH:-}"
+if [[ -z "$key_path" && -n "${APP_STORE_CONNECT_API_PRIVATE_KEY:-}" ]]; then
+  key_directory="$(mktemp -d "${TMPDIR:-/tmp}/agent-please-app-store-key.XXXXXX")"
+  key_path="$key_directory/AuthKey_${key_id}.p8"
+  trap 'rm -rf "$key_directory"' EXIT
+  printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY" > "$key_path"
+  chmod 600 "$key_path"
+fi
+key_path="${key_path:-$HOME/.config/agent-please/AuthKey_9HST3S269W.p8}"
+if [[ ! -f "$key_path" ]]; then
+  echo "App Store Connect API key not found. Run: mise run agent-please-ios-signing-restore"
+  exit 1
+fi
+export APP_STORE_CONNECT_API_KEY_ID="$key_id"
+export APP_STORE_CONNECT_API_ISSUER_ID="$issuer_id"
+export APP_STORE_CONNECT_API_KEY_PATH="$key_path"
+node <<'NODE'
+const crypto = require("crypto");
+const fs = require("fs");
+
+const keyId = process.env.APP_STORE_CONNECT_API_KEY_ID;
+const issuerId = process.env.APP_STORE_CONNECT_API_ISSUER_ID;
+const keyPath = process.env.APP_STORE_CONNECT_API_KEY_PATH;
+
+function base64url(value) {
+  return Buffer.from(value).toString("base64url");
+}
+
+async function main() {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(
+    JSON.stringify({ alg: "ES256", kid: keyId, typ: "JWT" })
+  );
+  const payload = base64url(
+    JSON.stringify({
+      iss: issuerId,
+      iat: now,
+      exp: now + 1200,
+      aud: "appstoreconnect-v1",
+    })
+  );
+  const signature = crypto.sign(
+    "sha256",
+    Buffer.from(`${header}.${payload}`),
+    {
+      key: fs.readFileSync(keyPath, "utf8"),
+      dsaEncoding: "ieee-p1363",
+    }
+  );
+  const token = `${header}.${payload}.${base64url(signature)}`;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const response = await fetch(
+    "https://api.appstoreconnect.apple.com/v1/certificates?filter[certificateType]=DEVELOPMENT&limit=200",
+    { headers }
+  );
+  if (!response.ok) {
+    console.error(
+      `App Store Connect certificate list failed: HTTP ${response.status}`
+    );
+    console.error(await response.text());
+    process.exit(1);
+  }
+
+  const body = await response.json();
+  const certificates = body.data.filter((certificate) => {
+    const attributes = certificate.attributes || {};
+    const name = attributes.name || "";
+    return (
+      attributes.certificateType === "DEVELOPMENT" &&
+      (attributes.displayName === "Created via API" ||
+        name.startsWith("Apple Development: Created via API"))
+    );
+  });
+
+  console.log(
+    `Found ${certificates.length} API-created development certificates.`
+  );
+  for (const certificate of certificates) {
+    const deletion = await fetch(
+      `https://api.appstoreconnect.apple.com/v1/certificates/${certificate.id}`,
+      { method: "DELETE", headers }
+    );
+    if (deletion.status === 404) {
+      console.log(`Certificate ${certificate.id} was already revoked.`);
+      continue;
+    }
+    if (!deletion.ok) {
+      console.error(
+        `Revoking certificate ${certificate.id} failed: HTTP ${deletion.status}`
+      );
+      console.error(await deletion.text());
+      process.exit(1);
+    }
+    console.log(`Revoked API-created development certificate ${certificate.id}.`);
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+NODE
+'''
+
 [agent-please-ios-release]
 description = "Archive and upload the iOS app to App Store Connect"
+depends = ["agent-please-ios-signing-prune"]
 dir = "ios"
 run = '''
 #!/usr/bin/env bash

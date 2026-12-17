@@ -41,8 +41,8 @@ export const legalPages = {
     path: '/privacy',
     title: 'Privacy Policy — Agent Please',
     description:
-      'How Agent Please handles passkeys, sessions, live audio and visual context, local transcripts, AI providers, no third-party product analytics, and account deletion.',
-    updatedAt: '2026-12-16'
+      'How Agent Please handles passkeys, sessions, live audio and visual context, device-side web search, local transcripts, AI providers, no third-party product analytics, and account deletion.',
+    updatedAt: '2026-12-17'
   },
   terms: {
     path: '/terms',
@@ -515,6 +515,49 @@ export const capabilities: Capability[] = [
       {
         title: 'Current scope',
         body: 'Visual sharing is in preview on iOS 27, Android, and the web. Web capture is best-effort while the tab is active; iOS and Android screen capture can continue in the background, while Android camera sharing is foreground-only. Provider routing for visual context will expand as the separate decision, vision, and reasoning pools are connected to the client orchestrator.'
+      }
+    ]
+  },
+  {
+    slug: 'device-side-web-search',
+    shortTitle: 'Web search',
+    title: 'Search the web from your device',
+    summary:
+      'On iOS and Android, Agent P can search the web during a live conversation. The request goes directly from your device to DuckDuckGo, with results returned to the conversation as sources.',
+    metaDescription:
+      'Agent Please device-side web search lets the live agent on iOS and Android query DuckDuckGo directly from the user device and cite results without a cloud search proxy.',
+    status: 'preview',
+    art: 'research',
+    updatedAt: '2026-12-17',
+    highlights: [
+      {
+        title: 'No search proxy',
+        description:
+          'The search request goes from your device to DuckDuckGo. The Agent Please Worker is not in the lookup path and does not receive the query.'
+      },
+      {
+        title: 'Answers with sources',
+        description:
+          'The model receives compact titles, URLs, and snippets, then answers from those results and cites the relevant pages.'
+      },
+      {
+        title: 'A typed native tool',
+        description:
+          'The agent calls web_search with a query. Native code performs the HTTP request and HTML parsing; it does not execute model-written scripts.'
+      }
+    ],
+    sections: [
+      {
+        title: 'Native execution',
+        body: 'iOS uses URLSession and SwiftSoup, while Android uses OkHttp and Jsoup. Both apply timeouts, limit the returned results, and send a tool response back through the existing live transport.'
+      },
+      {
+        title: 'Best-effort by design',
+        body: 'DuckDuckGo can return an anomaly or bot-check page instead of results. The app reports that failure to the model instead of pretending the search succeeded, and the user can still open a browser for a manual lookup.'
+      },
+      {
+        title: 'Current scope',
+        body: 'Device-side search is rolling out on iOS and Android. Browser clients return an unsupported response because browser CORS prevents direct DuckDuckGo HTML requests. Provider-native cloud grounding is not used for this feature.'
       }
     ]
   },

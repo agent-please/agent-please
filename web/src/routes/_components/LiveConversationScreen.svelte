@@ -113,14 +113,29 @@
 
   $effect(() => {
     const call = $snapshot.context.pendingToolCall;
-    if (call?.name !== FEEDBACK_TOOL_NAME) return;
-    sendFeedback({
-      type: 'opened',
-      kind: call.arguments.kind,
-      title: call.arguments.title,
-      description: call.arguments.description,
-      toolCall: call
-    });
+    if (!call) return;
+    if (call.name === FEEDBACK_TOOL_NAME) {
+      sendFeedback({
+        type: 'opened',
+        kind: call.arguments.kind,
+        title: call.arguments.title,
+        description: call.arguments.description,
+        toolCall: call
+      });
+    } else {
+      $snapshot.context.conversationActor?.send({
+        type: 'sendToolResponse',
+        response: {
+          name: call.name,
+          callId: call.callId,
+          contentId: call.contentId,
+          response: {
+            status: 'error',
+            error: `The ${call.name} tool is not available in the browser app.`
+          }
+        }
+      });
+    }
     send({ type: 'feedback.toolCallHandled' });
   });
 

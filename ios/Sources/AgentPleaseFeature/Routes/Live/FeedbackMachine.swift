@@ -23,6 +23,10 @@ public nonisolated enum FeedbackKind: String, CaseIterable, Equatable, Hashable,
 @MainActor
 @Observable
 public final class FeedbackMachine {
+    public nonisolated static let toolName = "submit_feedback"
+    public nonisolated static let toolDescription =
+        "Send a bug report, feature request, or general feedback to the Agent Please team. Use only when the user explicitly asks to report a bug, request a feature, or give feedback. Collect a short title and a detailed description first, and classify the request as bug, feature, or feedback. The user will review and confirm the feedback before it is submitted. The feedback is posted as a public GitHub issue, so it must not include sensitive information."
+
     public nonisolated struct ToolCall: Equatable, Sendable {
         public let name: String
         public let callId: String
