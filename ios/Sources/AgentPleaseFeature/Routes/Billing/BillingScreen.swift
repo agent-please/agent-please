@@ -90,7 +90,9 @@ public struct BillingScreen: View {
                     Button {
                         machine.send(.purchaseRequested(product.id))
                     } label: {
-                        VStack(spacing: 6) {
+                        // * Apple's system payment sheet uses the app's App Store identity
+                            // * and does not support per-product artwork.
+                            VStack(spacing: 6) {
                             switch product.id {
                             case "credits_100":
                                 Image(systemName: "sparkles")

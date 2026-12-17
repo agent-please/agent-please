@@ -12,9 +12,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -74,33 +74,37 @@ fun CompactActionButton(
                 onClick = onClick,
                 modifier = buttonModifier,
                 enabled = enabled,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 contentPadding = PaddingValues(4.dp)
             ) {
                 content()
             }
         CompactActionButtonStyle.Secondary ->
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onClick,
                 modifier = buttonModifier,
                 enabled = enabled,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 contentPadding = PaddingValues(4.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor =
+                        MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor =
+                        MaterialTheme.colorScheme.onSecondaryContainer
                 )
             ) {
                 content()
             }
         CompactActionButtonStyle.Destructive ->
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onClick,
                 modifier = buttonModifier,
                 enabled = enabled,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 contentPadding = PaddingValues(4.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
                 )
             ) {
                 content()

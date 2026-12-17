@@ -3,6 +3,8 @@ import type { WorkerEnvironment } from '../../../../lib/types.js';
 
 export const BILLING_REGISTRY_OBJECT_NAME = 'billing-registry';
 
+// * Product ids are identical across Apple and Google. amountCents is the
+// * charged value; store price points may differ by storefront.
 export const BILLING_PRODUCTS = [
   { id: 'credits_100', credits: 100, amountCents: 100 },
   { id: 'credits_500', credits: 500, amountCents: 500 },
@@ -238,6 +240,8 @@ type StoreActorInput<T> = {
   command: T;
 };
 
+// TODO: Measure average conversation duration and provider cost, then set
+// sustainable per-conversation credits and store prices.
 const defaultConversationCredits = 1;
 const defaultStarterCredits = 100;
 const maximumHistoryLimit = 100;

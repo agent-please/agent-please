@@ -27,6 +27,8 @@ export function liveProviderSupportsVideo(
 export interface CreateLiveProviderSessionOptions
   extends ProviderSelectionInput {}
 
+// TODO: Migrate every provider path to a verified zero-data-retention
+// configuration before claiming that policy publicly.
 export const DEFAULT_LIVE_PROVIDER_ORDER: readonly LiveProvider[] = [
   'vertex-gemini',
   'amazon-nova-sonic',

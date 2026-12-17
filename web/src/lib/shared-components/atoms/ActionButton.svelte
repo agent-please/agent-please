@@ -102,9 +102,13 @@
     width: 5rem;
     height: 5rem;
     padding: 0.5rem;
-    border: 1px solid var(--border-color);
+    border: 1px solid
+      color-mix(in srgb, var(--border-color) 75%, transparent);
     border-radius: 1rem;
-    background: transparent;
+    background: color-mix(in srgb, var(--card-background) 62%, transparent);
+    box-shadow: 0 0.5rem 1.5rem var(--shadow-color);
+    backdrop-filter: blur(16px) saturate(150%);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
     color: var(--accent-color);
     font: inherit;
     font-size: 0.75rem;
@@ -143,5 +147,13 @@
   .action-button:focus-visible {
     outline: 3px solid var(--focus-color);
     outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .action-button {
+      background: var(--card-background);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
   }
 </style>

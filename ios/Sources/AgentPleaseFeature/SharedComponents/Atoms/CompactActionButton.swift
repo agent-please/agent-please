@@ -28,7 +28,7 @@ public struct CompactActionButton: View {
     }
 
     public var body: some View {
-        Button(
+        let button = Button(
             role: role == .destructive ? .destructive : nil,
             action: action
         ) {
@@ -46,10 +46,17 @@ public struct CompactActionButton: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
         }
-        .buttonStyle(.bordered)
         .buttonBorderShape(.roundedRectangle(radius: 16))
         .tint(role == .destructive ? .red : BrandTheme.accent)
         .accessibilityLabel(accessibilityLabel ?? text)
+
+        Group {
+            if role == .primary {
+                button.buttonStyle(.glassProminent)
+            } else {
+                button.buttonStyle(.glass)
+            }
+        }
     }
 }
 

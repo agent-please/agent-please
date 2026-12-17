@@ -11,7 +11,7 @@ This is the standalone home for Agent Please:
 - `windows/` — native Rust/WinUI Reactor app.
 - `linux/` — native Rust egui/eframe app.
 - `brand/` — cross-platform brand strategy, design tokens, source artwork, motion contracts, and generation prompts.
-- `store/` — store-listing privacy declarations, reviewer access notes, and submission checklist aligned with the shipped apps.
+- `store/` — App Store review screenshots and other store-submission assets.
 
 The repository is MIT licensed. Local workflows are declared in `mise.toml` and `mise/tasks/`. Cluster-specific deployment declarations and image automation remain in `saikat-kubernetes-cluster` under `kubernetes/apps/agent-please-*`; builds consume this repository's `web/Dockerfile.buildkit`.
 
@@ -60,16 +60,16 @@ validation, idempotency, refund eligibility, and result construction are states,
 guards, and `assign` transitions; actors only perform SQL and store-network
 I/O. Do not move that logic into helper classes. The `User` Durable Object runs
 one billing machine per command and serializes them through `billingQueue` so
-wallet updates cannot race. Flat session charges are authorized before provider
-session creation and refunded when provider creation fails. Refund
+wallet updates cannot race. Per-conversation charges are authorized before
+provider session creation and refunded when provider creation fails. Refund
 notifications are hints; the machine re-verifies the store state before changing
 the wallet.
 
-Product ids, store setup, verification steps, and the per-conversation price
-live in `store/BILLING.md`. Starting or resuming a live conversation costs
-`BILLING_CONVERSATION_CREDITS`; thinking, vision, and decision operations are
-not billed separately. The public `/privacy` and `/terms` pages and the store
-privacy declarations must stay aligned with the billing data flow.
+`BILLING_PRODUCTS` defines the store product ids and credit amounts; the stores
+use their nearest available price points. Starting or resuming a live
+conversation costs `BILLING_CONVERSATION_CREDITS`; thinking, vision, and
+decision operations are not billed separately. The public `/privacy` and
+`/terms` pages must stay aligned with the billing data flow.
 
 Home surfaces show the server-owned available balance next to the home heading
 and link to billing. Native home billing machines load on first appearance and
@@ -125,12 +125,10 @@ or marketing analytics SDKs or use user activity for advertising profiles.
 Operational telemetry is first-party and limited to security, abuse
 prevention, purchase verification, and service reliability.
 
-**TODO: Zero-data-retention provider migration.** The goal is to use only
-zero-data-retention API configurations. Do not claim that policy publicly
-until every production provider path is verified and recorded in
-`store/PRIVACY_DECLARATIONS.md`. The migration checklist lives there; keep the
-landing page, public policy, README, and store declarations free of the claim
-until it is complete.
+**TODO: Zero-data-retention provider migration.** Migrate every production
+provider path to a verified zero-data-retention configuration; do not claim the
+policy publicly until all are complete. The inline TODO lives in
+`durable-object/src/routes/user/_components/live/providerSelectionMachine.ts`.
 
 ## Direct device transport
 
