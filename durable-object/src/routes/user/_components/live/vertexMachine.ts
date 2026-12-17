@@ -990,40 +990,7 @@ export const vertexMachine = setup({
           return;
         }
 
-        let providerMessage: Record<string, unknown> | null = null;
-        if (message.type === 'input_audio') {
-          providerMessage = {
-            realtimeInput: {
-              audio: {
-                data: protocolTransition({
-                  type: 'audio.convert',
-                  audio: message.audio
-                }),
-                mimeType: 'audio/pcm;rate=16000'
-              }
-            }
-          };
-        } else if (message.type === 'input_text') {
-          providerMessage = {
-            realtimeInput: { text: message.text }
-          };
-        } else if (message.type === 'input_video') {
-          providerMessage = {
-            realtimeInput: {
-              video: {
-                data: message.video,
-                mimeType: message.mimeType
-              }
-            }
-          };
-        } else if (
-          message.type === 'interrupt' ||
-          message.type === 'end'
-        ) {
-          providerMessage = {
-            clientContent: { turnComplete: true }
-          };
-        }
+        const providerMessage = mapClientMessageToVertex(message);
         if (providerMessage) {
           context.providerSocket?.send(JSON.stringify(providerMessage));
         }

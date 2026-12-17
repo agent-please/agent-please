@@ -737,9 +737,46 @@ describe('attachVertexRelay', () => {
       }
     });
 
-    client.json({ type: 'interrupt' });
+    client.json({
+      type: 'tool_response',
+      name: 'web_search',
+      callId: 'search-call-1',
+      response: {
+        status: 'ok',
+        results: [
+          {
+            title: 'ASUS ProArt P16',
+            url: 'https://example.test/proart',
+            snippet: 'RTX Spark laptop'
+          }
+        ]
+      }
+    });
     await flushAsync();
     expect(JSON.parse(provider.sent[4])).toEqual({
+      toolResponse: {
+        functionResponses: [
+          {
+            id: 'search-call-1',
+            name: 'web_search',
+            response: {
+              status: 'ok',
+              results: [
+                {
+                  title: 'ASUS ProArt P16',
+                  url: 'https://example.test/proart',
+                  snippet: 'RTX Spark laptop'
+                }
+              ]
+            }
+          }
+        ]
+      }
+    });
+
+    client.json({ type: 'interrupt' });
+    await flushAsync();
+    expect(JSON.parse(provider.sent[5])).toEqual({
       clientContent: { turnComplete: true }
     });
   });

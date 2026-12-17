@@ -454,28 +454,7 @@ private fun SearchStatusSection(state: SearchMachine.State) {
                 )
             }
         }
-        is SearchMachine.State.ShowingResults -> {
-            val uriHandler = LocalUriHandler.current
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Web results",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                state.results.take(3).forEach { result ->
-                    TextButton(onClick = { uriHandler.openUri(result.url) }) {
-                        Text(
-                            text = result.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
+        is SearchMachine.State.ShowingResults -> Unit
         is SearchMachine.State.Failed -> {
             val uriHandler = LocalUriHandler.current
             Column(

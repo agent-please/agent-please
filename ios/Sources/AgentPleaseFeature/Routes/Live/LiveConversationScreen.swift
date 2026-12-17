@@ -288,22 +288,8 @@ public struct LiveConversationScreen: View {
                     .font(.caption)
                     .foregroundStyle(BrandTheme.secondaryText)
             }
-        case let .showingResults(_, results):
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Web results")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BrandTheme.primaryText)
-                ForEach(Array(results.prefix(3))) { result in
-                    if let destination = URL(string: result.url) {
-                        Link(destination: destination) {
-                            Text(result.title)
-                                .font(.caption)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        case .showingResults:
+            EmptyView()
         case let .failed(message, searchURL):
             VStack(alignment: .leading, spacing: 4) {
                 Text(message)
