@@ -602,7 +602,8 @@ fun LiveConversationScreen(
                         onAttachCameraPreview =
                             onAttachCameraPreview,
                         onEvent = onEvent,
-                        onFeedback = onFeedback
+                        onFeedback = onFeedback,
+                        searchState = searchState
                     )
                 } else {
                     when (state) {
@@ -709,7 +710,8 @@ private fun ActiveConversationContent(
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit,
     onAttachCameraPreview: (PreviewView) -> Unit,
     onEvent: (LiveConversationMachine.Event) -> Unit,
-    onFeedback: () -> Unit
+    onFeedback: () -> Unit,
+    searchState: SearchMachine.State = SearchMachine.State.Idle
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -742,7 +744,8 @@ private fun ActiveConversationContent(
         }
         TranscriptList(
             conversation = conversation,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            searchState = searchState
         )
         if (supportsVisualContext) {
             VisualCaptureControls(
@@ -808,9 +811,11 @@ private fun ActiveConversationContent(
 @Composable
 private fun TranscriptList(
     conversation: LiveConversationMachine.State.Conversation,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    searchState: SearchMachine.State = SearchMachine.State.Idle
 ) {
     val listState = rememberLazyListState()
+    val uriHandler = LocalUriHandler.current
     LaunchedEffect(conversation.transcript) {
         if (conversation.transcript.isNotEmpty()) {
             listState.scrollToItem(
@@ -834,7 +839,17 @@ private fun TranscriptList(
                 )
             }
         } else {
-            itemsIndexed(conversation.transcript) { _, entry ->
+            val lastAssistantIndex =
+                conversation.transcript.indexOfLast {
+                    it.role ==
+                        LiveConversationMachine.TranscriptRole.Assistant
+                }
+            val searchResults =
+                (searchState as?
+                    SearchMachine.State.ShowingResults)
+                    ?.results
+                    .orEmpty()
+            itemsIndexed(conversation.transcript) { index, entry ->
                 val isUser =
                     entry.role ==
                             LiveConversationMachine.TranscriptRole.User
@@ -880,6 +895,51 @@ private fun TranscriptList(
                                     .onSurfaceVariant
                             }
                         )
+                        if (!isUser &&
+                            index == lastAssistantIndex &&
+                            searchResults.isNotEmpty()
+                        ) {
+                            Text(
+                                text = "Sources",
+                                style =
+                                    MaterialTheme.typography
+                                        .labelMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                            searchResults.take(3).forEach { result ->
+                                TextButton(
+                                    onClick = {
+                                        uriHandler.openUri(result.url)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment =
+                                            Alignment.Start
+                                    ) {
+                                        Text(
+                                            text = result.title,
+                                            maxLines = 1,
+                                            overflow =
+                                                TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = result.url,
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow =
+                                                TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

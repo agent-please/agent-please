@@ -388,6 +388,16 @@ public struct LiveConversationScreen: View {
     @ViewBuilder
     private var transcriptSection: some View {
         let transcripts = activeTranscripts
+        let searchResults: [SearchResult] = {
+            if case let .showingResults(_, results) =
+                searchMachine.state {
+                return results
+            }
+            return []
+        }()
+        let lastAssistantId = transcripts.last {
+            $0.role == .assistant
+        }?.id
         if transcripts.isEmpty {
             Spacer(minLength: 0)
         } else {
@@ -410,6 +420,48 @@ public struct LiveConversationScreen: View {
                                             maxWidth: .infinity,
                                             alignment: .leading
                                         )
+                                    if transcript.id == lastAssistantId
+                                        && !searchResults.isEmpty {
+                                        Text("Sources")
+                                            .font(
+                                                .caption.weight(.semibold)
+                                            )
+                                            .foregroundStyle(
+                                                BrandTheme.secondaryText
+                                            )
+                                            .padding(.top, 4)
+                                        ForEach(
+                                            searchResults.prefix(3),
+                                            id: \.url
+                                        ) { result in
+                                            if let destination =
+                                                URL(string: result.url) {
+                                                Link(
+                                                    destination: destination
+                                                ) {
+                                                    VStack(
+                                                        alignment: .leading,
+                                                        spacing: 2
+                                                    ) {
+                                                        Text(result.title)
+                                                            .font(.caption)
+                                                            .lineLimit(1)
+                                                        Text(result.url)
+                                                            .font(.caption2)
+                                                            .foregroundStyle(
+                                                                BrandTheme
+                                                                    .secondaryText
+                                                            )
+                                                            .lineLimit(1)
+                                                    }
+                                                    .frame(
+                                                        maxWidth: .infinity,
+                                                        alignment: .leading
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 .padding(12)
                                 .background(BrandTheme.pageBackground)
