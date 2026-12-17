@@ -62,9 +62,12 @@ public struct EndAgentPConversationIntent: LiveActivityIntent {
         for activity in Activity<AgentPleaseActivityAttributes>.activities {
             var state = activity.content.state
             state.endRequested = true
-            let content = ActivityContent(state: state, staleDate: nil)
-            await activity.update(content)
-            await activity.end(content, dismissalPolicy: .immediate)
+            // ! Let the app end the activity after it receives endRequested.
+            // Ending it here can cancel the content update and leave the
+            // conversation running.
+            await activity.update(
+                ActivityContent(state: state, staleDate: nil)
+            )
         }
         return .result()
     }
