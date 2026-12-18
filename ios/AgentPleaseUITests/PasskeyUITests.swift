@@ -25,15 +25,14 @@ final class PasskeyUITests: XCTestCase {
             "The native passkey selection modal did not appear"
         )
         useSelectedPasskey.tap()
-        XCTAssertEqual(
-            notify_post("com.apple.BiometricKit_Sim.pearl.match"),
-            0,
-            "The Simulator rejected the Face ID match notification"
-        )
-
         let signedIn = app.staticTexts["Signed in with your passkey."]
+        let deadline = Date().addingTimeInterval(60)
+        while !signedIn.exists, Date() < deadline {
+            notify_post("com.apple.BiometricKit_Sim.pearl.match")
+            _ = signedIn.waitForExistence(timeout: 1)
+        }
         XCTAssertTrue(
-            signedIn.waitForExistence(timeout: 60),
+            signedIn.exists,
             "Simulator Face ID did not complete passkey sign-in"
         )
 

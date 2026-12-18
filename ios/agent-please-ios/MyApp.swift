@@ -11,21 +11,23 @@ final class LiveActivityTestHarness: ObservableObject {
     private let coordinator = LiveActivityCoordinator()
 
     func start() {
-        Task {
-            await coordinator.observe { [weak self] state in
-                guard let self, state.endRequested else {
+        Task { [weak self] in
+            guard let self else {
+                return
+            }
+            let coordinator = self.coordinator
+            await coordinator.observe { state in
+                guard state.endRequested else {
                     return
                 }
                 self.status = "End Requested"
-                Task {
-                    await self.coordinator.end()
-                }
+                Task { await coordinator.end() }
             }
             await coordinator.updateStatus(
                 "Listening",
                 isMuted: false
             )
-            status = "Active"
+            self.status = "Active"
         }
     }
 }

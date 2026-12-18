@@ -119,6 +119,10 @@ Xcode's Issue Navigator must be empty of project warnings and errors; fix deprec
 - `mise run agent-please-ios-app-test` runs the XCUITest target on the booted
   simulator. It grants microphone permission and runs the audio regression test
   and simulator-Face-ID passkey sign-in. Both flows complete without a human.
+- **Real-device permission prompts (Preference):** When a physical-iPhone test
+  is blocked by a system permission prompt, use Computer Use to tap the prompt
+  on the mirrored device in Device Hub rather than asking the operator to
+  intervene. Keep the rest of the flow under XCUITest.
 - `mise run agent-please-ios-billing-test` runs only the local StoreKit billing
   UI test. Use it for fast billing iteration without Apple credentials, Sandbox
   prompts, or network access to App Store servers.

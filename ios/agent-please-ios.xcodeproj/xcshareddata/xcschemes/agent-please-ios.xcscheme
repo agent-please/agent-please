@@ -71,7 +71,7 @@
          </BuildableReference>
       </BuildableProductRunnable>
       <StoreKitConfigurationFileReference
-         identifier = "../../../StoreKit/AgentPlease.storekit">
+         identifier = "agent-please/ios/StoreKit/AgentPlease.storekit">
       </StoreKitConfigurationFileReference>
    </LaunchAction>
    <ProfileAction

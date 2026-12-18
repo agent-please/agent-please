@@ -300,12 +300,22 @@ private final class WebViewSearchEngine: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
         webView.customUserAgent = Self.userAgent
         #if os(iOS)
-        let window = UIWindow(
-            frame: CGRect(x: 0, y: 0, width: 390, height: 844)
-        )
-        window.rootViewController = UIViewController()
-        window.rootViewController?.view.addSubview(webView)
-        self.hostWindow = window
+        if let windowScene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first {
+            let window = UIWindow(windowScene: windowScene)
+            window.frame = CGRect(
+                x: 0,
+                y: 0,
+                width: 390,
+                height: 844
+            )
+            window.rootViewController = UIViewController()
+            window.rootViewController?.view.addSubview(webView)
+            self.hostWindow = window
+        } else {
+            self.hostWindow = nil
+        }
         #elseif os(macOS)
         let window = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: 390, height: 844),

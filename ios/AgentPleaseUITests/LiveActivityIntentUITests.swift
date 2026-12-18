@@ -31,7 +31,13 @@ final class LiveActivityIntentUITests: XCTestCase {
         let springboard = XCUIApplication(
             bundleIdentifier: "com.apple.springboard"
         )
-        let liveActivity = springboard.otherElements["regular.view"]
+        let liveActivity = springboard.descendants(
+            matching: .any
+        ).matching(
+            NSPredicate(
+                format: "identifier IN {'regular.view', 'minimal.view'}"
+            )
+        ).firstMatch
         guard liveActivity.waitForExistence(timeout: 10) else {
             throw XCTSkip(
                 "The device does not expose a Dynamic Island."
@@ -44,6 +50,13 @@ final class LiveActivityIntentUITests: XCTestCase {
             "The expanded Dynamic Island did not offer End"
         )
         endFromIsland.tap()
+
+        let activityStatus = springboard.staticTexts["Listening"]
+        let activityDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: activityStatus
+        )
+        await fulfillment(of: [activityDismissed], timeout: 10)
 
         app.activate()
         let endRequested = XCTNSPredicateExpectation(

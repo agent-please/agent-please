@@ -154,7 +154,8 @@ extension AppUpdateMachine.Actors {
                 components?.queryItems = [
                     URLQueryItem(
                         name: "bundleId",
-                        value: "com.atmzaiinformationtechnologyltd.agentpleaseios"
+                        value: Bundle.main.bundleIdentifier
+                            ?? "com.atmzaiinformationtechnologyltd.agentpleaseios"
                     ),
                     URLQueryItem(name: "country", value: "us")
                 ]

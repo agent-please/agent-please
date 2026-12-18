@@ -1,6 +1,13 @@
 #if os(iOS)
 import ActivityKit
 import AppIntents
+import Foundation
+
+public extension Notification.Name {
+    static let agentPleaseEndRequested = Notification.Name(
+        "com.atmzaiinformationtechnologyltd.agentplease.end-requested"
+    )
+}
 
 public struct AgentPleaseActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable, Sendable {
@@ -59,14 +66,16 @@ public struct EndAgentPConversationIntent: LiveActivityIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult {
+        NotificationCenter.default.post(
+            name: .agentPleaseEndRequested,
+            object: nil
+        )
         for activity in Activity<AgentPleaseActivityAttributes>.activities {
             var state = activity.content.state
             state.endRequested = true
-            // ! Let the app end the activity after it receives endRequested.
-            // Ending it here can cancel the content update and leave the
-            // conversation running.
-            await activity.update(
-                ActivityContent(state: state, staleDate: nil)
+            await activity.end(
+                ActivityContent(state: state, staleDate: nil),
+                dismissalPolicy: .immediate
             )
         }
         return .result()
