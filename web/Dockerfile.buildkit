@@ -1,4 +1,4 @@
-FROM docker.io/node:26.14.0-bookworm-slim AS builder
+FROM docker.io/node:26.15.0-bookworm-slim AS builder
 
 ARG APP_ROOT=.
 WORKDIR /app
@@ -9,7 +9,7 @@ COPY ${APP_ROOT}/web/ ./
 RUN npm run check && npm test && npm run build
 RUN npm prune --omit=dev
 
-FROM docker.io/node:26.14.0-bookworm-slim
+FROM docker.io/node:26.15.0-bookworm-slim
 
 WORKDIR /app
 ENV NODE_ENV=production
