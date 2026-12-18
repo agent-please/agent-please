@@ -40,7 +40,10 @@ test('the associated-domain file authorizes native passkeys', async ({
   expect(response.ok()).toBe(true);
   expect(await response.json()).toEqual({
     webcredentials: {
-      apps: ['78Q48Y9XW2.com.atmzaiinformationtechnologyltd.agentpleaseios']
+      apps: [
+        '78Q48Y9XW2.com.atmzaiinformationtechnologyltd.agentpleaseios',
+        '78Q48Y9XW2.com.atmzaiinformationtechnologyltd.agentpleaseios.debug'
+      ]
     }
   });
 });

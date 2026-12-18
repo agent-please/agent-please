@@ -5,7 +5,10 @@ export const GET: RequestHandler = () =>
   json(
     {
       webcredentials: {
-        apps: ['78Q48Y9XW2.com.atmzaiinformationtechnologyltd.agentpleaseios']
+        apps: [
+          '78Q48Y9XW2.com.atmzaiinformationtechnologyltd.agentpleaseios',
+          '78Q48Y9XW2.com.atmzaiinformationtechnologyltd.agentpleaseios.debug'
+        ]
       }
     },
     {
