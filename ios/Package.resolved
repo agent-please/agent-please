@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/awslabs/aws-sdk-swift",
       "state" : {
-        "revision" : "f0a22c054b5a42d296dadadb60c96763840bb08e",
-        "version" : "1.8.45"
+        "revision" : "9f62e1efe3f0f3edc4f483112f469c7d04c6a6b5",
+        "version" : "1.8.47"
       }
     },
     {
