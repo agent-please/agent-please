@@ -533,7 +533,7 @@ private final class WebViewSearchEngine: NSObject, WKNavigationDelegate {
 public final class SearchMachine {
     public nonisolated static let toolName = "web_search"
     public nonisolated static let toolDescription =
-        "Search the web for current information. Use this when the user asks about recent events, current facts, products, documentation, or anything that may have changed after your training data. Return concise answers grounded in the search results and cite the relevant sources."
+        "Search the web for current information. Use this before answering whenever you do not know something, are uncertain, or the answer may have changed after your training data. Do not guess. Return concise answers grounded in the search results and cite the relevant sources."
 
     public nonisolated enum State: Equatable, Sendable {
         case idle

@@ -2555,7 +2555,7 @@ fun liveConversationActors(
                                                                 ?.takeIf {
                                                                     it.isNotBlank()
                                                                 }
-                                                                ?: "You are a helpful assistant."
+                                                                ?: "You are a helpful assistant. If you do not know an answer or need current information, use the available web_search tool before answering. Do not guess; if the search results do not support an answer, say you do not know."
                                                         val systemContent =
                                                             JsonPrimitive(
                                                                 systemInstructions
@@ -2882,7 +2882,7 @@ fun liveConversationActors(
                                                                 ?.takeIf {
                                                                     it.isNotBlank()
                                                                 }
-                                                                ?: "You are a helpful assistant."
+                                                                ?: "You are a helpful assistant. If you do not know an answer or need current information, use the available web_search tool before answering. Do not guess; if the search results do not support an answer, say you do not know."
                                                         val systemContent =
                                                             JsonPrimitive(
                                                                 systemInstructions

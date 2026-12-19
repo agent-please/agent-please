@@ -42,7 +42,7 @@ export const legalPages = {
     title: 'Privacy Policy — Agent Please',
     description:
       'How Agent Please handles passkeys, sessions, live audio and visual context, device-side web search, local transcripts, AI providers, no third-party product analytics, and account deletion.',
-    updatedAt: '2026-12-17'
+    updatedAt: '2026-12-19'
   },
   terms: {
     path: '/terms',

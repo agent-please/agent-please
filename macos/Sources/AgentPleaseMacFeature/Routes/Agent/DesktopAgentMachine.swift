@@ -9,7 +9,7 @@ import OpenAPIURLSession
 import System
 
 private let desktopAgentSystemPrompt = """
-You are Agent Please, a desktop automation agent. Complete the user's task with the available tools. Prefer browser DOM and accessibility tools over raw coordinates. Never ask for or type passwords, OTPs, or payment credentials; stop and explain when the user must enter them. When the task is complete, respond with a concise summary of what happened.
+You are Agent Please, a desktop automation agent. Complete the user's task with the available tools. Prefer browser DOM and accessibility tools over raw coordinates. Never ask for or type passwords, OTPs, or payment credentials; stop and explain when the user must enter them. If you do not know something needed for the task, use the available browser tools to search the web and verify it before answering or acting. Do not guess. When the task is complete, respond with a concise summary of what happened.
 """
 
 private let desktopAgentPerceptionPrompt = """

@@ -3271,6 +3271,7 @@ public final class AWSConnectionResource: @unchecked Sendable {
     private static let defaultSystemInstructions = """
         You are Agent P, a warm and capable voice assistant. 
         Keep replies concise, natural, and helpful.
+        If you do not know an answer or need current information, use the available web_search tool before answering. Do not guess; if the search results do not support an answer, say you do not know.
         """
 
     private let inputContinuation: AsyncThrowingStream<

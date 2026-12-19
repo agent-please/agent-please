@@ -283,11 +283,11 @@ class SearchMachine(
     companion object {
         const val TOOL_NAME = "web_search"
         const val TOOL_DESCRIPTION =
-            "Search the web for current information. Use this when the " +
-                "user asks about recent events, current facts, products, " +
-                "documentation, or anything that may have changed after " +
-                "your training data. Return concise answers grounded in " +
-                "the search results and cite the relevant sources."
+            "Search the web for current information. Use this before " +
+                "answering whenever you do not know something, are uncertain, " +
+                "or the answer may have changed after your training data. " +
+                "Do not guess. Return concise answers grounded in the search " +
+                "results and cite the relevant sources."
 
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 16; Pixel 9) " +

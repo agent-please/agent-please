@@ -1,7 +1,7 @@
 export const SEARCH_TOOL_NAME = 'web_search';
 
 export const SEARCH_TOOL_DESCRIPTION =
-  'Search the web for current information. Use this when the user asks about recent events, current facts, products, documentation, or anything that may have changed after your training data. Return concise answers grounded in the search results and cite the relevant sources.';
+  'Search the web for current information. Use this before answering whenever you do not know something, are uncertain, or the answer may have changed after your training data. Do not guess. Return concise answers grounded in the search results and cite the relevant sources.';
 
 export const SEARCH_TOOL_PARAMETERS = {
   type: 'object',
