@@ -111,6 +111,13 @@ Xcode's Issue Navigator must be empty of project warnings and errors; fix deprec
   builds and tests successfully. Keep `CODE_SIGNING_ALLOWED=YES`: a
   `CODE_SIGNING_ALLOWED=NO` build has no application identifier and WebAuthn
   fails with "The calling process does not have an application identifier."
+- Open the parent checkout's `agent-please.xcworkspace`. Xcode resolves the
+  scheme's `StoreKitConfigurationFileReference` relative to the open workspace
+  bundle, not relative to the `.xcscheme` file or repository root; for this
+  workspace the valid identifier is
+  `../apps/agent-please/ios/StoreKit/AgentPlease.storekit`. The billing UI test
+  does not validate this reference. Run `agent-please-xcode-workspace-check`
+  from the parent checkout and confirm the workspace Issue Navigator is empty.
 - `mise run agent-please-ios-app-run` installs and launches on the booted
   simulator. Boot a simulator first and open Device Hub to interact with it.
   The task sets `AGENT_PLEASE_API_BASE_URL` (default `http://localhost:8787`)
