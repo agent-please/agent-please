@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.filled.Mic
@@ -74,7 +73,7 @@ fun CompactActionButton(
                 onClick = onClick,
                 modifier = buttonModifier,
                 enabled = enabled,
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(4.dp)
             ) {
                 content()
@@ -84,14 +83,8 @@ fun CompactActionButton(
                 onClick = onClick,
                 modifier = buttonModifier,
                 enabled = enabled,
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(4.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor =
-                        MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor =
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(4.dp)
             ) {
                 content()
             }
@@ -100,7 +93,7 @@ fun CompactActionButton(
                 onClick = onClick,
                 modifier = buttonModifier,
                 enabled = enabled,
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(4.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,

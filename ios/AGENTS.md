@@ -70,7 +70,7 @@ The API contract lives at `durable-object/openapi.yaml`. The package symlinks it
 
 `AccountSettingsMachine` uses `ASCredentialDataManager.reportPublicKeyCredentialUpdate(relyingPartyIdentifier:userHandle:newName:)` after the server saves the account profile. The user handle is the UTF-8 bytes of the stable user id, matching registration. Provider updates are best-effort; there is no per-credential native rename API.
 
-`HomeMachine` owns the signed-in home state and sign-out lifecycle. It calls `session.ended` through `TransitionTransport`; the root view clears `AuthMachine` after the home machine reaches `signedOut`. The signed-in home also embeds a `ConversationHistoryMachine` for the recent-first conversation section; its "See all" action selects the conversations tab, and `AppNavigationMachine` routes to transcript detail and continuation into a new live session. The settings tab owns device linking and sign-out.
+`HomeMachine` owns the signed-in home state and sign-out lifecycle. It calls `session.ended` through `TransitionTransport`; the root view clears `AuthMachine` after the home machine reaches `signedOut`. The signed-in home anchors a compact glass Talk button in the bottom safe-area inset at the trailing edge above the tab bar and embeds a `ConversationHistoryMachine` for the recent-first conversation section; its "See all" action selects the conversations tab, and `AppNavigationMachine` routes to transcript detail and continuation into a new live session. The settings tab owns device linking and sign-out.
 
 ## Build and test
 

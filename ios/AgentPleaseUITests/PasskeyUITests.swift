@@ -25,7 +25,7 @@ final class PasskeyUITests: XCTestCase {
             "The native passkey selection modal did not appear"
         )
         useSelectedPasskey.tap()
-        let signedIn = app.staticTexts["Signed in with your passkey."]
+        let signedIn = app.buttons["Start live conversation"]
         let deadline = Date().addingTimeInterval(60)
         while !signedIn.exists, Date() < deadline {
             notify_post("com.apple.BiometricKit_Sim.pearl.match")

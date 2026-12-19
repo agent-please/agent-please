@@ -35,9 +35,11 @@ public struct CompactActionButton: View {
             VStack(spacing: 6) {
                 Image(systemName: systemImage)
                     .font(.title2)
+                    .foregroundStyle(contentColor)
                     .accessibilityHidden(true)
                 Text(text)
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(contentColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
@@ -47,15 +49,19 @@ public struct CompactActionButton: View {
             )
         }
         .buttonBorderShape(.roundedRectangle(radius: 16))
-        .tint(role == .destructive ? .red : BrandTheme.accent)
         .accessibilityLabel(accessibilityLabel ?? text)
 
-        Group {
-            if role == .primary {
-                button.buttonStyle(.glassProminent)
-            } else {
-                button.buttonStyle(.glass)
-            }
+        button.buttonStyle(.glass)
+    }
+
+    private var contentColor: Color {
+        switch role {
+        case .primary:
+            BrandTheme.accent
+        case .secondary:
+            BrandTheme.primaryText
+        case .destructive:
+            .red
         }
     }
 }

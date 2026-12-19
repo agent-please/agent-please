@@ -43,16 +43,17 @@ public struct HomeScreen: View {
 
     public var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
+            VStack(spacing: 8) {
                 AgentPFace(
                     isSpeaking: false,
-                    size: 96
+                    size: 72
                 )
 
                 stateContent
             }
             .frame(maxWidth: 480)
-            .padding(20)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
         }
         .background { BrandTheme.pageBackground.ignoresSafeArea() }
@@ -84,10 +85,35 @@ public struct HomeScreen: View {
                 }
             }
         })
+        .safeAreaInset(edge: .bottom, alignment: .trailing) {
+            if let user = actionUser {
+                CompactActionButton(
+                    "Talk",
+                    systemImage: "mic.fill",
+                    accessibilityLabel: "Start live conversation",
+                    role: .primary
+                ) {
+                    onStartLiveConversation(user.id)
+                }
+                .padding(.trailing, 16)
+                .padding(.bottom, 8)
+            }
+        }
         .onChange(of: machine.state) { _, state in
             if state == .signedOut {
                 onSignedOut()
             }
+        }
+    }
+
+    private var actionUser: PasskeyUser? {
+        switch machine.state {
+        case let .signedIn(user):
+            user
+        case let .failed(user, _):
+            user
+        case .signingOut, .signedOut:
+            nil
         }
     }
 
@@ -99,7 +125,7 @@ public struct HomeScreen: View {
         case .signingOut:
             ProgressView("Signing out…")
         case let .failed(user, message):
-            VStack(spacing: 16) {
+            VStack(spacing: 8) {
                 signedInContent(user)
                 Text(message)
                     .multilineTextAlignment(.center)
@@ -121,16 +147,7 @@ public struct HomeScreen: View {
             Text("Welcome, \(user.displayName)")
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
-
-            Text("Signed in with your passkey.")
-                .foregroundStyle(BrandTheme.secondaryText)
-
-            Button {
-                onStartLiveConversation(user.id)
-            } label: {
-                Text("Start live conversation")
-            }
-            .buttonStyle(BrandPrimaryButton())
+                .frame(maxWidth: .infinity)
 
             recentConversationsSection(user)
         }

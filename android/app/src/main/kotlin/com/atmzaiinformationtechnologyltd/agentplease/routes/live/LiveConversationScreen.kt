@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -1013,18 +1014,29 @@ private fun EndedContent(
                 modifier = Modifier.heightIn(max = 320.dp)
             )
         }
-        BrandPrimaryButton(
-            text = "Start again",
-            onClick = {
-                onEvent(
-                    LiveConversationMachine.Event.StartRequested
-                )
-            }
-        )
-        BrandSecondaryButton(
-            text = "Close",
-            onClick = onBack
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement =
+                Arrangement.spacedBy(8.dp, Alignment.End)
+        ) {
+            CompactActionButton(
+                text = "Again",
+                icon = Icons.Filled.PlayArrow,
+                accessibilityLabel = "Start again",
+                style = CompactActionButtonStyle.Primary,
+                onClick = {
+                    onEvent(
+                        LiveConversationMachine.Event.StartRequested
+                    )
+                }
+            )
+            CompactActionButton(
+                text = "Close",
+                icon = Icons.Filled.Close,
+                accessibilityLabel = "Close conversation",
+                onClick = onBack
+            )
+        }
     }
 }
 

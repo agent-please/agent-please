@@ -1,0 +1,55 @@
+{
+  "created": "2026-12-19",
+  "locale": "en-GB",
+  "packageName": "com.atmzaiinformationtechnologyltd.agentplease",
+  "title": "Agent Please",
+  "shortDescription": "Talk with Agent P, search the web on your device, and share camera or screen",
+  "fullDescription": "Agent Please is a personal voice agent that helps you ask, understand, and get things done.\n\nTalk naturally with Agent P and follow the conversation with live transcripts. You can mute the microphone, end a conversation, or review saved transcripts on your device.\n\nUse Agent P to:\n- Search the web from your device and see the sources behind an answer\n- Share your camera or screen when visual context helps\n- Continue from a previous conversation\n- Send feedback with the details shown for your review\n\nAgent Please uses passkeys instead of passwords. Link another device with a short-lived QR code or word code, and keep your account name and data under your control in settings.\n\nConversations use credits. New accounts receive starter credits, and additional credit packs are available in the app. Purchases are verified before credits are added.\n\nYour microphone and camera are used only while you choose to use them. Screen sharing starts from Android's system picker and stops when the conversation ends or sharing is closed. Learn more at https://agentp.lease/privacy.",
+  "contact": {
+    "website": "https://agentp.lease",
+    "email": "agent-please@atmz.ai",
+    "privacyPolicy": "https://agentp.lease/privacy"
+  },
+  "reviewAccessDraft": {
+    "name": "Android passkey and live features",
+    "instructions": "Open Agent Please. First visit: tap Create a new account and save a passkey using Android's system prompt. Confirm with your device unlock. Returning: tap Continue with passkey and select the saved passkey. No app password. On Home, tap Talk, then Start conversation and allow microphone access. Ask a question; use Camera or Screen to test sharing. End the call, then open Conversations. Tap Credits on Home to view billing."
+  },
+  "assets": {
+    "icon-512.png": {
+      "dimensions": [512, 512],
+      "source": "../brand/explorations/nano-banana-3-panda-face-icons-01/agent-p-face-teal-1024.png",
+      "composition": "Lanczos downsample of the approved Nano Banana 3 panda-face icon; RGBA PNG for Google Play."
+    },
+    "feature-graphic.png": {
+      "dimensions": [1024, 500],
+      "source": "../creative/product-page-header.png",
+      "headline": "Your personal agent",
+      "composition": "Center crop of the existing full-body Agent P product-page header from 3840x1646 to the Play 2.048:1 aspect ratio, then Lanczos downsample. Headline remains within the central 48% of the canvas. No new inference."
+    }
+  },
+  "screenshots": [
+    {
+      "file": "../screenshots/android-home.png",
+      "caption": "Home with recent conversations and one-tap live voice"
+    },
+    {
+      "file": "../screenshots/android-live-conversation.png",
+      "caption": "Live voice conversation with a readable transcript"
+    },
+    {
+      "file": "../screenshots/android-conversations.png",
+      "caption": "Saved conversation history on the device"
+    },
+    {
+      "file": "../screenshots/android-pairing-code.png",
+      "caption": "Passkey device linking with a short-lived QR and word code"
+    }
+  ],
+  "capture": {
+    "device": "Android emulator, Resizable_Experimental",
+    "resolution": [1080, 1920],
+    "format": "24-bit RGB PNG",
+    "colorMode": "dark",
+    "notes": "Captured from the real debug app with neutral test conversations and the compact native controls. Host microphone was disabled immediately after each spoken question so the agent's reply could not feed back into the input."
+  }
+}
