@@ -41,8 +41,13 @@
       "caption": "Saved conversation history on the device"
     },
     {
-      "file": "../screenshots/android-pairing-code.png",
-      "caption": "Passkey device linking with a short-lived QR and word code"
+      "file": "../screenshots/android-screen-sharing.png",
+      "caption": "Screen sharing starts from Android's system consent prompt"
+    },
+    {
+      "file": "../screenshots/android-camera-sharing.png",
+      "caption": "Live camera sharing with a scenic view",
+      "composition": "Android UI and camera-sharing state captured on the emulator. The camera preview is filled with a scenic crop from the operator's real iPhone camera capture (../screenshots/ios-live-camera-iphone.png), with rounded-corner masking."
     }
   ],
   "capture": {
@@ -50,6 +55,6 @@
     "resolution": [1080, 1920],
     "format": "24-bit RGB PNG",
     "colorMode": "dark",
-    "notes": "Captured from the real debug app with neutral test conversations and the compact native controls. Host microphone was disabled immediately after each spoken question so the agent's reply could not feed back into the input."
+    "notes": "Captured from the real debug app with neutral test conversations and the compact native controls. Host microphone was disabled immediately after each spoken question so the agent's reply could not feed back into the input. Screen sharing shows Android's real system consent prompt; the emulator camera preview is composited with a scenic crop from the operator's real iPhone capture."
   }
 }
