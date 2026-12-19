@@ -130,6 +130,16 @@ Xcode's Issue Navigator must be empty of project warnings and errors; fix deprec
   is blocked by a system permission prompt, use Computer Use to tap the prompt
   on the mirrored device in Device Hub rather than asking the operator to
   intervene. Keep the rest of the flow under XCUITest.
+- **Detach Device Hub before validating hardware capture (Hard Rule):** Device
+  Hub mirroring can suppress camera and microphone capture, and secure text
+  entry can also be hidden from the mirrored UI. Treat it as a control and
+  observation aid, not a camera/audio test environment. Before investigating
+  AVFoundation or WebRTC capture failures on a physical phone, close the
+  Device Hub mirror, confirm any screen broadcast is stopped, and reproduce
+  with the mirror detached. Reconnect only for UI control or permission
+  prompts, then detach before the capture check. If camera/audio work while
+  detached, fix the test environment rather than debugging an app regression;
+  simulator and otherwise-passing tests do not rule out this interference.
 - `mise run agent-please-ios-billing-test` runs only the local StoreKit billing
   UI test. Use it for fast billing iteration without Apple credentials, Sandbox
   prompts, or network access to App Store servers.

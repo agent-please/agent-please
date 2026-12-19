@@ -1,0 +1,17 @@
+{
+  "created": "2026-12-19",
+  "composition": "Pillow; bold SF Pro Rounded; distinct full-body Agent P poses on opaque teal. Headlines sit at the lower edge of Apple's art safe areas. Local text shadows preserve contrast without darkening the mascot. Visually checked at 390 px wide.",
+  "generation": "No new inference. Existing Nano Banana 3 poses reused; see the manifest beside each source for prompts and model provenance.",
+  "assets": {
+    "product-page-header.png": {
+      "dimensions": [3840, 1646],
+      "headline": "Your personal agent",
+      "source": "../../brand/explorations/nano-banana-3-poses-01/agent-p-3d-welcome.png"
+    },
+    "search-results.png": {
+      "dimensions": [2400, 1600],
+      "headline": "Talk to your AI assistant",
+      "source": "../../brand/explorations/nano-banana-3-playful-01/agent-p-3d-upsideDownMap.png"
+    }
+  }
+}

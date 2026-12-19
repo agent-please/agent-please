@@ -1,3 +1,4 @@
 - [ ]  explore web-iq from azure for remote searches in case the current one is not adequate
 - [ ] move to swift-data completely and stay there. check for the same for android and web and desktop also
 - [ ] add spend limits to all clouds
+- [ ] confetti and party horn on successful payment/credit topup
