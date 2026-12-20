@@ -49,7 +49,7 @@ if File.file?(mapping_file)
       bundle.version_code,
       "proguard",
       upload_source: mapping_file,
-      content_type: "text/plain"
+      content_type: "application/octet-stream"
     )
   end
   service.upload_edit_deobfuscationfile(
