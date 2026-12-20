@@ -69,8 +69,7 @@ begin
     )
   end
   retained_releases = (track.releases || []).reject do |existing|
-    existing.status == "draft" &&
-      (existing.version_codes || []).map(&:to_s).include?(version)
+    existing.status == "draft"
   end
   service.update_edit_track(
     package_name,
