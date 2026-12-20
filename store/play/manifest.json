@@ -11,8 +11,29 @@
     "privacyPolicy": "https://agentp.lease/privacy"
   },
   "reviewAccessDraft": {
-    "name": "Android passkey and live features",
-    "instructions": "Open Agent Please. First visit: tap Create a new account and save a passkey using Android's system prompt. Confirm with your device unlock. Returning: tap Continue with passkey and select the saved passkey. No app password. On Home, tap Talk, then Start conversation and allow microphone access. Ask a question; use Camera or Screen to test sharing. End the call, then open Conversations. Tap Credits on Home to view billing."
+    "name": "Passkey self-enrolment (no password)",
+    "username": "Not used - passkey only",
+    "password": "Not used - passkey only",
+    "fullAccess": true,
+    "instructions": "No shared account can be pre-created: passkeys are private, user-bound credentials and there is no password login. Tap Create a new account, follow Android's passkey prompt, and confirm with device unlock. Every feature is available without payment or upgrade; use Talk, Camera and Screen from Home. For later access, tap Continue with passkey. Google allows specific access instructions: https://support.google.com/googleplay/android-developer/answer/15748846?hl=en",
+    "documentation": "https://support.google.com/googleplay/android-developer/answer/15748846?hl=en"
+  },
+  "foregroundServiceReview": {
+    "mediaPlayback": {
+      "useCase": "Media playback",
+      "description": "A user starts a live voice conversation with Talk and Start conversation. The foreground service keeps Agent P's audio playback active when the user leaves the app, until the conversation is ended.",
+      "video": "review/fgs-microphone-media-playback.mp4"
+    },
+    "mediaProjection": {
+      "useCase": "Media and content projection, streaming",
+      "description": "A user explicitly starts Screen from an active conversation, approves Android's MediaProjection consent prompt, and selects Share entire screen. Screen sharing continues in the background until Stop or End.",
+      "video": "review/fgs-media-projection.mp4"
+    },
+    "microphone": {
+      "useCase": "Background audio input",
+      "description": "A user starts and grants microphone access for a live voice conversation. The microphone foreground service continues capturing voice input while the app is backgrounded until mute or End.",
+      "video": "review/fgs-microphone-media-playback.mp4"
+    }
   },
   "assets": {
     "icon-512.png": {

@@ -3,3 +3,4 @@
 - [ ] add spend limits to all clouds
 - [ ] confetti and party horn on successful payment/credit topup
 - [ ] update to gpt-live-1.2
+- [ ] fix button placements on android on converation close
