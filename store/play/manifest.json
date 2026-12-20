@@ -22,17 +22,20 @@
     "mediaPlayback": {
       "useCase": "Media playback",
       "description": "A user starts a live voice conversation with Talk and Start conversation. The foreground service keeps Agent P's audio playback active when the user leaves the app, until the conversation is ended.",
-      "video": "review/fgs-microphone-media-playback.mp4"
+      "video": "review/fgs-microphone-media-playback.mp4",
+      "videoUrl": "https://raw.githubusercontent.com/agent-please/agent-please/94497803d1196dd45ea3245ed84e804f972ab57c/store/play/review/fgs-microphone-media-playback.mp4"
     },
     "mediaProjection": {
       "useCase": "Media and content projection, streaming",
       "description": "A user explicitly starts Screen from an active conversation, approves Android's MediaProjection consent prompt, and selects Share entire screen. Screen sharing continues in the background until Stop or End.",
-      "video": "review/fgs-media-projection.mp4"
+      "video": "review/fgs-media-projection.mp4",
+      "videoUrl": "https://raw.githubusercontent.com/agent-please/agent-please/94497803d1196dd45ea3245ed84e804f972ab57c/store/play/review/fgs-media-projection.mp4"
     },
     "microphone": {
       "useCase": "Background audio input",
       "description": "A user starts and grants microphone access for a live voice conversation. The microphone foreground service continues capturing voice input while the app is backgrounded until mute or End.",
-      "video": "review/fgs-microphone-media-playback.mp4"
+      "video": "review/fgs-microphone-media-playback.mp4",
+      "videoUrl": "https://raw.githubusercontent.com/agent-please/agent-please/94497803d1196dd45ea3245ed84e804f972ab57c/store/play/review/fgs-microphone-media-playback.mp4"
     }
   },
   "assets": {
