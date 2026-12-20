@@ -214,6 +214,9 @@ supply_arguments=(
   --skip_upload_screenshots true
   --skip_upload_changelogs true
 )
+if [[ -f android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip ]]; then
+  supply_arguments+=(--mapping_paths android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip)
+fi
 if [[ "${PLAY_VALIDATE_ONLY:-false}" == "true" ]]; then
   supply_arguments+=(--validate_only)
 fi

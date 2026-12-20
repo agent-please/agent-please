@@ -1,0 +1,73 @@
+name: Android production submission
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: Create Play production draft
+    if: startsWith(github.event.release.tag_name, 'android-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Read release version
+        id: release
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          version="${tag##*-}"
+          if ! [[ "$version" =~ ^[0-9]+$ ]]; then
+            echo "Android release tags must end in the numeric app version (for example android-v38)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check out release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Set up tooling
+        uses: jdx/mise-action@v5
+      - name: Generate release notes
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          THINKING_AZURE_CLIENT_ID: ${{ secrets.THINKING_AZURE_CLIENT_ID }}
+          THINKING_AZURE_CLIENT_SECRET: ${{ secrets.THINKING_AZURE_CLIENT_SECRET }}
+          THINKING_AZURE_TENANT_ID: ${{ secrets.THINKING_AZURE_TENANT_ID }}
+        run: >-
+          mise run --skip-tools agent-please-release-notes --
+          android "${{ github.event.release.tag_name }}" "${{ steps.release.outputs.version }}"
+          > "$RUNNER_TEMP/release-notes.txt"
+      - name: Build signed App Bundle
+        env:
+          AGENT_PLEASE_VERSION: ${{ steps.release.outputs.version }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: mise run --skip-tools agent-please-android-release
+      - name: Upload native debug symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-native-debug-symbols-${{ github.event.release.tag_name }}
+          path: android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: error
+      - name: Create Play production draft
+        env:
+          AGENT_PLEASE_VERSION: ${{ steps.release.outputs.version }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.txt
+        run: mise run --skip-tools agent-please-android-production-draft

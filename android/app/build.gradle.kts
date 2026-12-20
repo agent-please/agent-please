@@ -60,6 +60,11 @@ android {
         }
         release {
             buildConfigField("int", "FORCED_UPDATE_VERSION", "-1")
+            isMinifyEnabled = false
+            isShrinkResources = false
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -79,6 +84,26 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+}
+
+// ? Several AARs ship pre-stripped native libraries, so keep a Play-compatible archive even when AGP has no debug metadata to extract.
+val packageNativeDebugSymbols by tasks.registering(Zip::class) {
+    dependsOn("mergeReleaseNativeLibs")
+    from(
+        layout.buildDirectory.dir(
+            "intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib"
+        )
+    )
+    destinationDirectory.set(
+        layout.buildDirectory.dir("outputs/native-debug-symbols/release")
+    )
+    archiveFileName.set("native-debug-symbols.zip")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    dependsOn(packageNativeDebugSymbols)
 }
 
 openApiGenerate {

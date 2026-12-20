@@ -1,0 +1,107 @@
+[agent-please-release-notes]
+description = "Generate concise store release notes from commits since the last store release"
+run = "node scripts/store-release.mjs notes"
+
+[agent-please-android-production-draft]
+description = "Upload the Android App Bundle as a production draft without submitting it for review"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${PLAY_SERVICE_ACCOUNT_JSON:?Set PLAY_SERVICE_ACCOUNT_JSON}"
+: "${AGENT_PLEASE_VERSION:?Set AGENT_PLEASE_VERSION}"
+: "${PLAY_RELEASE_NOTES_FILE:?Set PLAY_RELEASE_NOTES_FILE}"
+bundle check || bundle install
+ruby <<'RUBY'
+require "google/apis/androidpublisher_v3"
+require "googleauth"
+require "json"
+require "stringio"
+
+package_name = "com.atmzaiinformationtechnologyltd.agentplease"
+version = ENV.fetch("AGENT_PLEASE_VERSION")
+notes = File.read(ENV.fetch("PLAY_RELEASE_NOTES_FILE")).strip
+raise "Release notes are empty" if notes.empty?
+raise "Play release notes exceed 500 characters" if notes.length > 500
+
+credentials = Google::Auth::ServiceAccountCredentials.make_creds(
+  json_key_io: StringIO.new(ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON")),
+  scope: "https://www.googleapis.com/auth/androidpublisher"
+)
+service = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+service.client_options.open_timeout_sec = 60
+service.client_options.read_timeout_sec = 300
+service.client_options.send_timeout_sec = 300
+service.authorization = credentials
+edit = service.insert_edit(package_name)
+committed = false
+begin
+  bundle = service.upload_edit_bundle(
+    package_name,
+    edit.id,
+    upload_source: "android/app/build/outputs/bundle/release/app-release.aab",
+    content_type: "application/octet-stream"
+  )
+  service.upload_edit_deobfuscationfile(
+    package_name,
+    edit.id,
+    bundle.version_code,
+    "nativeCode",
+    upload_source: "android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip",
+    content_type: "application/octet-stream"
+  )
+  release = Google::Apis::AndroidpublisherV3::TrackRelease.new(
+    name: "#{version} (#{version})",
+    status: "draft",
+    version_codes: [bundle.version_code.to_s],
+    release_notes: [
+      Google::Apis::AndroidpublisherV3::LocalizedText.new(
+        language: "en-GB",
+        text: notes
+      )
+    ]
+  )
+  track = begin
+    service.get_edit_track(package_name, edit.id, "production")
+  rescue Google::Apis::ClientError
+    Google::Apis::AndroidpublisherV3::Track.new(
+      track: "production",
+      releases: []
+    )
+  end
+  retained_releases = (track.releases || []).reject do |existing|
+    existing.status == "draft" &&
+      (existing.version_codes || []).map(&:to_s).include?(version)
+  end
+  service.update_edit_track(
+    package_name,
+    edit.id,
+    "production",
+    Google::Apis::AndroidpublisherV3::Track.new(
+      track: "production",
+      releases: retained_releases + [release]
+    )
+  )
+  if ENV["PLAY_VALIDATE_ONLY"] == "true"
+    service.validate_edit(package_name, edit.id)
+    puts "Validated Android production draft for version #{version}."
+  else
+    service.commit_edit(
+      package_name,
+      edit.id,
+      changes_not_sent_for_review: true
+    )
+    committed = true
+    puts "Android production draft #{version} is ready for review in Play Console."
+  end
+rescue Google::Apis::Error => e
+  warn e.body
+  raise
+ensure
+  service.delete_edit(package_name, edit.id) unless committed
+end
+RUBY
+'''
+
+[agent-please-ios-production-draft]
+description = "Create an App Store version with the uploaded build and generated release notes without submitting it"
+run = "node scripts/store-release.mjs ios-submit"

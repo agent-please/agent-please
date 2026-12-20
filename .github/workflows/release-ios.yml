@@ -1,0 +1,67 @@
+name: iOS production submission
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: Create App Store submission
+    if: startsWith(github.event.release.tag_name, 'ios-')
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - name: Read release version
+        id: release
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          version="${tag##*-}"
+          if ! [[ "$version" =~ ^[0-9]+$ ]]; then
+            echo "iOS release tags must end in the numeric app version (for example ios-v38)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check out release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+      - name: Set up tooling
+        uses: jdx/mise-action@v5
+      - name: Generate release notes
+        env:
+          APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          THINKING_AZURE_CLIENT_ID: ${{ secrets.THINKING_AZURE_CLIENT_ID }}
+          THINKING_AZURE_CLIENT_SECRET: ${{ secrets.THINKING_AZURE_CLIENT_SECRET }}
+          THINKING_AZURE_TENANT_ID: ${{ secrets.THINKING_AZURE_TENANT_ID }}
+        run: >-
+          mise run --skip-tools agent-please-release-notes --
+          ios "${{ github.event.release.tag_name }}" "${{ steps.release.outputs.version }}"
+          > "$RUNNER_TEMP/release-notes.txt"
+      - name: Archive and upload build
+        env:
+          AGENT_PLEASE_VERSION: ${{ steps.release.outputs.version }}
+          APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+        run: mise run --skip-tools agent-please-ios-release
+      - name: Create App Store submission
+        env:
+          APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+        run: >-
+          mise run --skip-tools agent-please-ios-production-draft --
+          "${{ steps.release.outputs.version }}" "$RUNNER_TEMP/release-notes.txt"
