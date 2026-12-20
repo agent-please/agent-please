@@ -60,8 +60,9 @@ android {
         }
         release {
             buildConfigField("int", "FORCED_UPDATE_VERSION", "-1")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            optimization {
+                enable = true
+            }
             ndk {
                 debugSymbolLevel = "FULL"
             }

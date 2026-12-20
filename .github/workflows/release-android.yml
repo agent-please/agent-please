@@ -63,7 +63,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-native-debug-symbols-${{ github.event.release.tag_name }}
-          path: android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          path: |
+            android/app/build/outputs/mapping/release/mapping.txt
+            android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           if-no-files-found: error
       - name: Create Play production draft
         env:

@@ -41,6 +41,17 @@ begin
     upload_source: "android/app/build/outputs/bundle/release/app-release.aab",
     content_type: "application/octet-stream"
   )
+  mapping_file = "android/app/build/outputs/mapping/release/mapping.txt"
+if File.file?(mapping_file)
+    service.upload_edit_deobfuscationfile(
+      package_name,
+      edit.id,
+      bundle.version_code,
+      "proguard",
+      upload_source: mapping_file,
+      content_type: "text/plain"
+    )
+  end
   service.upload_edit_deobfuscationfile(
     package_name,
     edit.id,
