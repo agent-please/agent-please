@@ -2,5 +2,3 @@
 - [ ] move to swift-data completely and stay there. check for the same for android and web and desktop also
 - [ ] add spend limits to all clouds
 - [ ] confetti and party horn on successful payment/credit topup
-- [x] update to gpt-live-1.2
-- [x] fix button placements on android on converation close
