@@ -62,11 +62,11 @@ The repository is public so you can inspect how Agent Please works, from passkey
 | `ios/` | Native iOS app and feature package |
 | `android/` | Native Android app |
 | `macos/` | Native macOS app and feature package |
-| `apple-transport/` | Shared Apple WebRTC transport package |
+| `swift-shared-packages/` | Shared Swift packages for Apple apps |
 | `windows/` | Native Windows app in Rust |
 | `linux/` | Native Linux app in Rust |
 | `brand/` | Brand rules, tokens, source artwork, motion contracts, and generation provenance |
-| `store/` | Store privacy declarations and submission notes |
+| `store/` | Store release automation, privacy declarations, and submission notes |
 
 Agent Please is designed, built, and maintained by a single developer at ATMZ AI Information Technology Ltd. The source is available under MIT for transparency and learning, not as a community-developed project or an invitation to contribute. There is no contributor onboarding or pull-request workflow; product direction and implementation stay with the maintainer.
 

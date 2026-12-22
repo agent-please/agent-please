@@ -1,7 +1,7 @@
 .git/
 .venv/
 android/
-apple-transport/
+swift-shared-packages/
 durable-object/
 ios/
 linux/

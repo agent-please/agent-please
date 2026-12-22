@@ -1,6 +1,6 @@
 [agent-please-release-notes]
 description = "Generate concise store release notes from commits since the last store release"
-run = "node scripts/store-release.mjs notes"
+run = "node store/store-release.mjs notes"
 
 [agent-please-android-production-draft]
 description = "Upload the Android App Bundle as a production draft without submitting it for review"
@@ -114,4 +114,4 @@ RUBY
 
 [agent-please-ios-production-draft]
 description = "Create an App Store version with the uploaded build and generated release notes without submitting it"
-run = "node scripts/store-release.mjs ios-submit"
+run = "node store/store-release.mjs ios-submit"

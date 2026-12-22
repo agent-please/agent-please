@@ -6,7 +6,7 @@ on:
     paths:
       - "android/**"
       - "ios/**"
-      - "apple-transport/**"
+      - "swift-shared-packages/**"
       - "mise/**"
       - "mise.toml"
       - "VERSION"

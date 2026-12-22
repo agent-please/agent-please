@@ -21,7 +21,7 @@ updates:
 
   - package-ecosystem: "swift"
     directories:
-      - "/apple-transport"
+      - "/swift-shared-packages/apple-transport"
       - "/ios"
       - "/macos"
     schedule:
