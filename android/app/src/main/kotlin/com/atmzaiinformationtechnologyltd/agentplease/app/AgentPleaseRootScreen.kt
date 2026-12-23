@@ -394,7 +394,8 @@ fun AgentPleaseRootRoute(
                     presentLiveConversation(
                         liveConversationCoordinator.send(
                             LiveConversationCoordinator.Event.Open(
-                                authenticatedUserId ?: "anonymous"
+                                userId = authenticatedUserId ?: "anonymous",
+                                startImmediately = true
                             )
                         )
                     )

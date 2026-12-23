@@ -68,7 +68,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -4319,7 +4319,10 @@ class LiveConversationCoordinator(
     }
 
     sealed interface Event {
-        data class Open(val userId: String) : Event
+        data class Open(
+            val userId: String,
+            val startImmediately: Boolean = false
+        ) : Event
         data class Continue(
             val userId: String,
             val conversationID: String,
@@ -4347,6 +4350,9 @@ class LiveConversationCoordinator(
     )
 
     sealed interface Effect {
+        data class Start(
+            val machine: LiveConversationMachine
+        ) : Effect
         data class End(
             val machine: LiveConversationMachine
         ) : Effect
@@ -4390,6 +4396,10 @@ class LiveConversationCoordinator(
         _state.value = transition.state
         transition.effects.forEach { effect ->
             when (effect) {
+                is Effect.Start ->
+                    effect.machine.send(
+                        LiveConversationMachine.Event.StartRequested
+                    )
                 is Effect.End ->
                     effect.machine.send(
                         LiveConversationMachine.Event.EndRequested
@@ -4415,7 +4425,10 @@ class LiveConversationCoordinator(
                                 machine,
                                 machine.state.value.conversationID()
                             ),
-                            effects = listOf(Effect.Observe(machine)),
+                            effects = buildList {
+                                add(Effect.Observe(machine))
+                                if (on.startImmediately) add(Effect.Start(machine))
+                            },
                             presentation = Presentation(
                                 machine,
                                 Destination.Conversation(on.userId)
@@ -4448,6 +4461,14 @@ class LiveConversationCoordinator(
                     is Event.Open ->
                         Transition(
                             state = from,
+                            effects = if (
+                                on.startImmediately &&
+                                from.machine.state.value == LiveConversationMachine.State.Idle
+                            ) {
+                                listOf(Effect.Start(from.machine))
+                            } else {
+                                emptyList()
+                            },
                             presentation = Presentation(
                                 from.machine,
                                 Destination.Conversation(on.userId)
@@ -4515,7 +4536,10 @@ class LiveConversationCoordinator(
                                 machine,
                                 machine.state.value.conversationID()
                             ),
-                            effects = listOf(Effect.Observe(machine)),
+                            effects = buildList {
+                                add(Effect.Observe(machine))
+                                if (on.startImmediately) add(Effect.Start(machine))
+                            },
                             presentation = Presentation(
                                 machine,
                                 Destination.Conversation(on.userId)
@@ -4598,8 +4622,9 @@ class LiveConversationCoordinator(
 
     private fun observe(machine: LiveConversationMachine) {
         observationJob?.cancel()
+        val initialState = machine.state.value
         observationJob = scope.launch {
-            machine.state.drop(1).collect { childState ->
+            machine.state.dropWhile { it === initialState }.collect { childState ->
                 send(
                     Event.MachineStateChanged(
                         machine,

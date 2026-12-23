@@ -11,6 +11,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -61,7 +62,7 @@ class LiveConversationCoordinatorTest {
     )
 
     @Test
-    fun openPresentsANewConversation() = runTest {
+    fun restoringTheRouteDoesNotStartTheMicrophone() = runTest {
         val coordinatorScope =
             CoroutineScope(StandardTestDispatcher(testScheduler))
         val coordinator = LiveConversationCoordinator(
@@ -72,6 +73,7 @@ class LiveConversationCoordinatorTest {
             coordinator.send(LiveConversationCoordinator.Event.Open("user"))
 
         assertNotNull(presentation)
+        assertEquals(LiveConversationMachine.State.Idle, presentation?.machine?.state?.value)
         assertTrue(
             coordinator.state.value
                 is LiveConversationCoordinator.State.Ongoing
@@ -83,6 +85,38 @@ class LiveConversationCoordinatorTest {
             coordinator.state.value
                 is LiveConversationCoordinator.State.Ongoing
         )
+        assertEquals(LiveConversationMachine.State.Idle, presentation?.machine?.state?.value)
+    }
+
+    @Test
+    fun talkRequestsMicrophoneOnceAndSurfacesDenial() = runTest {
+        var permissionRequests = 0
+        val coordinator = LiveConversationCoordinator(backgroundScope) { _, _ ->
+            LiveConversationMachine(
+                actors = noopActors.copy(
+                    requestMicrophonePermission = {
+                        permissionRequests++
+                        false
+                    }
+                ),
+                scope = backgroundScope
+            )
+        }
+        val talk = LiveConversationCoordinator.Event.Open("user", startImmediately = true)
+        val machine = requireNotNull(coordinator.send(talk)).machine
+
+        assertEquals(LiveConversationMachine.State.RequestingPermission, machine.state.value)
+        assertTrue(coordinator.send(talk)?.machine === machine)
+
+        runCurrent()
+
+        assertEquals(1, permissionRequests)
+        assertTrue(machine.state.value is LiveConversationMachine.State.Failed)
+        assertEquals(LiveConversationCoordinator.State.Ended(machine), coordinator.state.value)
+
+        val nextMachine = requireNotNull(coordinator.send(talk)).machine
+        assertTrue(nextMachine !== machine)
+        assertEquals(LiveConversationMachine.State.RequestingPermission, nextMachine.state.value)
     }
 
     @Test

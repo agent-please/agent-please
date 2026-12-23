@@ -998,29 +998,26 @@ private fun EndedContent(
 ) {
     Column(
         modifier = Modifier.fillMaxHeight(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            StatusIndicator(text = "Conversation ended")
-            if (state.reason != null) {
-                Text(
-                    text = state.reason,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-            state.conversation?.let { conversation ->
-                TranscriptList(
-                    conversation = conversation,
-                    modifier = Modifier.heightIn(max = 320.dp)
-                )
-            }
+        StatusIndicator(text = "Conversation ended")
+        if (state.reason != null) {
+            Text(
+                text = state.reason,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
-        Spacer(modifier = Modifier.weight(1f))
+        if (state.conversation != null) {
+            TranscriptList(
+                conversation = state.conversation,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement =

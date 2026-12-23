@@ -124,7 +124,9 @@ hidden on live, conversation-detail, and device-enrollment routes. The signed-in
 home includes recent conversations, and the `history/{userId}` and
 `conversation/{userId}/{conversationId}` routes open the full list and transcript
 detail. The live route accepts an optional `context` query argument for
-continuation.
+continuation. Talk starts the microphone permission and connection flow
+directly; restoring the route does not start recording. An ended transcript
+fills the space above the pinned Again and Close actions.
 
 ## Build and test
 
