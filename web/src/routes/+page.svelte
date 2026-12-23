@@ -564,16 +564,30 @@
   }
 
   .store-badge-link {
+    position: relative;
+    isolation: isolate;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 0.75rem;
-    background: #fff;
+    height: 2.5rem;
+    border-radius: 0.375rem;
     line-height: 0;
   }
 
-  .store-badge-link--app-store {
-    padding: 0.625rem;
+  .store-badge-link::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    z-index: -1;
+    width: 100%;
+    border-radius: inherit;
+    background: #fff;
+    transform: translateX(-50%);
+  }
+
+  .store-badge-link--google-play::before {
+    width: 87.31%;
   }
 
   .store-badge-image {

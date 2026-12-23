@@ -16,9 +16,9 @@
   ],
   "usage": {
     "placement": "Use the official badge pair once in the homepage hero. Keep other store links as plain text links.",
-    "colors": "Preserve the preferred black badges. Place them on a solid white backing for contrast in both site themes.",
-    "sizing": "Render the Apple badge at 120x40 CSS pixels and the Google badge at 154x60 CSS pixels. The Google artwork's transparent 41px source margins then produce equal 40px visible badge heights and a visibly wider Google badge.",
-    "clearSpace": "The Apple link adds 10px of transparent space around its badge. The scaled Google file already contributes 9.84px around its visible badge.",
+    "colors": "Preserve the preferred black badges. Place them on a solid white backing for contrast in both site themes. Keep the backing the same 40px height and only as wide as the visible badge; Google's backing uses 87.31% of its image width so the transparent source margins do not appear as a thick white border.",
+    "sizing": "Give each badge link a 40px-high backing. Render the Apple badge at 119.66x40 CSS pixels and the Google badge at 155.04x59.52 CSS pixels, letting its transparent source margins overflow the 40px link. The visible badge artwork remains 40px high in both stores. Do not crop the overflowing transparent margins.",
+    "clearSpace": "The surrounding flex gap and hero spacing keep other graphics at least 10px from the Apple badge. The scaled Google file already contributes 9.84px around its visible badge.",
     "modifications": "Do not recolor, crop, rearrange, or add effects to either badge."
   }
 }
