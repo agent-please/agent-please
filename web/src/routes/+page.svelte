@@ -569,8 +569,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 2.5rem;
-    border-radius: 0.375rem;
+    height: 3rem;
+    border-radius: 0.4375rem;
     line-height: 0;
   }
 
@@ -597,11 +597,11 @@
   }
 
   .store-badge-link--app-store .store-badge-image {
-    height: 2.5rem;
+    height: 3rem;
   }
 
   .store-badge-link--google-play .store-badge-image {
-    height: 3.75rem;
+    height: 4.4642857rem;
   }
 
   .primary-link:focus-visible,
