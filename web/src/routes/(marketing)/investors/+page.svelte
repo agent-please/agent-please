@@ -19,6 +19,7 @@
   title={investorPage.title}
   description={investorPage.description}
   path="/investors"
+  indexation="noindex"
   structuredData={structuredData}
 />
 

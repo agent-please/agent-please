@@ -32,9 +32,36 @@ export const marketingSite = {
   url: 'https://agentp.lease',
   title: 'Agent Please — Your personal agent, on your side',
   description:
-    'A private, cross-platform personal agent for live conversation, shared visual context, and everyday help, designed around your interests rather than an engagement feed.',
-  updatedAt: '2026-12-15'
+    'Download Agent Please for iPhone, iPad, and Android, or use the private, cross-platform personal agent on the web for live conversation, shared visual context, and everyday help.',
+  updatedAt: '2026-12-23'
 } as const;
+
+export const appDownloads = [
+  {
+    id: 'app-store',
+    actionLabel: 'Download on the',
+    storeName: 'App Store',
+    linkLabel: 'Download Agent Please on the App Store',
+    url: 'https://apps.apple.com/us/app/agent-please/id6846977567',
+    badge: {
+      src: '/store-badges/app-store-badge.svg',
+      width: 120,
+      height: 40
+    }
+  },
+  {
+    id: 'google-play',
+    actionLabel: 'Get it on',
+    storeName: 'Google Play',
+    linkLabel: 'Get Agent Please on Google Play',
+    url: 'https://play.google.com/store/apps/details?id=com.atmzaiinformationtechnologyltd.agentplease',
+    badge: {
+      src: '/store-badges/google-play-badge.png',
+      width: 646,
+      height: 250
+    }
+  }
+] as const;
 
 export const legalPages = {
   privacy: {
@@ -359,12 +386,12 @@ export const capabilities: Capability[] = [
     shortTitle: 'Web, iOS, and Android',
     title: 'One agent across web, iOS, and Android',
     summary:
-      'Agent Please meets you on the device in front of you: an installable web app, a native iOS app, and a native Android app with a shared account and session contract.',
+      'Agent Please meets you on the device in front of you. Download the native iPhone, iPad, and Android apps from the App Store and Google Play, or use the installable web app with the same account and session contract.',
     metaDescription:
-      'Agent Please spans an installable web app and native iOS and Android apps, with shared passkeys, device linking, and live conversation contracts.',
+      'Download Agent Please for iPhone, iPad, and Android from the App Store and Google Play, or use the installable web app with the same account everywhere.',
     status: 'available',
     art: 'devices',
-    updatedAt: '2026-12-09',
+    updatedAt: '2026-12-23',
     highlights: [
       {
         title: 'Web and installable PWA',
@@ -374,15 +401,19 @@ export const capabilities: Capability[] = [
       {
         title: 'Native iOS',
         description:
-          'SwiftUI, AuthenticationServices, AVFoundation, and native navigation bring passkeys, device linking, and live conversation to Apple devices.'
+          'Download Agent Please on the App Store for iPhone and iPad, with SwiftUI, AuthenticationServices, AVFoundation, passkeys, device linking, and live conversation.'
       },
       {
         title: 'Native Android',
         description:
-          'Kotlin, Jetpack Compose, Credential Manager, and native navigation bring the same product contract to Android phones and tablets.'
+          'Get Agent Please on Google Play for Android phones and tablets, with Kotlin, Jetpack Compose, Credential Manager, and the same product contract.'
       }
     ],
     sections: [
+      {
+        title: 'Download from the official stores',
+        body: 'The iPhone and iPad app is available on the App Store, and the Android app is available on Google Play. The web app remains available when you want to start in a browser, and all clients use the same passkey account.'
+      },
       {
         title: 'One contract, native experiences',
         body: 'All clients use the same transition API and generated bindings. Shared behavior stays consistent while controls, navigation, media, and accessibility follow each platform rather than forcing one interface onto every screen.'

@@ -7,6 +7,7 @@
     path: string;
     imagePath?: string;
     type?: 'website' | 'article';
+    indexation?: 'index' | 'noindex';
     structuredData?: Record<string, unknown>;
   };
 
@@ -16,6 +17,7 @@
     path,
     imagePath = '/social-preview.png',
     type = 'website',
+    indexation = 'index',
     structuredData
   }: SeoHeadProps = $props();
 
@@ -31,7 +33,10 @@
 <svelte:head>
   <title>{title}</title>
   <meta name="description" content={description} />
-  <meta name="robots" content="index,follow" />
+  <meta
+    name="robots"
+    content={indexation === 'noindex' ? 'noindex,follow' : 'index,follow'}
+  />
   <link rel="canonical" href={canonicalUrl} />
 
   <meta property="og:site_name" content={marketingSite.name} />

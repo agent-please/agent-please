@@ -8,6 +8,7 @@
   import SeoHead from "#lib/shared-components/organisms/SeoHead.svelte";
   import {
     agentPStory,
+    appDownloads,
     capabilities,
     capabilityStatusLabels,
     marketingSite,
@@ -224,13 +225,37 @@
             conversation and everyday help—designed around your interests, not
             an engagement feed.
           </p>
-          <div class="hero-actions">
-            <a class="primary-link" href="/login">Continue with passkey</a>
-            <a class="secondary-link" href="/link">Link this device</a>
+          <div
+            class="hero-actions"
+            role="group"
+            aria-label="Download Agent Please"
+          >
+            {#each appDownloads as appDownload (appDownload.id)}
+              <a
+                class={`store-badge-link store-badge-link--${appDownload.id}`}
+                href={appDownload.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={appDownload.linkLabel}
+              >
+                <img
+                  class="store-badge-image"
+                  src={appDownload.badge.src}
+                  width={appDownload.badge.width}
+                  height={appDownload.badge.height}
+                  alt=""
+                />
+              </a>
+            {/each}
+          </div>
+          <div class="web-actions">
+            <a class="secondary-link" href="/login">Continue with passkey</a>
+            <a class="text-link" href="/link">Link this device</a>
           </div>
           <p class="sign-in-note" data-testid="sign-in-prompt">
-            No password needed. Your passkey stays on your device or in your
-            password manager.
+            Free to download on iPhone, iPad, and Android. Prefer a browser?
+            Continue with a passkey on the web—no password needed, and your
+            passkey stays on your device or in your password manager.
           </p>
         </div>
         <div class="hero-art">
@@ -267,7 +292,8 @@
 
       <ul class="proof-list" aria-label="Platform highlights">
         <li>Passkey-secured</li>
-        <li>Web, iOS, and Android</li>
+        <li>On the App Store and Google Play</li>
+        <li>Web app and installable PWA</li>
         <li>Desktop companions in development</li>
         <li>Full-duplex voice</li>
         <li>Visual context in preview</li>
@@ -362,19 +388,46 @@
         </div>
       </section>
 
-      <aside class="investor-banner" aria-labelledby="investor-heading">
-        <div class="investor-thesis">
-          <p class="eyebrow">The thesis</p>
-          <h2 id="investor-heading">As models commoditize, trust becomes the moat.</h2>
+      <section
+        class="download-section"
+        id="download"
+        aria-labelledby="download-heading"
+      >
+        <img
+          class="download-art"
+          src={agentPArt.devices.src}
+          width="320"
+          height="320"
+          alt={agentPArt.devices.alt}
+          loading="lazy"
+        />
+        <div class="download-copy">
+          <p class="eyebrow">Your agent, ready to go</p>
+          <h2 id="download-heading">Take Agent P with you.</h2>
           <p>
-            Agent Please turns privacy, passkey identity, and dependable agent
-            behavior into a cross-platform product thesis.
+            Download Agent Please for iPhone, iPad, or Android and keep your
+            personal agent within reach. Your passkey, conversations, and
+            controls come with you.
           </p>
+          <div
+            class="download-actions"
+            role="group"
+            aria-label="Download Agent Please"
+          >
+            {#each appDownloads as appDownload (appDownload.id)}
+              <a
+                class="secondary-link"
+                href={appDownload.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {appDownload.actionLabel} {appDownload.storeName}
+                <span aria-hidden="true"> ↗</span>
+              </a>
+            {/each}
+          </div>
         </div>
-        <a class="text-link" href="/investors">
-          Read the investment overview
-        </a>
-      </aside>
+      </section>
 
       <section class="closing-cta" aria-labelledby="closing-heading">
         <img
@@ -388,16 +441,22 @@
         <p class="eyebrow">A little please goes a long way</p>
         <h2 id="closing-heading">Meet the agent on your side.</h2>
         <p>
-          Start with a passkey. No password, no advertising feed, no third-party
-          product or marketing analytics, and no engagement quota.
+          Download the iOS or Android app, or start with a passkey on the web.
+          No password, no advertising feed, no third-party product or marketing
+          analytics, and no engagement quota.
         </p>
-        <a class="primary-link" href="/login">Start with a passkey</a>
+        <a class="primary-link" href="#download">Download the app</a>
+        <a class="closing-web-link" href="/login">Or use the web app</a>
       </section>
     </main>
   </MarketingShell>
 {/if}
 
 <style>
+  #download {
+    scroll-margin-top: 8rem;
+  }
+
   .landing-shell {
     min-height: 100vh;
     display: grid;
@@ -504,8 +563,38 @@
     color: var(--accent-color);
   }
 
+  .store-badge-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    background: #fff;
+    line-height: 0;
+  }
+
+  .store-badge-link--app-store {
+    padding: 0.625rem;
+  }
+
+  .store-badge-image {
+    display: block;
+    width: auto;
+    height: auto;
+  }
+
+  .store-badge-link--app-store .store-badge-image {
+    height: 2.5rem;
+  }
+
+  .store-badge-link--google-play .store-badge-image {
+    height: 3.75rem;
+  }
+
   .primary-link:focus-visible,
-  .secondary-link:focus-visible {
+  .secondary-link:focus-visible,
+  .store-badge-link:focus-visible,
+  .text-link:focus-visible,
+  .closing-web-link:focus-visible {
     outline: 3px solid var(--focus-color);
     outline-offset: 3px;
   }
@@ -700,7 +789,7 @@
   .marketing-home .principles,
   .marketing-home .name-story,
   .marketing-home .capabilities-section,
-  .marketing-home .investor-banner,
+  .marketing-home .download-section,
   .marketing-home .closing-cta {
     width: min(72rem, calc(100% - 2.5rem));
     margin-inline: auto;
@@ -750,11 +839,18 @@
     line-height: 1.65;
   }
 
-  .marketing-home .hero-actions {
+  .marketing-home .hero-actions,
+  .marketing-home .web-actions,
+  .marketing-home .download-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
     margin-top: 1.75rem;
+  }
+
+  .marketing-home .web-actions {
+    align-items: center;
+    margin-top: 1rem;
   }
 
   .marketing-home .sign-in-note {
@@ -954,39 +1050,28 @@
     outline-offset: 3px;
   }
 
-  .marketing-home .investor-banner {
+  .marketing-home .download-section {
     display: grid;
-    gap: 1rem;
+    gap: 1.5rem;
     align-items: center;
     margin-bottom: clamp(3rem, 8vw, 6rem);
-    padding: 1.25rem 0;
-    border-top: 1px solid var(--border-color);
-    border-bottom: 1px solid var(--border-color);
+    padding: clamp(1.5rem, 5vw, 3rem);
+    border: 1px solid var(--border-color);
+    border-radius: 1.5rem;
+    background: var(--card-background);
   }
 
-  .marketing-home .investor-thesis .eyebrow {
-    margin-bottom: 0.5rem;
+  .marketing-home .download-art {
+    width: min(100%, 18rem);
+    height: auto;
+    justify-self: center;
   }
 
-  .marketing-home .investor-banner h2 {
-    margin: 0 0 0.35rem;
-    font-size: 1.25rem;
-    letter-spacing: -0.02em;
-  }
-
-  .marketing-home .investor-banner p:not(.eyebrow) {
-    max-width: 44rem;
-    margin: 0;
+  .marketing-home .download-copy > p:not(.eyebrow) {
+    max-width: 42rem;
     color: var(--muted-text-color);
-    line-height: 1.6;
-  }
-
-  .marketing-home .investor-banner .text-link {
-    justify-self: start;
-    color: var(--accent-color);
-    font-weight: 700;
-    text-underline-offset: 0.2em;
-    white-space: nowrap;
+    font-size: 1.0625rem;
+    line-height: 1.7;
   }
 
   .marketing-home .closing-cta {
@@ -1019,6 +1104,16 @@
     color: var(--accent-color);
   }
 
+  .marketing-home .closing-web-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.875rem;
+    margin-left: 0.75rem;
+    color: inherit;
+    font-weight: 700;
+    text-underline-offset: 0.2em;
+  }
+
   @media (min-width: 48rem) {
     .marketing-home .hero {
       grid-template-columns: minmax(0, 1.2fr) minmax(16rem, 0.8fr);
@@ -1032,8 +1127,8 @@
       grid-template-columns: minmax(12rem, 0.45fr) minmax(0, 1fr);
     }
 
-    .marketing-home .investor-banner {
-      grid-template-columns: minmax(0, 1fr) auto;
+    .marketing-home .download-section {
+      grid-template-columns: minmax(12rem, 0.4fr) minmax(0, 1fr);
       gap: 2rem;
     }
   }

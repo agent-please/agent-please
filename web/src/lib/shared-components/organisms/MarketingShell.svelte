@@ -2,7 +2,10 @@
   import { page } from '$app/state';
   import type { Snippet } from 'svelte';
   import brandMark from '#lib/assets/agent-please-mark.svg';
-  import { capabilities } from '#lib/marketingContent.js';
+  import {
+    appDownloads,
+    capabilities
+  } from '#lib/marketingContent.js';
 
   type MarketingShellProps = {
     children: Snippet;
@@ -13,7 +16,7 @@
   const currentPath = $derived(page.url.pathname);
   const navigationLinks = [
     { href: '/capabilities', label: 'Capabilities' },
-    { href: '/investors', label: 'Our thesis' }
+    { href: '/#download', label: 'Download' }
   ];
 </script>
 
@@ -68,9 +71,18 @@
         </div>
         <div>
           <h2>Product</h2>
-          <a href="/login">Sign in</a>
+          {#each appDownloads as appDownload (appDownload.id)}
+            <a
+              href={appDownload.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={appDownload.linkLabel}
+            >
+              {appDownload.storeName}
+            </a>
+          {/each}
+          <a href="/login">Use the web app</a>
           <a href="/link">Link a device</a>
-          <a href="/investors">Our thesis</a>
           <a href="/support">Support</a>
         </div>
         <div>

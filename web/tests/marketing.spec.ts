@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   agentPStory,
+  appDownloads,
   capabilities,
   investorPage,
   legalPages,
@@ -60,6 +61,41 @@ test('the landing page tells the Agent P name story', async ({ page }) => {
   ).toBeVisible();
 });
 
+test('the landing page links directly to the live mobile apps', async ({
+  page
+}) => {
+  await page.goto('/');
+
+  const hero = page.locator('.hero');
+  for (const appDownload of appDownloads) {
+    const storeLink = hero.getByRole('link', {
+      name: appDownload.linkLabel,
+      exact: true
+    });
+    await expect(storeLink).toBeVisible();
+    await expect(storeLink).toHaveAttribute('href', appDownload.url);
+    await expect(storeLink).toHaveAttribute('target', '_blank');
+    await expect(storeLink).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(storeLink.locator('img')).toHaveAttribute(
+      'src',
+      appDownload.badge.src
+    );
+  }
+  await expect(page.locator('.store-badge-link')).toHaveCount(
+    appDownloads.length
+  );
+
+  await expect(
+    page.getByRole('heading', { name: 'Take Agent P with you.' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: /investment overview/i })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: 'Our thesis', exact: true })
+  ).toHaveCount(0);
+});
+
 test('visitors can move from the pitch to the capability index', async ({
   page
 }) => {
@@ -101,12 +137,16 @@ for (const capability of capabilities) {
   });
 }
 
-test('the investor overview is public and describes the product thesis', async ({
+test('the investor overview is available only as an unlisted direct-share page', async ({
   page
 }) => {
   await page.goto('/investors');
 
   await expect(page).toHaveTitle(investorPage.title);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    'content',
+    'noindex,follow'
+  );
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     'content',
     investorPage.description
@@ -208,13 +248,15 @@ test('the sitemap covers every public capability without exposing app routes', a
     ...capabilities.map(
       (capability) => `/capabilities/${capability.slug}`
     ),
-    '/investors',
     ...Object.values(legalPages).map((page) => page.path)
   ];
 
   for (const path of publicPaths) {
     expect(sitemap).toContain(`<loc>${marketingSite.url}${path}</loc>`);
   }
+  expect(sitemap).not.toContain(
+    `<loc>${marketingSite.url}/investors</loc>`
+  );
   expect(sitemap).not.toContain(`<loc>${marketingSite.url}/live</loc>`);
   expect(sitemap).not.toContain(
     `<loc>${marketingSite.url}/link-device</loc>`

@@ -6,13 +6,16 @@
 
 Agent Please is a private, cross-platform personal agent for live conversation, shared visual context, and everyday help. Talk naturally with Agent P, show it what you are seeing, and keep control of what happens next — without an advertising feed or a reusable password.
 
-[**Open Agent Please**](https://agentp.lease) · [Capabilities](https://agentp.lease/capabilities) · [Privacy](https://agentp.lease/privacy) · [Support](https://agentp.lease/support)
+The native iOS and Android apps are live on the App Store and Google Play. The web app remains available when you want to start in a browser.
+
+[**Download for iPhone and iPad**](https://apps.apple.com/us/app/agent-please/id6846977567) · [**Get it on Android**](https://play.google.com/store/apps/details?id=com.atmzaiinformationtechnologyltd.agentplease) · [Open Agent Please](https://agentp.lease) · [Capabilities](https://agentp.lease/capabilities) · [Privacy](https://agentp.lease/privacy) · [Support](https://agentp.lease/support)
 
 ## What Agent Please does
 
 | Capability | Status | Where |
 | --- | --- | --- |
 | Passkeys instead of passwords, plus one-time QR/word device linking | Available | Web, iOS, Android |
+| Native apps on the App Store and Google Play | Available | iPhone, iPad, Android |
 | Full-duplex live voice with visible state, live transcripts, mute, and end controls | Available | Web, iOS, Android |
 | Provider fallback across Vertex AI Gemini Live, Amazon Nova Sonic, and Azure GPT Live | Available | Web, iOS, Android |
 | Local conversation history, continuation context, and deletion | Available | Web, iOS, Android |

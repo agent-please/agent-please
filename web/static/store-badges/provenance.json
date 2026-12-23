@@ -1,0 +1,24 @@
+{
+  "downloadedAt": "2026-12-23",
+  "badges": [
+    {
+      "file": "app-store-badge.svg",
+      "source": "https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg",
+      "guidance": "https://developer.apple.com/app-store/marketing/guidelines/",
+      "sha256": "a26fc5b38380272c92e9019a2eb8b45542a66814b3e2b203772db8904b9fb99f"
+    },
+    {
+      "file": "google-play-badge.png",
+      "source": "https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png",
+      "guidance": "https://partnermarketinghub.withgoogle.com/brands/google-play/google-play/lockups-icons-badges/",
+      "sha256": "f72611e2df8e88204009fd896d05d5e8e83c77009c63943bbffa169559934849"
+    }
+  ],
+  "usage": {
+    "placement": "Use the official badge pair once in the homepage hero. Keep other store links as plain text links.",
+    "colors": "Preserve the preferred black badges. Place them on a solid white backing for contrast in both site themes.",
+    "sizing": "Render the Apple badge at 120x40 CSS pixels and the Google badge at 154x60 CSS pixels. The Google artwork's transparent 41px source margins then produce equal 40px visible badge heights and a visibly wider Google badge.",
+    "clearSpace": "The Apple link adds 10px of transparent space around its badge. The scaled Google file already contributes 9.84px around its visible badge.",
+    "modifications": "Do not recolor, crop, rearrange, or add effects to either badge."
+  }
+}

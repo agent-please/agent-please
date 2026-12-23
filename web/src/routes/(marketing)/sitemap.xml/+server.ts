@@ -1,6 +1,5 @@
 import {
   capabilities,
-  investorPage,
   legalPages,
   marketingSite
 } from '#lib/marketingContent.js';
@@ -20,7 +19,6 @@ export function GET() {
       path: `/capabilities/${capability.slug}`,
       updatedAt: capability.updatedAt
     })),
-    { path: '/investors', updatedAt: investorPage.updatedAt },
     ...Object.values(legalPages).map((page) => ({
       path: page.path,
       updatedAt: page.updatedAt
