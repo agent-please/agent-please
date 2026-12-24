@@ -116,6 +116,11 @@ public struct LiveConversationScreen: View {
             }
 
             searchStatusSection
+            if let message = folderSharing.errorMessage {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(BrandTheme.errorText)
+            }
             statusSection
             visualPreviewSection
             VStack(spacing: 0) {
@@ -305,12 +310,21 @@ public struct LiveConversationScreen: View {
             cameraMachine.send(.stopRequested)
             folderSharing.send(.conversationEnded)
         }
+        .onChange(of: folderSharing.grants) { previous, current in
+            for folder in current where !previous.contains(folder) {
+                machine.send(.textSubmitted(
+                    "I shared a folder for this conversation. Its file-tool shareId is \(folder.id)."
+                ))
+            }
+        }
         .fileImporter(
             isPresented: $showsFolderPicker,
             allowedContentTypes: [.folder]
         ) { result in
             if case let .success(url) = result {
                 folderSharing.share(url: url)
+            } else if case let .failure(error) = result {
+                folderSharing.send(.pickerFailed(error.localizedDescription))
             }
         }
     }

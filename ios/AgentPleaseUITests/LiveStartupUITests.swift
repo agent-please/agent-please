@@ -3,6 +3,30 @@ import XCTest
 
 @MainActor
 final class LiveStartupUITests: XCTestCase {
+    func testWorkingFolderPickerOpensCancelsAndReopens() {
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENT_PLEASE_STORAGE_TEST"] = "1"
+        app.launch()
+
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let chooseFolder = app.buttons["Choose working folder"]
+        XCTAssertTrue(chooseFolder.waitForExistence(timeout: 10))
+        if !chooseFolder.isHittable { app.swipeUp() }
+        chooseFolder.tap()
+
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(chooseFolder.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["The folder picker was cancelled."].exists)
+
+        chooseFolder.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+    }
+
     func testLiveConversationStartsAndReportsScreenCaptureUnavailable() async throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("Simulator-only autonomous sign-in coverage")

@@ -376,7 +376,9 @@ public extension FolderSharingMachine.Actors {
             nil
         },
         requestPermission: { url in
-            url.startAccessingSecurityScopedResource()
+            guard url.startAccessingSecurityScopedResource() else { return false }
+            url.stopAccessingSecurityScopedResource()
+            return true
         },
         executeTool: { call, grants in
             guard let grant = grants.first(where: {
@@ -398,12 +400,10 @@ public extension FolderSharingMachine.Actors {
                     "error": "The shared folder is no longer available."
                 ]
             }
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer {
-                if accessing {
-                    url.stopAccessingSecurityScopedResource()
-                }
+            guard url.startAccessingSecurityScopedResource() else {
+                return ["status": "error", "error": "Access to the shared folder was lost."]
             }
+            defer { url.stopAccessingSecurityScopedResource() }
             let fileManager = FileManager.default
             let path = call.path ?? ""
             let components = path
@@ -437,10 +437,15 @@ public extension FolderSharingMachine.Actors {
                         "error": "The requested path is not a directory."
                     ]
                 }
-                let contents = (try? fileManager.contentsOfDirectory(
-                    at: target,
-                    includingPropertiesForKeys: [.isDirectoryKey]
-                )) ?? []
+                let contents: [URL]
+                do {
+                    contents = try fileManager.contentsOfDirectory(
+                        at: target,
+                        includingPropertiesForKeys: [.isDirectoryKey]
+                    )
+                } catch {
+                    return ["status": "error", "error": error.localizedDescription]
+                }
                 let entries = contents.map { entry -> [String: Any] in
                     let values = try? entry.resourceValues(
                         forKeys: [.isDirectoryKey]
@@ -549,12 +554,8 @@ public extension FolderSharingMachine.Actors {
             )
         },
         saveBookmark: { url in
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer {
-                if accessing {
-                    url.stopAccessingSecurityScopedResource()
-                }
-            }
+            guard url.startAccessingSecurityScopedResource() else { return nil }
+            defer { url.stopAccessingSecurityScopedResource() }
             return try? url.bookmarkData(
                 options: .minimalBookmark,
                 includingResourceValuesForKeys: nil,

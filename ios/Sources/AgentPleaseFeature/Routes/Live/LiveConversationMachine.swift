@@ -4338,6 +4338,10 @@ public actor DirectoryConversationStore: ConversationStore {
     }
 
     public func exportAll() throws -> [SavedConversation] {
+        guard rootURL.startAccessingSecurityScopedResource() else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        defer { rootURL.stopAccessingSecurityScopedResource() }
         let conversationsURL = try conversationsDirectory()
         let contents = try fileManager.contentsOfDirectory(
             at: conversationsURL,
@@ -4401,6 +4405,10 @@ public actor DirectoryConversationStore: ConversationStore {
     public func replaceAll(
         _ conversations: [SavedConversation]
     ) throws {
+        guard rootURL.startAccessingSecurityScopedResource() else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        defer { rootURL.stopAccessingSecurityScopedResource() }
         let conversationsURL = try conversationsDirectory()
         let existing = try fileManager.contentsOfDirectory(
             at: conversationsURL,

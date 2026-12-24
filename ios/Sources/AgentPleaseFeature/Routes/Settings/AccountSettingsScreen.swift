@@ -165,7 +165,7 @@ public struct AccountSettingsScreen: View {
                     Button("Use managed storage instead") {
                         storageController.send(.useManagedRequested)
                     }
-                case .requestingPermission:
+                case .reconnectingWorkingDirectory:
                     ProgressView("Requesting folder access…")
                 case .confirmingManagedReset:
                     Text(
@@ -352,8 +352,7 @@ private let previewUser = PasskeyUser(
         environment: PlatformConversationStorageEnvironment(),
         createManagedStore: { ManagedConversationStore() },
         createDirectoryStore: { DirectoryConversationStore(rootURL: $0) },
-        requestPermission: { _ in false },
-        pickWorkingDirectory: { _ in nil }
+        requestPermission: { _ in false }
     )
 )
 

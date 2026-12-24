@@ -72,7 +72,7 @@ struct ConversationStorageMachineTests {
             { bookmark }
         }
 
-        var saveWorkingDirectory: @Sendable (URL) -> Void {
+        var saveWorkingDirectory: @Sendable (URL) throws -> Void {
             { _ in }
         }
         var clearWorkingDirectory: @Sendable () -> Void {
@@ -102,8 +102,7 @@ struct ConversationStorageMachineTests {
                 environment: Environment(),
                 createManagedStore: { MemoryStore() },
                 createDirectoryStore: { _ in MemoryStore() },
-                requestPermission: { _ in false },
-                pickWorkingDirectory: { _ in nil }
+                requestPermission: { _ in false }
             )
         )
 
@@ -121,8 +120,7 @@ struct ConversationStorageMachineTests {
                 environment: Environment(),
                 createManagedStore: { source },
                 createDirectoryStore: { _ in target },
-                requestPermission: { _ in true },
-                pickWorkingDirectory: { _ in root }
+                requestPermission: { _ in true }
             )
         )
 
@@ -130,6 +128,13 @@ struct ConversationStorageMachineTests {
         await machine.sendAndSettle(
             .workingDirectorySelectionRequested
         )
+        #expect(await machine.snapshot.state == .choosingWorkingDirectory)
+        #expect(await target.exportAll().isEmpty)
+        await machine.sendAndSettle(.workingDirectoryPickerCancelled)
+        #expect(await machine.snapshot.state == .managed)
+        #expect(await machine.snapshot.errorMessage == nil)
+        await machine.sendAndSettle(.workingDirectorySelectionRequested)
+        await machine.sendAndSettle(.workingDirectorySelected(root))
         #expect(await machine.snapshot.state == .workingDirectory(name: "project"))
         #expect(await target.exportAll().count == 1)
         #expect(await source.exportAll().isEmpty)
@@ -145,8 +150,7 @@ struct ConversationStorageMachineTests {
                 ),
                 createManagedStore: { MemoryStore() },
                 createDirectoryStore: { _ in MemoryStore() },
-                requestPermission: { _ in false },
-                pickWorkingDirectory: { _ in nil }
+                requestPermission: { _ in false }
             )
         )
 
@@ -156,6 +160,29 @@ struct ConversationStorageMachineTests {
                 == .permissionRequired(name: "project")
         )
         #expect(await machine.snapshot.activeStore == nil)
+    }
+
+    @Test func bookmarkFailureKeepsManagedStorageAndConversations() async {
+        let source = MemoryStore([conversation("one")])
+        let machine = ConversationStorageMachine(
+            actors: .init(
+                loadLocation: { .managed },
+                saveLocation: { _ in Issue.record("Should not switch stores") },
+                loadWorkingDirectory: { nil },
+                saveWorkingDirectory: { _ in throw CocoaError(.fileWriteNoPermission) },
+                clearWorkingDirectory: {},
+                createManagedStore: { source },
+                createDirectoryStore: { _ in MemoryStore() },
+                requestPermission: { _ in true }
+            )
+        )
+
+        await machine.sendAndSettle(.appeared)
+        await machine.sendAndSettle(.workingDirectorySelectionRequested)
+        await machine.sendAndSettle(.workingDirectorySelected(URL(fileURLWithPath: "/tmp/project")))
+        #expect(await machine.snapshot.state == .managed)
+        #expect(await machine.snapshot.errorMessage != nil)
+        #expect(await source.exportAll().count == 1)
     }
 }
 
@@ -261,8 +288,7 @@ struct ConversationHandoffMachineTests {
                 environment: PlatformConversationStorageEnvironment(),
                 createManagedStore: { managed },
                 createDirectoryStore: { _ in managed },
-                requestPermission: { _ in true },
-                pickWorkingDirectory: { _ in nil }
+                requestPermission: { _ in true }
             )
         )
         await storageController.sendAndSettle(.appeared)

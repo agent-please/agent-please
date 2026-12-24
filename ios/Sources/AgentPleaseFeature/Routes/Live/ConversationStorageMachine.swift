@@ -73,7 +73,7 @@ public actor ConversationStorageMachine {
         case migratingToWorkingDirectory
         case workingDirectory(name: String)
         case permissionRequired(name: String)
-        case requestingPermission(name: String)
+        case reconnectingWorkingDirectory(name: String)
         case migratingToManaged
         case confirmingManagedReset(name: String)
         case resettingManaged
@@ -91,7 +91,7 @@ public actor ConversationStorageMachine {
             location: StorageLocation,
             store: ConversationStore?
         )
-        case workingDirectoryPicked(URL)
+        case workingDirectoryPickerCancelled
         case workingDirectoryPickerFailed(String)
         case workingDirectoryMigrationCompleted(
             name: String,
@@ -99,8 +99,8 @@ public actor ConversationStorageMachine {
             migratedCount: Int
         )
         case workingDirectoryMigrationFailed(String)
-        case permissionCompleted(URL, Bool)
-        case permissionFailed(URL, String)
+        case workingDirectoryReconnected(ConversationStore)
+        case workingDirectoryReconnectFailed(String)
         case managedMigrationCompleted(
             store: ConversationStore,
             migratedCount: Int
@@ -112,9 +112,8 @@ public actor ConversationStorageMachine {
 
     public nonisolated enum Effect: Equatable, Sendable {
         case restore
-        case chooseWorkingDirectory
         case migrateToWorkingDirectory(URL)
-        case requestPermission(URL)
+        case reconnectWorkingDirectory(URL)
         case migrateToManaged
         case resetManaged
     }
@@ -133,16 +132,13 @@ public actor ConversationStorageMachine {
         public var loadLocation: @Sendable () -> StorageLocation
         public var saveLocation: @Sendable (StorageLocation) -> Void
         public var loadWorkingDirectory: @Sendable () -> URL?
-        public var saveWorkingDirectory: @Sendable (URL) -> Void
+        public var saveWorkingDirectory: @Sendable (URL) throws -> Void
         public var clearWorkingDirectory: @Sendable () -> Void
         public var createManagedStore: @Sendable () -> ConversationStore
         public var createDirectoryStore: @Sendable (
             _ root: URL
         ) -> ConversationStore
         public var requestPermission: @Sendable (URL) async throws -> Bool
-        public var pickWorkingDirectory: @Sendable (
-            URL?
-        ) async throws -> URL?
 
         public init(
             environment: ConversationStorageMachineEnvironment,
@@ -152,10 +148,7 @@ public actor ConversationStorageMachine {
             ) -> ConversationStore,
             requestPermission: @escaping @Sendable (
                 URL
-            ) async throws -> Bool,
-            pickWorkingDirectory: @escaping @Sendable (
-                URL?
-            ) async throws -> URL?
+            ) async throws -> Bool
         ) {
             loadLocation = environment.loadLocation
             saveLocation = environment.saveLocation
@@ -165,14 +158,13 @@ public actor ConversationStorageMachine {
             self.createManagedStore = createManagedStore
             self.createDirectoryStore = createDirectoryStore
             self.requestPermission = requestPermission
-            self.pickWorkingDirectory = pickWorkingDirectory
         }
 
         public init(
             loadLocation: @escaping @Sendable () -> StorageLocation,
             saveLocation: @escaping @Sendable (StorageLocation) -> Void,
             loadWorkingDirectory: @escaping @Sendable () -> URL?,
-            saveWorkingDirectory: @escaping @Sendable (URL) -> Void,
+            saveWorkingDirectory: @escaping @Sendable (URL) throws -> Void,
             clearWorkingDirectory: @escaping @Sendable () -> Void,
             createManagedStore: @escaping @Sendable () -> ConversationStore,
             createDirectoryStore: @escaping @Sendable (
@@ -180,10 +172,7 @@ public actor ConversationStorageMachine {
             ) -> ConversationStore,
             requestPermission: @escaping @Sendable (
                 URL
-            ) async throws -> Bool,
-            pickWorkingDirectory: @escaping @Sendable (
-                URL?
-            ) async throws -> URL?
+            ) async throws -> Bool
         ) {
             self.loadLocation = loadLocation
             self.saveLocation = saveLocation
@@ -193,7 +182,6 @@ public actor ConversationStorageMachine {
             self.createManagedStore = createManagedStore
             self.createDirectoryStore = createDirectoryStore
             self.requestPermission = requestPermission
-            self.pickWorkingDirectory = pickWorkingDirectory
         }
     }
 
@@ -292,15 +280,27 @@ public actor ConversationStorageMachine {
                     : nil
             }
         case (.managed, .workingDirectorySelectionRequested),
-             (.workingDirectory, .workingDirectorySelectionRequested):
+             (.permissionRequired, .workingDirectoryPermissionRequested):
             state = .choosingWorkingDirectory
-            effect = .chooseWorkingDirectory
-        case let (.choosingWorkingDirectory, .workingDirectoryPicked(url)):
+            errorMessage = nil
+        case let (.choosingWorkingDirectory, .workingDirectorySelected(url)):
             pendingWorkingDirectory = url
-            state = .migratingToWorkingDirectory
-            effect = .migrateToWorkingDirectory(url)
+            switch location {
+            case .managed:
+                state = .migratingToWorkingDirectory
+                effect = .migrateToWorkingDirectory(url)
+            case let .workingDirectory(name):
+                state = .reconnectingWorkingDirectory(name: name)
+                effect = .reconnectWorkingDirectory(url)
+            }
+        case (.choosingWorkingDirectory, .workingDirectoryPickerCancelled):
+            state = location == .managed
+                ? .managed
+                : .permissionRequired(name: location.workingDirectoryName)
         case let (.choosingWorkingDirectory, .workingDirectoryPickerFailed(message)):
-            state = .managed
+            state = location == .managed
+                ? .managed
+                : .permissionRequired(name: location.workingDirectoryName)
             errorMessage = message
         case let (
             .migratingToWorkingDirectory,
@@ -316,28 +316,15 @@ public actor ConversationStorageMachine {
             location = .managed
             pendingWorkingDirectory = nil
             errorMessage = message
-        case let (.permissionRequired(name), .workingDirectoryPermissionRequested):
-            state = .requestingPermission(name: name)
-            effect = .requestPermission(
-                pendingWorkingDirectory ??
-                    URL(fileURLWithPath: name)
-            )
-        case let (.requestingPermission(name), .permissionCompleted(url, accessible)):
-            if accessible {
-                state = .workingDirectory(name: name)
-                location = .workingDirectory(name: name)
-                activeStore = nil
-                errorMessage = nil
-            } else {
-                state = .permissionRequired(name: name)
-                activeStore = nil
-                errorMessage = "Read and write access is required."
-            }
-            pendingWorkingDirectory = accessible ? nil : url
-        case let (.requestingPermission(name), .permissionFailed(url, message)):
+        case let (.reconnectingWorkingDirectory(name), .workingDirectoryReconnected(store)):
+            state = .workingDirectory(name: name)
+            activeStore = store
+            pendingWorkingDirectory = nil
+            errorMessage = nil
+        case let (.reconnectingWorkingDirectory(name), .workingDirectoryReconnectFailed(message)):
             state = .permissionRequired(name: name)
             activeStore = nil
-            pendingWorkingDirectory = url
+            pendingWorkingDirectory = nil
             errorMessage = message
         case (.workingDirectory, .useManagedRequested):
             state = .migratingToManaged
@@ -425,26 +412,6 @@ public actor ConversationStorageMachine {
                     )
                 }
             }
-        case .chooseWorkingDirectory:
-            do {
-                if let url = try await actors.pickWorkingDirectory(
-                    snapshot.pendingWorkingDirectory
-                ) {
-                    emit(.workingDirectoryPicked(url))
-                } else {
-                    emit(
-                        .workingDirectoryPickerFailed(
-                            "The folder picker was cancelled."
-                        )
-                    )
-                }
-            } catch {
-                emit(
-                    .workingDirectoryPickerFailed(
-                        error.localizedDescription
-                    )
-                )
-            }
         case let .migrateToWorkingDirectory(url):
             let source = actors.createManagedStore()
             let target = actors.createDirectoryStore(url)
@@ -468,7 +435,7 @@ public actor ConversationStorageMachine {
                 guard try await target.exportAll().count == records.count else {
                     throw CocoaError(.fileWriteUnknown)
                 }
-                actors.saveWorkingDirectory(url)
+                try actors.saveWorkingDirectory(url)
                 actors.saveLocation(
                     .workingDirectory(name: url.lastPathComponent)
                 )
@@ -487,14 +454,24 @@ public actor ConversationStorageMachine {
                     )
                 )
             }
-        case let .requestPermission(url):
+        case let .reconnectWorkingDirectory(url):
             do {
-                let accessible = try await actors.requestPermission(url)
-                emit(.permissionCompleted(url, accessible))
+                guard url.lastPathComponent == snapshot.location.workingDirectoryName,
+                      actors.loadWorkingDirectory().map({
+                          $0.standardizedFileURL == url.standardizedFileURL
+                      }) != false else {
+                    emit(.workingDirectoryReconnectFailed("Select the original working folder."))
+                    return
+                }
+                guard try await actors.requestPermission(url) else {
+                    throw CocoaError(.fileReadNoPermission)
+                }
+                let store = actors.createDirectoryStore(url)
+                _ = try await store.exportAll()
+                try actors.saveWorkingDirectory(url)
+                emit(.workingDirectoryReconnected(store))
             } catch {
-                emit(
-                    .permissionFailed(url, error.localizedDescription)
-                )
+                emit(.workingDirectoryReconnectFailed(error.localizedDescription))
             }
         case .migrateToManaged:
             guard let source = snapshot.activeStore else {
@@ -609,22 +586,18 @@ public struct PlatformConversationStorageEnvironment: ConversationStorageMachine
         }
     }
 
-    public var saveWorkingDirectory: @Sendable (URL) -> Void {
+    public var saveWorkingDirectory: @Sendable (URL) throws -> Void {
         { url in
             guard url.startAccessingSecurityScopedResource() else {
-                return
+                throw CocoaError(.fileReadNoPermission)
             }
             defer { url.stopAccessingSecurityScopedResource() }
-            if let bookmark = try? url.bookmarkData(
+            let bookmark = try url.bookmarkData(
                 options: .minimalBookmark,
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
-            ) {
-                UserDefaults.standard.set(
-                    bookmark,
-                    forKey: Self.bookmarkKey
-                )
-            }
+            )
+            UserDefaults.standard.set(bookmark, forKey: Self.bookmarkKey)
         }
     }
 
@@ -641,6 +614,6 @@ public protocol ConversationStorageMachineEnvironment: Sendable {
     var loadLocation: @Sendable () -> ConversationStorageMachine.StorageLocation { get }
     var saveLocation: @Sendable (ConversationStorageMachine.StorageLocation) -> Void { get }
     var loadWorkingDirectory: @Sendable () -> URL? { get }
-    var saveWorkingDirectory: @Sendable (URL) -> Void { get }
+    var saveWorkingDirectory: @Sendable (URL) throws -> Void { get }
     var clearWorkingDirectory: @Sendable () -> Void { get }
 }

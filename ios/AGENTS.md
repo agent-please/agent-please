@@ -24,6 +24,11 @@ Mirror the web app's route hierarchy and shared-component tiers:
 - `SharedComponents/Atoms/`, `SharedComponents/Molecules/`, `SharedComponents/Organisms/` — reusable UI, promoted only after a second consumer exists. Route-specific UI stays in its route folder.
 - Tests are colocated in each feature's `Tests/` directory with `.test.swift` names. Package.swift gives each test directory its own test target and excludes it from the production target.
 
+The working-folder picker sends its selected URL, error, or cancellation back to
+the storage machine using the [SwiftUI file importer callbacks](https://developer.apple.com/documentation/swiftui/view/fileimporter(ispresented:allowedcontenttypes:allowsmultipleselection:oncompletion:oncancellation:)).
+The machine waits for the callback before migrating or reconnecting. The
+directory store opens and releases security-scoped access for each operation.
+
 ## State machines
 
 Model every lifecycle as an explicit state machine, following the quiz app's `QuizListMachine` pattern and XState's `(state, event) -> (state, effects)` model:

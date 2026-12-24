@@ -16,12 +16,12 @@ public struct AgentPleaseRootView: View {
                 DirectoryConversationStore(rootURL: $0)
             },
             requestPermission: { url in
-                url.startAccessingSecurityScopedResource()
-            },
-            pickWorkingDirectory: { _ in nil }
+                guard url.startAccessingSecurityScopedResource() else { return false }
+                url.stopAccessingSecurityScopedResource()
+                return true
+            }
         )
     )
-    @State private var showsWorkingDirectoryPicker = false
 
     public init(
         authMachine: AuthMachine = AuthMachine(),
@@ -598,14 +598,24 @@ private struct SettingsTab: View {
         }
         .fileImporter(
             isPresented: $showsWorkingDirectoryPicker,
-            allowedContentTypes: [.folder]
-        ) { result in
-            if case let .success(url) = result {
-                storageController.send(
-                    .workingDirectorySelected(url)
-                )
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false,
+            onCompletion: { result in
+                switch result {
+                case let .success(urls):
+                    if let url = urls.first {
+                        storageController.send(.workingDirectorySelected(url))
+                    } else {
+                        storageController.send(.workingDirectoryPickerFailed("No folder was selected."))
+                    }
+                case let .failure(error):
+                    storageController.send(.workingDirectoryPickerFailed(error.localizedDescription))
+                }
+            },
+            onCancellation: {
+                storageController.send(.workingDirectoryPickerCancelled)
             }
-        }
+        )
         .toolbar {
             ToolbarItem(placement: backToolbarPlacement) {
                 Button(action: onDismiss) {
