@@ -603,7 +603,6 @@ public struct PlatformConversationStorageEnvironment: ConversationStorageMachine
             var stale = false
             return try? URL(
                 resolvingBookmarkData: data,
-                options: [.withSecurityScope],
                 relativeTo: nil,
                 bookmarkDataIsStale: &stale
             )
@@ -617,7 +616,7 @@ public struct PlatformConversationStorageEnvironment: ConversationStorageMachine
             }
             defer { url.stopAccessingSecurityScopedResource() }
             if let bookmark = try? url.bookmarkData(
-                options: [.withSecurityScope],
+                options: .minimalBookmark,
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             ) {

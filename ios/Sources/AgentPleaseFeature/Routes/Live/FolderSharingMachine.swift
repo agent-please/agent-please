@@ -390,7 +390,6 @@ public extension FolderSharingMachine.Actors {
             var stale = false
             guard let url = try? URL(
                 resolvingBookmarkData: grant.bookmark,
-                options: [.withSecurityScope],
                 relativeTo: nil,
                 bookmarkDataIsStale: &stale
             ) else {
@@ -545,7 +544,6 @@ public extension FolderSharingMachine.Actors {
             var stale = false
             return try? URL(
                 resolvingBookmarkData: data,
-                options: [.withSecurityScope],
                 relativeTo: nil,
                 bookmarkDataIsStale: &stale
             )
@@ -558,7 +556,7 @@ public extension FolderSharingMachine.Actors {
                 }
             }
             return try? url.bookmarkData(
-                options: [.withSecurityScope],
+                options: .minimalBookmark,
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             )
