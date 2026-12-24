@@ -167,6 +167,24 @@ invariants/ensures, stricter configuration validation, and persistence changes.
 Re-evaluate those features at stable; our `setup`/`provide`/`invoke` and
 object-target usage should migrate cleanly.
 
+Machine types live in `setup({ types: ... })`: context, input, events, and
+actor contracts are declared there, and `SnapshotFrom`, `EventFromLogic`, and
+`ActorRefFrom` derive from the machine. Do not maintain parallel context/event
+aliases. One all-encompassing machine owns each lifecycle and its active
+resources; components share that actor and send events instead of consulting
+an independent resolver, singleton, cache, or wrapper. Keep actor bodies
+inline in `setup({ actors })` unless a reusable pure calculation warrants its
+own tests.
+
+Swift lifecycle state machines are `actor`s, not shared mutable classes. The
+actor owns the lifecycle state and its active resources and installs every
+snapshot; its event entry point calls a synchronous pure transition kernel and
+commits before any `await`. Effects run outside the pure transition and send
+completion/failure back as events, never by mutating state directly. SwiftUI
+observes the actor or a thin `@MainActor` adapter that mirrors snapshots for
+rendering only. The same actor model applies to Kotlin and Rust effect/actor
+types.
+
 ## TypeScript
 
 The SvelteKit apps stay on TypeScript 6 until TypeScript 7.1 is stable. SvelteKit 3.5+ supports TypeScript 7.1+ for sync, and svelte-check 4.8.0 supports its content-mapper mode; TypeScript 7.0.2 does not provide the compiler API SvelteKit needs. The Durable Object has no SvelteKit dependency and uses TypeScript 7 directly.

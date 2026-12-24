@@ -5,7 +5,7 @@ import android.os.Build
 import android.util.Base64
 import androidx.credentials.CredentialManager
 import androidx.credentials.SignalCurrentUserDetailsRequest
-import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationStore
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ManagedConversationStore
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.AgentPleaseApiError
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.PasskeyUser
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.TransportActors
@@ -316,7 +316,7 @@ fun liveAccountSettingsActors(
             }
             var localCleanupFailed = false
             try {
-                ConversationStore(
+                ManagedConversationStore(
                     context.applicationContext
                 ).deleteAllForUser(userId)
             } catch (_: Throwable) {

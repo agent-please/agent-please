@@ -1,10 +1,10 @@
-import { assign, fromPromise, setup } from 'xstate';
+import { assign, fromPromise, setup, waitFor } from 'xstate';
 import {
-  createIndexedDbConversationStore,
   type ConversationRecord,
   type ConversationStore,
   type ConversationSummary
 } from '../../_components/LiveConversationMachine.js';
+import type { ConversationStorageActor } from '../../_components/ConversationStorageMachine.js';
 
 export const continuationContextStorageKey =
   'agent-please:continuation-context';
@@ -15,11 +15,13 @@ export type ConversationHistoryInput = {
   userId: string;
   conversationId?: string;
   store?: ConversationStore;
+  storageActor?: ConversationStorageActor;
 };
 
 type ConversationHistoryContext = {
   userId: string;
-  store: ConversationStore;
+  store: ConversationStore | null;
+  storageActor: ConversationStorageActor | null;
   selectedId: string | null;
   conversations: ConversationSummary[];
   selected: ConversationRecord | null;
@@ -46,10 +48,27 @@ export const conversationHistoryMachine = setup({
   actors: {
     load: fromPromise<LoadResult, ConversationHistoryContext>(
       async ({ input }) => {
+        let storageSnapshot = input.storageActor?.getSnapshot();
+        if (
+          input.storageActor &&
+          storageSnapshot?.matches('restoring')
+        ) {
+          storageSnapshot = await waitFor(
+            input.storageActor,
+            (snapshot) => !snapshot.matches('restoring')
+          );
+        }
+        const store =
+          storageSnapshot?.context.activeStore ?? input.store;
+        if (!store) {
+          throw new Error(
+            'Reconnect the working folder in Settings to load conversations.'
+          );
+        }
         const [conversations, selected] = await Promise.all([
-          input.store.list(input.userId),
+          store.list(input.userId),
           input.selectedId
-            ? input.store.load(input.userId, input.selectedId)
+            ? store.load(input.userId, input.selectedId)
             : Promise.resolve(null)
         ]);
         return { conversations, selected };
@@ -57,22 +76,67 @@ export const conversationHistoryMachine = setup({
     ),
     loadOne: fromPromise<
       ConversationRecord | null,
-      { store: ConversationStore; userId: string; conversationId: string }
-    >(async ({ input }) =>
-      input.store.load(input.userId, input.conversationId)
-    ),
+      {
+        store: ConversationStore | null;
+        storageActor: ConversationStorageActor | null;
+        userId: string;
+        conversationId: string;
+      }
+    >(async ({ input }) => {
+      let storageSnapshot = input.storageActor?.getSnapshot();
+      if (
+        input.storageActor &&
+        storageSnapshot?.matches('restoring')
+      ) {
+        storageSnapshot = await waitFor(
+          input.storageActor,
+          (snapshot) => !snapshot.matches('restoring')
+        );
+      }
+      const store =
+        storageSnapshot?.context.activeStore ?? input.store;
+      if (!store) {
+        throw new Error(
+          'Reconnect the working folder in Settings to load conversations.'
+        );
+      }
+      return store.load(input.userId, input.conversationId);
+    }),
     delete: fromPromise<
       void,
-      { store: ConversationStore; userId: string; conversationId: string }
+      {
+        store: ConversationStore | null;
+        storageActor: ConversationStorageActor | null;
+        userId: string;
+        conversationId: string;
+      }
     >(async ({ input }) => {
-      await input.store.delete(input.userId, input.conversationId);
+      let storageSnapshot = input.storageActor?.getSnapshot();
+      if (
+        input.storageActor &&
+        storageSnapshot?.matches('restoring')
+      ) {
+        storageSnapshot = await waitFor(
+          input.storageActor,
+          (snapshot) => !snapshot.matches('restoring')
+        );
+      }
+      const store =
+        storageSnapshot?.context.activeStore ?? input.store;
+      if (!store) {
+        throw new Error(
+          'Reconnect the working folder in Settings to delete conversations.'
+        );
+      }
+      await store.delete(input.userId, input.conversationId);
     })
   }
 }).createMachine({
   id: 'conversationHistory',
   context: ({ input }) => ({
     userId: input.userId,
-    store: input.store ?? createIndexedDbConversationStore(),
+    store: input.store ?? null,
+    storageActor: input.storageActor ?? null,
     selectedId: input.conversationId ?? null,
     conversations: [],
     selected: null,
@@ -163,6 +227,7 @@ export const conversationHistoryMachine = setup({
         src: 'loadOne',
         input: ({ context }) => ({
           store: context.store,
+          storageActor: context.storageActor,
           userId: context.userId,
           conversationId: context.selectedId ?? ''
         }),
@@ -217,6 +282,7 @@ export const conversationHistoryMachine = setup({
         src: 'delete',
         input: ({ context }) => ({
           store: context.store,
+          storageActor: context.storageActor,
           userId: context.userId,
           conversationId: context.selectedId ?? ''
         }),

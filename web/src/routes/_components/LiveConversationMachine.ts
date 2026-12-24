@@ -11,10 +11,24 @@ import {
   FEEDBACK_TOOL_DESCRIPTION,
   FEEDBACK_TOOL_NAME,
   FEEDBACK_TOOL_PARAMETERS,
-  parseFeedbackToolArguments,
-  type FeedbackToolCall,
   type FeedbackToolResponse
 } from './feedbackTool.js';
+import {
+  ManagedConversationStore,
+  type ConversationMessage,
+  type ConversationRecord,
+  type ConversationRole,
+  type ConversationStore,
+  type ConversationSummary
+} from './ConversationStorageMachine.js';
+
+export {
+  ManagedConversationStore,
+  type ConversationMessage,
+  type ConversationRecord,
+  type ConversationStore,
+  type ConversationSummary
+};
 
 export const liveConversationContextKey =
   'agent-please:live-conversation';
@@ -87,150 +101,12 @@ export interface LiveSessionFailedResponse {
   };
 }
 
-export type LiveTranscriptRole = 'user' | 'assistant';
+export type LiveTranscriptRole = ConversationRole;
 
 export interface LiveTranscriptEntry {
   id: string;
   role: LiveTranscriptRole;
   text: string;
-}
-
-export interface ConversationMessage {
-  id: string;
-  role: LiveTranscriptRole;
-  text: string;
-  timestamp: number;
-}
-
-export interface ConversationSummary {
-  id: string;
-  userId: string;
-  title: string;
-  provider: LiveProvider | null;
-  createdAt: number;
-  updatedAt: number;
-  messageCount: number;
-}
-
-export interface ConversationRecord extends ConversationSummary {
-  messages: ConversationMessage[];
-}
-
-export interface ConversationStore {
-  list(userId: string): Promise<ConversationSummary[]>;
-  load(userId: string, conversationId: string): Promise<ConversationRecord | null>;
-  save(record: ConversationRecord): Promise<void>;
-  delete(userId: string, conversationId: string): Promise<void>;
-  deleteAllForUser(userId: string): Promise<void>;
-}
-
-type StoredConversationRecord = ConversationRecord & { key: string };
-
-export function createIndexedDbConversationStore(): ConversationStore {
-  const openDatabase = (): Promise<IDBDatabase> =>
-    new Promise((resolve, reject) => {
-      const request = indexedDB.open('agent-please-conversations', 1);
-      request.onupgradeneeded = () => {
-        const database = request.result;
-        if (!database.objectStoreNames.contains('conversations')) {
-          const store = database.createObjectStore('conversations', {
-            keyPath: 'key'
-          });
-          store.createIndex('userId', 'userId', { unique: false });
-          store.createIndex('updatedAt', 'updatedAt', { unique: false });
-        }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-
-  const transaction = async <Result>(
-    mode: IDBTransactionMode,
-    operation: (store: IDBObjectStore) => IDBRequest<Result>
-  ): Promise<Result> => {
-    const database = await openDatabase();
-    try {
-      return await new Promise<Result>((resolve, reject) => {
-        const request = operation(
-          database
-            .transaction('conversations', mode)
-            .objectStore('conversations')
-        );
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    } finally {
-      database.close();
-    }
-  };
-
-  return {
-    async list(userId) {
-      const records = await transaction<StoredConversationRecord[]>(
-        'readonly',
-        (store) => store.getAll()
-      );
-      return records
-        .filter((record) => record.userId === userId)
-        .map(({ messages: _messages, key: _key, ...summary }) => summary)
-        .sort((left, right) => right.updatedAt - left.updatedAt);
-    },
-    async load(userId, conversationId) {
-      const record = await transaction<StoredConversationRecord | undefined>(
-        'readonly',
-        (store) => store.get(`${userId}:${conversationId}`)
-      );
-      if (!record || record.userId !== userId) return null;
-      const { key: _key, ...conversation } = record;
-      return conversation;
-    },
-    async save(record) {
-      const key = `${record.userId}:${record.id}`;
-      const existing = await transaction<
-        StoredConversationRecord | undefined
-      >('readonly', (store) => store.get(key));
-      if (existing && existing.updatedAt > record.updatedAt) return;
-      await transaction('readwrite', (store) =>
-        store.put({
-          ...record,
-          key
-        })
-      );
-    },
-    async delete(userId, conversationId) {
-      await transaction('readwrite', (store) =>
-        store.delete(`${userId}:${conversationId}`)
-      );
-    },
-    async deleteAllForUser(userId) {
-      const records = await transaction<StoredConversationRecord[]>(
-        'readonly',
-        (store) => store.getAll()
-      );
-      const keys = records
-        .filter((record) => record.userId === userId)
-        .map((record) => record.key);
-      if (keys.length === 0) return;
-      const database = await openDatabase();
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const transaction = database.transaction(
-            'conversations',
-            'readwrite'
-          );
-          const store = transaction.objectStore('conversations');
-          for (const key of keys) {
-            store.delete(key);
-          }
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-          transaction.onabort = () => reject(transaction.error);
-        });
-      } finally {
-        database.close();
-      }
-    }
-  };
 }
 
 export function conversationTitle(
@@ -283,11 +159,25 @@ function conversationRecordFromContext(
   };
 }
 
+export type LiveToolCall = {
+  name: string;
+  callId: string;
+  contentId?: string;
+  arguments: Record<string, unknown>;
+};
+
+export type LiveToolResponse = {
+  name: string;
+  callId: string;
+  contentId?: string;
+  response: Record<string, unknown>;
+};
+
 export type LiveTransportEvent =
   | { type: 'opened' }
   | { type: 'message'; payload: Uint8Array }
   | { type: 'audio-started' }
-  | { type: 'tool-call'; call: FeedbackToolCall }
+  | { type: 'tool-call'; call: LiveToolCall }
   | { type: 'closed'; reason: string | null }
   | {
       type: 'failed';
@@ -301,7 +191,7 @@ export type CameraFacingMode = 'user' | 'environment';
 
 export type LiveConversationActorCommand =
   | { type: 'requestPermission' }
-  | { type: 'sendToolResponse'; response: FeedbackToolResponse }
+  | { type: 'sendToolResponse'; response: LiveToolResponse }
   | {
       type: 'createSession';
       excludedProviders: LiveProvider[];
@@ -352,8 +242,9 @@ export type LiveConversationEvent =
   | { type: 'transport.opened' }
   | { type: 'transport.message'; payload: Uint8Array }
   | { type: 'transport.audioStarted' }
-  | { type: 'transport.toolCall'; call: FeedbackToolCall }
-  | { type: 'feedback.toolCallHandled' }
+  | { type: 'tool.responseSubmitted'; response: LiveToolResponse }
+  | { type: 'transport.toolCall'; call: LiveToolCall }
+  | { type: 'tool.callHandled' }
   | { type: 'transport.closed'; reason: string | null }
   | {
       type: 'transport.failed';
@@ -403,7 +294,7 @@ export interface LiveConversationContext {
   visualError: string | null;
   cameraFacingMode: CameraFacingMode;
   assistantAudioStarted: boolean;
-  pendingToolCall: FeedbackToolCall | null;
+  pendingToolCall: LiveToolCall | null;
   initialContext: string | null;
   pendingContext: string | null;
   conversationStartedAt: number | null;
@@ -854,7 +745,12 @@ export const liveConversationMachine = setup({
                       typeof toolUseRecord.contentId === 'string'
                         ? toolUseRecord.contentId
                         : undefined,
-                    arguments: parseFeedbackToolArguments(argumentsValue)
+                    arguments:
+                      typeof argumentsValue === 'object' &&
+                      argumentsValue !== null &&
+                      !Array.isArray(argumentsValue)
+                        ? (argumentsValue as Record<string, unknown>)
+                        : {}
                   }
                 });
               }
@@ -914,7 +810,12 @@ export const liveConversationMachine = setup({
                 call: {
                   name: root.name,
                   callId,
-                  arguments: parseFeedbackToolArguments(root.arguments)
+                  arguments:
+                      typeof root.arguments === 'object' &&
+                      root.arguments !== null &&
+                      !Array.isArray(root.arguments)
+                        ? (root.arguments as Record<string, unknown>)
+                        : {}
                 }
               });
             }
@@ -939,7 +840,12 @@ export const liveConversationMachine = setup({
               call: {
                 name: root.name,
                 callId: root.call_id,
-                arguments: parseFeedbackToolArguments(argumentsValue)
+                arguments:
+                      typeof argumentsValue === 'object' &&
+                      argumentsValue !== null &&
+                      !Array.isArray(argumentsValue)
+                        ? (argumentsValue as Record<string, unknown>)
+                        : {}
               }
             });
             return;
@@ -1089,7 +995,16 @@ export const liveConversationMachine = setup({
           event.type === 'transport.toolCall' ? event.call : null
       })
     },
-    'feedback.toolCallHandled': {
+    'tool.responseSubmitted': {
+      actions: ({ context, event }) => {
+        if (event.type !== 'tool.responseSubmitted') return;
+        context.conversationActor?.send({
+          type: 'sendToolResponse',
+          response: event.response
+        });
+      }
+    },
+    'tool.callHandled': {
       actions: assign({ pendingToolCall: () => null })
     }
   },
@@ -2395,7 +2310,7 @@ export interface LiveTransportConnection {
   sendAudio(pcm16: Uint8Array): void;
   sendVideo?(video: Uint8Array, mimeType: string): void;
   sendText(text: string): void;
-  sendToolResponse(response: FeedbackToolResponse): void;
+  sendToolResponse(response: LiveToolResponse): void;
   interrupt(): Promise<void>;
   end(): Promise<void>;
   close(): void;
@@ -2600,7 +2515,7 @@ export function createRelayWebSocketTransport(
         sendText(text: string) {
           lifecycle.send({ type: 'send', payload: { type: 'input_text', text } });
         },
-        sendToolResponse(response: FeedbackToolResponse) {
+        sendToolResponse(response: LiveToolResponse) {
           lifecycle.send({
             type: 'send',
             payload: {
@@ -3039,7 +2954,7 @@ export function createAwsWebSocketTransport(
         sendText(text: string) {
           lifecycle.send({ type: 'text', contentName: createId(), content: text });
         },
-        sendToolResponse(response: FeedbackToolResponse) {
+        sendToolResponse(response: LiveToolResponse) {
           enqueue({
             event: {
               toolResult: {
@@ -3309,7 +3224,7 @@ export async function prepareWebRtcSession(
         sendText(text: string) {
           lifecycle.send({ type: 'text', content: text });
         },
-        sendToolResponse(response: FeedbackToolResponse) {
+        sendToolResponse(response: LiveToolResponse) {
           send({
             type: 'conversation.item.create',
             item: {
@@ -3403,6 +3318,10 @@ export interface BrowserLiveConversationPortOptions {
   fetch?: typeof fetch;
   now?: () => number;
   transport?: LiveTransportConnectorOptions;
+  conversationStore?: ConversationStore;
+  saveConversation?: (
+    record: ConversationRecord
+  ) => Promise<void>;
 }
 
 export function createBrowserLiveConversationPorts(
@@ -3413,7 +3332,8 @@ export function createBrowserLiveConversationPorts(
     ((input: RequestInfo | URL, init?: RequestInit) =>
       globalThis.fetch(input, init));
   const transport = createLiveTransportConnector(options.transport);
-  const conversationStore = createIndexedDbConversationStore();
+  const conversationStore =
+    options.conversationStore ?? new ManagedConversationStore();
 
   return {
     getUserMedia(constraints) {
@@ -3660,7 +3580,9 @@ export function createBrowserLiveConversationPorts(
       return transport.open(input);
     },
     saveConversation(record) {
-      return conversationStore.save(record);
+      return options.saveConversation
+        ? options.saveConversation(record)
+        : conversationStore.save(record);
     },
     now() {
       return options.now?.() ?? Date.now();
@@ -3692,6 +3614,7 @@ export type LiveConversationCoordinatorEvent =
       snapshot: SnapshotFrom<typeof liveConversationMachine>;
     }
   | { type: 'dismiss' }
+  | { type: 'tool.response.submitted'; response: LiveToolResponse }
   | { type: 'session.ended' };
 
 function liveSnapshotIsActive(
@@ -3821,6 +3744,14 @@ export const liveConversationCoordinatorMachine = setup({
     'session.ended': {
       target: '.idle',
       actions: ['endCurrent', 'clearActor']
+    },
+    'tool.response.submitted': {
+      actions: ({ context, event }) => {
+        context.actor?.send({
+          type: 'tool.responseSubmitted',
+          response: event.response
+        });
+      }
     }
   },
   states: {

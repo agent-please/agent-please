@@ -9,11 +9,16 @@ public struct AccountSettingsScreen: View {
     private let onSignOut: @MainActor () -> Void
     private let onUserUpdated: @MainActor (PasskeyUser) -> Void
     private let onAccountDeleted: @MainActor () -> Void
+    private let storageController: ConversationStorageController
+    private let handoffController: ConversationHandoffController
 
     @State private var accountName: String
+    @State private var showsHandoffImporter = false
 
     public init(
         machine: AccountSettingsMachine,
+        storageController: ConversationStorageController,
+        handoffController: ConversationHandoffController? = nil,
         billingMachine: BillingMachine? = nil,
         showsDismissButton: Bool = true,
         onDismiss: @escaping @MainActor () -> Void = {},
@@ -23,6 +28,12 @@ public struct AccountSettingsScreen: View {
         onAccountDeleted: @escaping @MainActor () -> Void = {}
     ) {
         self.machine = machine
+        self.storageController = storageController
+        self.handoffController =
+            handoffController
+            ?? ConversationHandoffController(
+                storageController: storageController
+            )
         self.billingMachine = billingMachine
         self.showsDismissButton = showsDismissButton
         self.onDismiss = onDismiss
@@ -119,6 +130,63 @@ public struct AccountSettingsScreen: View {
             }
 
             Section {
+                switch storageController.state {
+                case .restoring:
+                    ProgressView("Checking storage…")
+                case .managed:
+                    Text(
+                        "Conversations are stored in app-managed storage. No folder permission is needed."
+                    )
+                    Button("Choose working folder") {
+                        storageController.send(
+                            .workingDirectorySelectionRequested
+                        )
+                    }
+                case .choosingWorkingDirectory:
+                    ProgressView("Choose a working folder…")
+                case .migratingToWorkingDirectory:
+                    ProgressView("Moving conversations…")
+                case let .workingDirectory(name):
+                    Text("Working folder: \(name)")
+                    Button("Move back to managed storage") {
+                        storageController.send(.useManagedRequested)
+                    }
+                case .migratingToManaged, .resettingManaged:
+                    ProgressView("Moving conversations…")
+                case let .permissionRequired(name):
+                    Text(
+                        "Reconnect \(name) to continue using its conversations."
+                    )
+                    Button("Reconnect working folder") {
+                        storageController.send(
+                            .workingDirectoryPermissionRequested
+                        )
+                    }
+                    Button("Use managed storage instead") {
+                        storageController.send(.useManagedRequested)
+                    }
+                case .requestingPermission:
+                    ProgressView("Requesting folder access…")
+                case .confirmingManagedReset:
+                    Text(
+                        "Switching to managed storage will not import the conversations in the working folder. The folder itself is not deleted."
+                    )
+                    Button("Switch without importing") {
+                        storageController.send(.managedResetConfirmed)
+                    }
+                    Button("Cancel", role: .cancel) {
+                        storageController.send(.managedResetCancelled)
+                    }
+                }
+                if let message = storageController.errorMessage {
+                    Text(message)
+                        .foregroundStyle(BrandTheme.errorText)
+                }
+            } header: {
+                Text("Conversation storage")
+            }
+
+            Section {
                 Button("Link a device") {
                     onLinkDevice()
                 }
@@ -150,6 +218,30 @@ public struct AccountSettingsScreen: View {
                 Text("Developer")
             }
             #endif
+
+            Section("Move conversations to another device") {
+                Text(
+                    "Export a versioned handoff file, then import it on the other device. This does not continuously sync devices."
+                )
+                Button("Export conversations") {
+                    handoffController.send(.exportRequested)
+                }
+                Button("Import handoff file") {
+                    showsHandoffImporter = true
+                }
+                if let exported = handoffController.exported {
+                    handoffShareLink(exported)
+                }
+                if case .imported = handoffController.state {
+                    Text(
+                        "Imported \(handoffController.importedConversationCount) conversations."
+                    )
+                }
+                if let message = handoffController.errorMessage {
+                    Text(message)
+                        .foregroundStyle(BrandTheme.errorText)
+                }
+            }
 
             Section("Privacy and legal") {
                 Link(
@@ -220,6 +312,25 @@ public struct AccountSettingsScreen: View {
         }
     }
 
+    private func handoffShareLink(
+        _ package: ConversationHandoffMachine.Package
+    ) -> some View {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        let data = (try? encoder.encode(package)) ?? Data()
+        return ShareLink(
+            item: data,
+            preview: SharePreview(
+                "Agent Please conversation handoff"
+            )
+        ) {
+            Label(
+                "Share handoff file",
+                systemImage: "square.and.arrow.up"
+            )
+        }
+    }
+
     private var isSaving: Bool {
         switch machine.state {
         case .saving, .notifyingProvider, .deleting:
@@ -234,6 +345,16 @@ private let previewUser = PasskeyUser(
     id: "preview-user",
     name: "user-preview-user",
     displayName: "Agent Please user"
+)
+
+@MainActor private let previewStorageController = ConversationStorageController(
+    actors: ConversationStorageMachine.Actors(
+        environment: PlatformConversationStorageEnvironment(),
+        createManagedStore: { ManagedConversationStore() },
+        createDirectoryStore: { DirectoryConversationStore(rootURL: $0) },
+        requestPermission: { _ in false },
+        pickWorkingDirectory: { _ in nil }
+    )
 )
 
 private let previewActors = AccountSettingsMachine.Actors(
@@ -253,7 +374,8 @@ private let previewActors = AccountSettingsMachine.Actors(
             machine: AccountSettingsMachine(
                 user: previewUser,
                 actors: previewActors
-            )
+            ),
+            storageController: previewStorageController
         )
     }
 }
@@ -264,7 +386,8 @@ private let previewActors = AccountSettingsMachine.Actors(
             machine: AccountSettingsMachine(
                 state: .saved(previewUser),
                 actors: previewActors
-            )
+            ),
+            storageController: previewStorageController
         )
     }
 }
@@ -278,7 +401,8 @@ private let previewActors = AccountSettingsMachine.Actors(
                     errorMessage: "The account could not be updated."
                 ),
                 actors: previewActors
-            )
+            ),
+            storageController: previewStorageController
         )
     }
 }

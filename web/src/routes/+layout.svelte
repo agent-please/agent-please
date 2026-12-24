@@ -1,8 +1,19 @@
 <script lang="ts">
+  import { useActorRef } from '@xstate/svelte';
+  import { setContext } from 'svelte';
   import '../../style/app.css';
+  import {
+    conversationStorageContextKey,
+    conversationStorageMachine
+  } from './_components/ConversationStorageMachine.js';
   import type { LayoutProps } from './$types';
 
   let { children }: LayoutProps = $props();
+
+  const storageActor = useActorRef(conversationStorageMachine, {
+    input: {}
+  });
+  setContext(conversationStorageContextKey, { actor: storageActor });
 </script>
 
 <svelte:head>

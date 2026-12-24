@@ -69,7 +69,7 @@ export const legalPages = {
     title: 'Privacy Policy — Agent Please',
     description:
       'How Agent Please handles passkeys, sessions, live audio and visual context, device-side web search, local transcripts, AI providers, no third-party product analytics, and account deletion.',
-    updatedAt: '2026-12-19'
+    updatedAt: '2026-12-24'
   },
   terms: {
     path: '/terms',
@@ -192,7 +192,7 @@ export const capabilities: Capability[] = [
       'Talk with Agent P using full-duplex voice, live transcripts, mute and end controls, visible provider state, and automatic provider fallback.',
     status: 'available',
     art: 'listening',
-    updatedAt: '2026-12-09',
+    updatedAt: '2026-12-24',
     highlights: [
       {
         title: 'Full-duplex voice',
@@ -208,6 +208,11 @@ export const capabilities: Capability[] = [
         title: 'Controls that stay visible',
         description:
           'The microphone is requested only when you start. Mute and end controls remain available throughout the session.'
+      },
+      {
+        title: 'Share a folder for the conversation',
+        description:
+          'Let Agent P read and change files in a folder you choose, then forget that access when the conversation ends.'
       }
     ],
     sections: [
@@ -218,6 +223,10 @@ export const capabilities: Capability[] = [
       {
         title: 'The same capability across screens',
         body: 'The web, iOS, and Android implementations share the same session contract for live conversation. Each client uses its native audio and connection capabilities while presenting the same understandable states.'
+      },
+      {
+        title: 'Temporary folder access',
+        body: 'A Share folder control adds a read/write folder grant to the active conversation. The agent works directly in that folder, without copying its files into conversation storage. The grant is forgotten when the conversation ends, and resuming later requires sharing the folder again.'
       }
     ]
   },
@@ -226,12 +235,12 @@ export const capabilities: Capability[] = [
     shortTitle: 'Conversation history',
     title: 'Pick up where you left off',
     summary:
-      'Live conversations are saved on the device that held them, so you can revisit recent transcripts, continue with context, or delete them when you are done.',
+      'Live conversations are saved on the device that held them, so you can revisit recent transcripts, continue with context, or delete them when you are done. Choose managed storage or a working folder you can inspect.',
     metaDescription:
-      'Keep recent live conversations on your web, iOS, or Android device, reopen transcripts, continue with context, and delete local history.',
+      'Keep recent live conversations in managed app storage or a working folder you choose, reopen transcripts, continue with context, and hand conversations to another device.',
     status: 'available',
     art: 'research',
-    updatedAt: '2026-12-12',
+    updatedAt: '2026-12-24',
     highlights: [
       {
         title: 'Recent conversations first',
@@ -246,13 +255,26 @@ export const capabilities: Capability[] = [
       {
         title: 'Local and deletable',
         description:
-          'Transcripts stay in browser or app-private storage on the device that created them. Delete them from the same device at any time.'
+          'Transcripts stay in managed browser or app-private storage by default. Delete them from the same device at any time.'
+      },
+      {
+        title: 'A folder you can inspect',
+        description:
+          'Opt in to a working folder and conversations move there as timestamped, human-readable folders you can open in your own file manager.'
       }
     ],
     sections: [
       {
         title: 'Local by default',
-        body: 'Conversation history is stored in IndexedDB on the web and app-private files on iOS and Android. It is not a server-side transcript archive, and signing in on another device does not copy it.'
+        body: 'Conversation history starts in IndexedDB on the web and app-private files on iOS and Android. It is not a server-side transcript archive, and signing in on another device does not copy it.'
+      },
+      {
+        title: 'A working folder when you want one',
+        body: 'Choose a working folder to make it the single storage location. Agent Please migrates existing conversations once, then stores metadata and an append-only conversation log in timestamped folders. If access is lost, reconnect the folder rather than silently creating a second copy.'
+      },
+      {
+        title: 'Handoff, not continuous sync',
+        body: 'Export a versioned handoff file to move conversations to another device and import it there. The destination becomes the active writer; the source can remain as an archive, but two devices are not kept continuously synchronized.'
       },
       {
         title: 'A new session, not a resumed socket',

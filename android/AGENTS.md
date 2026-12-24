@@ -1,8 +1,10 @@
 # Agent Please Android
 
 Native Android shell for Agent Please. Kotlin, Jetpack Compose, Material 3, and
-state machines mirroring the web/iOS architecture. The application ID is
-`com.atmzaiinformationtechnologyltd.agentplease`.
+state machines mirroring the web/iOS architecture. The release application ID is
+`com.atmzaiinformationtechnologyltd.agentplease`; debug appends `.debug`, uses
+the `Agent Please Debug` launcher label, and installs alongside production with
+separate app data, matching the iOS debug flow.
 
 ## Source layout
 
@@ -17,7 +19,7 @@ Mirror the web route hierarchy and iOS feature folders:
 - `routes/deviceenrollment/` — device-linking route, pairing machine, QR rendering, screen.
 - `routes/billing/` — `BillingMachine` and `BillingScreen` for the read-only balance plus Google Play Billing consumable credit top-ups. `playBillingActors` owns the BillingClient connection, product queries, purchase listener, and server verification. Purchases use the SHA-256 obfuscated account id, and the server verifies and consumes the purchase before credits are granted. Store product queries are best-effort so the balance remains visible when Play Billing is unavailable.
 - `routes/settings/` — WebAuthn account metadata editing and confirmed account deletion. `AccountSettingsMachine` writes one user-entered value to both `user.name` and `user.displayName`, then sends `SignalCurrentUserDetailsRequest` on Android 15+ where Credential Manager supports it; the signal is account-wide and best-effort, not a per-passkey rename. The value is not a uniqueness key. Deletion calls `account.delete`, removes the user's local `conversations.json` records, clears the shared `SessionCookieJar`, and returns the root auth machine to signed-out.
-- `routes/live/` — `LiveConversationMachine.kt` owns state, transitions, transport actors, and audio actors; `LiveConversationScreen.kt` is the UI. `FeedbackMachine.kt` owns the voice-triggered bug report, feature request, or general feedback form and authenticated submission; `FeedbackSheet.kt` is its native confirmation dialog with the `FeedbackKind` selector and public-GitHub warning. The live machine emits `submit_feedback` tool calls through `onToolCall`, and `FeedbackMachine` resolves the tool call after submission, cancellation, or failure so the provider is never left waiting. Transcript fragments from one speaker form one bubble per turn; the transcript scrolls independently and follows new text while the call controls stay pinned below it. `ConversationStore` saves transcripts to app-private `conversations.json`; `ConversationHistoryMachine` owns recent-first list/delete state, and the history/detail composables use it for local transcript review and deletion. Continuing starts a new live session with a bounded recent transcript passed as `LiveSessionRequest.context`. Microphone mute is part of the active `Conversation` and drops `SendAudio` effects without stopping capture or transport; every active state exposes the Mute/Unmute control. The machine owns background audio through session-creation and stop effects; `LiveConversationService` is a `microphone|mediaPlayback` foreground service started by an effect and stopped on every conversation exit path, so the microphone and voice playback continue when another app is in the foreground. `VisualCaptureMachine.kt` owns screen/camera state, and `VisualCaptureScreen.kt` renders the controls and CameraX preview. Screen sharing uses MediaProjection with a separate media-projection foreground service; camera sharing uses CameraX and is foreground-only. Both sample 1 FPS JPEG frames that flow through `LiveConversationMachine.Event.VisualFrameCaptured` to relay `input_video`; camera switching rebinds CameraX. The visual state remains `Starting` until the first frame arrives, so a camera switch cannot race the camera's initial open; frames are stamped with the capture generation and emitted only while the machine is `Active`, with stale frames dropped rather than drained as cleanup. The layout places the landscape visual preview above the flexible transcript and pins the controls below it. The preview center-crops the portrait camera feed to fill the landscape panel; captured JPEG frames keep the full portrait image for the agent. Tests are separate.
+- `routes/live/` — `LiveConversationMachine.kt` owns state, transitions, transport actors, and audio actors; `LiveConversationScreen.kt` is the UI. `FeedbackMachine.kt` owns the voice-triggered bug report, feature request, or general feedback form and authenticated submission; `FeedbackSheet.kt` is its native confirmation dialog with the `FeedbackKind` selector and public-GitHub warning. The live machine emits `submit_feedback` tool calls through `onToolCall`, and `FeedbackMachine` resolves the tool call after submission, cancellation, or failure so the provider is never left waiting. Transcript fragments from one speaker form one bubble per turn; the transcript scrolls independently and follows new text while the call controls stay pinned below it. `ConversationStorageMachine` owns managed versus working-directory storage and the active `ConversationStore`; managed storage uses app-private `conversations.json`, while the working-directory backend stores timestamped conversation folders through the Storage Access Framework. `ConversationHistoryMachine` owns recent-first list/delete state, and the history/detail composables use it for local transcript review and deletion. `FolderSharingMachine` owns temporary conversation-scoped folder grants, and `ConversationHandoffMachine` owns versioned single-writer export/import. Continuing starts a new live session with a bounded recent transcript passed as `LiveSessionRequest.context`. Microphone mute is part of the active `Conversation` and drops `SendAudio` effects without stopping capture or transport; every active state exposes the Mute/Unmute control. The machine owns background audio through session-creation and stop effects; `LiveConversationService` is a `microphone|mediaPlayback` foreground service started by an effect and stopped on every conversation exit path, so the microphone and voice playback continue when another app is in the foreground. `VisualCaptureMachine.kt` owns screen/camera state, and `VisualCaptureScreen.kt` renders the controls and CameraX preview. Screen sharing uses MediaProjection with a separate media-projection foreground service; camera sharing uses CameraX and is foreground-only. Both sample 1 FPS JPEG frames that flow through `LiveConversationMachine.Event.VisualFrameCaptured` to relay `input_video`; camera switching rebinds CameraX. The visual state remains `Starting` until the first frame arrives, so a camera switch cannot race the camera's initial open; frames are stamped with the capture generation and emitted only while the machine is `Active`, with stale frames dropped rather than drained as cleanup. The layout places the landscape visual preview above the flexible transcript and pins the controls below it. The preview center-crops the portrait camera feed to fill the landscape panel; captured JPEG frames keep the full portrait image for the agent. Tests are separate.
 - `res/mipmap-anydpi/ic_launcher*.xml` and `res/drawable/ic_launcher_*.xml` — the launcher uses the approved panda-face adaptive icon: a teal background and the transparent foreground in `drawable-xxxhdpi/ic_launcher_foreground_image.png` (face ≈ 69% of the visible icon). Do not zoom this foreground: the drawer icon's current scale is the approved one.
 - `res/mipmap-anydpi/ic_splash.xml` — separate adaptive icon used only by `android:windowSplashScreenAnimatedIcon`. Android 12+ zooms the splash icon ~1.5x beyond the launcher scale, which clipped the ears when both shared one foreground; `drawable-xxxhdpi/ic_splash_foreground_image.png` is the same face pre-zoomed to compensate, so the splash shows the full face. There is no splash-screen library or custom splash UI. Regenerate both foregrounds from `brand/explorations/nano-banana-3-panda-face-icons-01/` (sizing recorded in its manifest) when the brand mark changes.
 - `shared/transport/` — generated OpenAPI bindings and the transition transport. `SessionCookieJar` persists cookies in the `agent_please_session` shared preferences; `res/xml/data_extraction_rules.xml` and `backup_rules.xml` exclude that store and `conversations.json` from cloud backup and device transfer so session tokens and transcripts do not migrate through Android backup. Settings links the public privacy, terms, account-deletion, and support pages.
@@ -88,11 +90,11 @@ and the actor factory that performs the platform calls. Android produces
 `android:apk-key-hash:<sha256>` WebAuthn origins, so the Worker must include
 those origins in `WEBAUTHN_ANDROID_ORIGINS` (comma-separated).
 
-The web app serves `/.well-known/assetlinks.json` with this app's package name
-and signing-certificate fingerprints for both app links and passkeys. The
-current entry is the local debug keystore. Before release, add the Play App
-Signing certificate fingerprint to that route and to the production
-`WEBAUTHN_ANDROID_ORIGINS` value; otherwise release passkeys will not verify.
+The web app serves `/.well-known/assetlinks.json` with both the release and
+`.debug` package names and their shared signing-certificate fingerprints for app
+links and passkeys. Keep the local debug keystore fingerprint for Android Studio
+builds, and include the upload and Play App Signing fingerprints for release;
+otherwise the corresponding passkey ceremonies will not verify.
 
 Credential Manager's Signal API is available on Android 15+ (API 35) with credentials 1.6.0+. `SignalCurrentUserDetailsRequest` carries `rpId`, the base64url-encoded user handle, `user.name`, and `user.displayName`; the user handle is the UTF-8 bytes of the stable user id, matching registration. Provider updates are best-effort and rate-limited, and there is no per-credential native rename API.
 
@@ -158,15 +160,15 @@ the system permission dialog and uses the debug-only
 `ScreenCaptureTestActivity`; no signing-in is required. The debug APK is
 `app/build/outputs/apk/debug/app-debug.apk`.
 
-**Play Billing testing (Hard Rule).** A sideloaded debug build can make Play
-purchases only when the Google account used for billing is a license tester in
-Play Console (`Setup > License testing`). Otherwise Play shows "This version of
-the application is not configured for billing through Google Play" and the
-purchase cannot start. With multiple Google accounts, Play uses the account
-that downloaded the app, or the first account when the app was sideloaded.
-Confirm the Play Store account via its profile UI; do not guess. For end-to-end
-distribution testing, install the signed build from the internal testing track
-instead of ADB. See [Google's billing test setup](https://developer.android.com/google/play/billing/test/setup).
+**Play Billing testing (Hard Rule).** Android Studio installs the `.debug`
+application ID, which is not registered in Play Console, so Play Billing and
+Play in-app updates cannot run from that build. Use the signed build installed
+from the internal testing track for store flows; the production package then
+uses the account that downloaded it. License testers are configured in Play
+Console (`Setup > License testing`). With multiple Google accounts, confirm the
+Play Store account via its profile UI; do not guess. For end-to-end distribution
+testing, install the signed build from the internal testing track instead of
+ADB. See [Google's billing test setup](https://developer.android.com/google/play/billing/test/setup).
 
 **Zero warnings and errors is required on every change.** Run
 `mise run agent-please-android-checks` (which also runs `lintDebug`) before

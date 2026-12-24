@@ -20,6 +20,7 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
+import { FILE_TOOL_DECLARATIONS } from '../fileTool.js';
 import {
   LiveProviderError,
   protocolTransition,
@@ -649,7 +650,13 @@ export const vertexMachine = setup({
                 description: SEARCH_TOOL_DESCRIPTION,
                 parameters: SEARCH_TOOL_PARAMETERS,
                 behavior: 'BLOCKING'
-              }
+              },
+              ...FILE_TOOL_DECLARATIONS.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.parameters,
+                behavior: 'BLOCKING'
+              }))
             ]
           }
         ]

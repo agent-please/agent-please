@@ -273,7 +273,45 @@ describe('live conversation machine', () => {
       }
     });
 
-    harness.actor.send({ type: 'feedback.toolCallHandled' });
+    harness.actor.send({ type: 'tool.callHandled' });
+    await waitFor(
+      harness.actor,
+      (state) => state.context.pendingToolCall === null
+    );
+  });
+
+  test('keeps generic file tool arguments for the folder broker', async () => {
+    const harness = createHarness();
+    await startToListening(harness);
+
+    harness.emit({
+      type: 'transport.message',
+      payload: textPayload({
+        type: 'tool_call',
+        name: 'write_file',
+        callId: 'call-file',
+        arguments: {
+          shareId: 'folder-1',
+          path: 'src/note.txt',
+          content: 'hello'
+        }
+      })
+    });
+    await waitFor(
+      harness.actor,
+      (state) =>
+        state.context.pendingToolCall?.callId === 'call-file'
+    );
+    expect(harness.actor.getSnapshot().context.pendingToolCall).toEqual({
+      name: 'write_file',
+      callId: 'call-file',
+      arguments: {
+        shareId: 'folder-1',
+        path: 'src/note.txt',
+        content: 'hello'
+      }
+    });
+    harness.actor.send({ type: 'tool.callHandled' });
     await waitFor(
       harness.actor,
       (state) => state.context.pendingToolCall === null

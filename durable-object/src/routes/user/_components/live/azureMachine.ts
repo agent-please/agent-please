@@ -25,6 +25,7 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
+import { FILE_TOOL_DECLARATIONS } from '../fileTool.js';
 export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1.2';
 
 const AZURE_PROVIDER: LiveProvider = 'azure-gpt-live';
@@ -137,7 +138,13 @@ export const azureMachine = setup({
             name: SEARCH_TOOL_NAME,
             description: SEARCH_TOOL_DESCRIPTION,
             parameters: SEARCH_TOOL_PARAMETERS
-          }
+          },
+          ...FILE_TOOL_DECLARATIONS.map((tool) => ({
+            type: 'function',
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.parameters
+          }))
         ]
       };
       const instructions = [

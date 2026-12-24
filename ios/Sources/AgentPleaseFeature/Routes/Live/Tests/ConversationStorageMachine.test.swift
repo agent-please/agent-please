@@ -1,0 +1,290 @@
+import Foundation
+import Testing
+@testable import AgentPleaseFeature
+
+@MainActor
+struct ConversationStorageMachineTests {
+    private actor MemoryStore: ConversationStore {
+        private var conversations: [SavedConversation]
+
+        init(_ conversations: [SavedConversation] = []) {
+            self.conversations = conversations
+        }
+
+        func list(userID: String) -> [SavedConversation] {
+            conversations
+                .filter { $0.userID == userID }
+                .sorted { $0.updatedAt > $1.updatedAt }
+        }
+
+        func load(
+            userID: String,
+            conversationID: String
+        ) -> SavedConversation? {
+            conversations.first {
+                $0.userID == userID && $0.id == conversationID
+            }
+        }
+
+        func save(_ conversation: SavedConversation) {
+            conversations.removeAll {
+                $0.userID == conversation.userID &&
+                    $0.id == conversation.id
+            }
+            conversations.append(conversation)
+        }
+
+        func delete(
+            userID: String,
+            conversationID: String
+        ) {
+            conversations.removeAll {
+                $0.userID == userID && $0.id == conversationID
+            }
+        }
+
+        func deleteAll(userID: String) {
+            conversations.removeAll { $0.userID == userID }
+        }
+
+        func exportAll() -> [SavedConversation] {
+            conversations
+        }
+
+        func replaceAll(_ conversations: [SavedConversation]) {
+            self.conversations = conversations
+        }
+    }
+
+    private struct Environment: ConversationStorageMachineEnvironment {
+        var location: ConversationStorageMachine.StorageLocation = .managed
+        var bookmark: URL?
+
+        var loadLocation: @Sendable () -> ConversationStorageMachine.StorageLocation {
+            { location }
+        }
+
+        var saveLocation: @Sendable (ConversationStorageMachine.StorageLocation) -> Void {
+            { _ in }
+        }
+
+        var loadWorkingDirectory: @Sendable () -> URL? {
+            { bookmark }
+        }
+
+        var saveWorkingDirectory: @Sendable (URL) -> Void {
+            { _ in }
+        }
+        var clearWorkingDirectory: @Sendable () -> Void {
+            {}
+        }
+    }
+
+    private func conversation(_ id: String) -> SavedConversation {
+        SavedConversation(
+            id: id,
+            userID: "user-id",
+            provider: .vertexGemini,
+            createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 2),
+            messages: [
+                LiveConversationMachine.Transcript(
+                    role: .user,
+                    text: "Hello"
+                )
+            ]
+        )
+    }
+
+    @Test func restoresManagedStorageWithoutAPicker() async {
+        let machine = ConversationStorageMachine(
+            actors: ConversationStorageMachine.Actors(
+                environment: Environment(),
+                createManagedStore: { MemoryStore() },
+                createDirectoryStore: { _ in MemoryStore() },
+                requestPermission: { _ in false },
+                pickWorkingDirectory: { _ in nil }
+            )
+        )
+
+        await machine.sendAndSettle(.appeared)
+        #expect(await machine.snapshot.state == .managed)
+        #expect(await machine.snapshot.location == .managed)
+    }
+
+    @Test func migratesManagedConversationsIntoWorkingDirectory() async throws {
+        let source = MemoryStore([conversation("one")])
+        let target = MemoryStore()
+        let root = URL(fileURLWithPath: "/tmp/project")
+        let machine = ConversationStorageMachine(
+            actors: ConversationStorageMachine.Actors(
+                environment: Environment(),
+                createManagedStore: { source },
+                createDirectoryStore: { _ in target },
+                requestPermission: { _ in true },
+                pickWorkingDirectory: { _ in root }
+            )
+        )
+
+        await machine.sendAndSettle(.appeared)
+        await machine.sendAndSettle(
+            .workingDirectorySelectionRequested
+        )
+        #expect(await machine.snapshot.state == .workingDirectory(name: "project"))
+        #expect(await target.exportAll().count == 1)
+        #expect(await source.exportAll().isEmpty)
+    }
+
+    @Test func permissionLossDoesNotExposeManagedStorage() async {
+        let root = URL(fileURLWithPath: "/tmp/project")
+        let machine = ConversationStorageMachine(
+            actors: ConversationStorageMachine.Actors(
+                environment: Environment(
+                    location: .workingDirectory(name: "project"),
+                    bookmark: root
+                ),
+                createManagedStore: { MemoryStore() },
+                createDirectoryStore: { _ in MemoryStore() },
+                requestPermission: { _ in false },
+                pickWorkingDirectory: { _ in nil }
+            )
+        )
+
+        await machine.sendAndSettle(.appeared)
+        #expect(
+            await machine.snapshot.state
+                == .permissionRequired(name: "project")
+        )
+        #expect(await machine.snapshot.activeStore == nil)
+    }
+}
+
+@MainActor
+struct FolderSharingMachineTests {
+    @Test func sharesFolderAndForgetsItWhenConversationEnds() async throws {
+        let root = URL(fileURLWithPath: "/tmp/project")
+        let actors = FolderSharingMachine.Actors(
+            pickFolder: { root },
+            requestPermission: { _ in true },
+            executeTool: { _, _ in ["status": "ok"] },
+            resolveBookmark: { _ in root },
+            saveBookmark: { _ in Data("bookmark".utf8) }
+        )
+        let machine = FolderSharingMachine(
+            actors: actors,
+            onToolResponse: { _ in }
+        )
+
+        await machine.sendAndSettle(.shareRequested)
+        #expect(await machine.snapshot.grants.count == 1)
+
+        await machine.sendAndSettle(.conversationEnded)
+        #expect(await machine.snapshot.grants.isEmpty)
+    }
+
+    @Test func executesToolsThroughSharedFolderGrants() async throws {
+        let root = URL(fileURLWithPath: "/tmp/project")
+        let response = LockedBox<String>("")
+        let actors = FolderSharingMachine.Actors(
+            pickFolder: { root },
+            requestPermission: { _ in true },
+            executeTool: { call, grants in
+                [
+                    "status": "ok",
+                    "shareId": grants.first?.folder.id ?? "",
+                    "path": call.path ?? ""
+                ]
+            },
+            resolveBookmark: { _ in root },
+            saveBookmark: { _ in Data("bookmark".utf8) }
+        )
+        let machine = FolderSharingMachine(
+            actors: actors,
+            onToolResponse: { toolResponse in
+                response.value = toolResponse.responseJSON
+            }
+        )
+
+        await machine.sendAndSettle(.shareRequested)
+        let shareId = try #require(
+            await machine.snapshot.grants.first?.folder.id
+        )
+        await machine.sendAndSettle(
+            .toolCallReceived(
+                FolderSharingMachine.ToolCall(
+                    name: "read_file",
+                    callId: "call-1",
+                    contentId: nil,
+                    shareId: shareId,
+                    path: "note.txt",
+                    content: nil
+                )
+            )
+        )
+        #expect(await machine.snapshot.operationCount == 1)
+        #expect(response.value?.contains(shareId) == true)
+    }
+}
+
+private final class LockedBox<Value>: @unchecked Sendable {
+    var value: Value?
+
+    init(_ value: Value?) {
+        self.value = value
+    }
+}
+
+@MainActor
+struct ConversationHandoffMachineTests {
+    @Test func exportsAndImportsVersionedManifest() async throws {
+        let managed = ManagedConversationStore(
+            fileURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+        )
+        try await managed.save(
+            SavedConversation(
+                id: "conversation",
+                userID: "user-id",
+                provider: .vertexGemini,
+                createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 2),
+                messages: [
+                    LiveConversationMachine.Transcript(
+                        role: .user,
+                        text: "Hello"
+                    )
+                ]
+            )
+        )
+        let storageController = ConversationStorageController(
+            actors: ConversationStorageMachine.Actors(
+                environment: PlatformConversationStorageEnvironment(),
+                createManagedStore: { managed },
+                createDirectoryStore: { _ in managed },
+                requestPermission: { _ in true },
+                pickWorkingDirectory: { _ in nil }
+            )
+        )
+        await storageController.sendAndSettle(.appeared)
+
+        let handoff = ConversationHandoffMachine(
+            storageController: storageController
+        )
+        await handoff.sendAndSettle(.exportRequested)
+        let package = try #require(await handoff.snapshot.exported)
+        #expect(package.manifest.schemaVersion == 1)
+        #expect(package.manifest.conversations.count == 1)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        await handoff.sendAndSettle(
+            .importRequested(try encoder.encode(package))
+        )
+        #expect(
+            await handoff.snapshot.errorMessage == nil
+        )
+        let finalSnapshot = await handoff.snapshot
+        #expect(finalSnapshot.state == .imported)
+        #expect(finalSnapshot.importedConversationCount == 1)
+    }
+}

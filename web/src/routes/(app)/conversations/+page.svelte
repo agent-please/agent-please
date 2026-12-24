@@ -8,11 +8,22 @@
     type LiveConversationCoordinatorController
   } from '../../_components/LiveConversationMachine.js';
   import { conversationHistoryMachine } from './ConversationHistoryMachine.js';
+  import {
+    conversationStorageContextKey,
+    type ConversationStorageController
+  } from '../../_components/ConversationStorageMachine.js';
 
   let { data }: PageProps = $props();
 
+  const storage =
+    getContext<ConversationStorageController>(
+      conversationStorageContextKey
+    );
   const { snapshot, send } = useMachine(conversationHistoryMachine, {
-    input: untrack(() => ({ userId: data.user.id }))
+    input: untrack(() => ({
+      userId: data.user.id,
+      storageActor: storage.actor
+    }))
   });
   const conversations = $derived($snapshot.context.conversations);
   const errorMessage = $derived($snapshot.context.errorMessage);

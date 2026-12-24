@@ -2,6 +2,7 @@
   import Camera from '@lucide/svelte/icons/camera';
   import CameraOff from '@lucide/svelte/icons/camera-off';
   import Check from '@lucide/svelte/icons/check';
+  import Folder from '@lucide/svelte/icons/folder';
   import MessageSquareText from '@lucide/svelte/icons/message-square-text';
   import Mic from '@lucide/svelte/icons/mic';
   import MicOff from '@lucide/svelte/icons/mic-off';
@@ -21,6 +22,7 @@
     | 'check'
     | 'close'
     | 'feedback'
+    | 'folder'
     | 'mic'
     | 'mic-off'
     | 'play'
@@ -60,6 +62,7 @@
     check: Check,
     close: X,
     feedback: MessageSquareText,
+    folder: Folder,
     mic: Mic,
     'mic-off': MicOff,
     play: Play,

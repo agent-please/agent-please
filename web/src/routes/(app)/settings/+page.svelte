@@ -1,15 +1,34 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
-  import { useMachine } from '@xstate/svelte';
-  import { untrack } from 'svelte';
+  import { useMachine, useSelector } from '@xstate/svelte';
+  import { getContext, untrack } from 'svelte';
   import { agentPArt } from '#lib/agentPArt.js';
   import type { PageProps } from './$types';
   import { accountSettingsMachine } from './AccountSettingsMachine.js';
+  import {
+    conversationStorageContextKey,
+    type ConversationStorageController
+  } from '../../_components/ConversationStorageMachine.js';
+  import { conversationHandoffMachine } from '../../_components/ConversationHandoffMachine.js';
 
   let { data }: PageProps = $props();
 
+  const storage =
+    getContext<ConversationStorageController>(
+      conversationStorageContextKey
+    );
+  const storageSnapshot = useSelector(storage.actor, (state) => state);
+  const {
+    snapshot: handoffSnapshot,
+    send: sendHandoff
+  } = useMachine(conversationHandoffMachine, {
+    input: untrack(() => ({ storageActor: storage.actor }))
+  });
   const { snapshot, send } = useMachine(accountSettingsMachine, {
-    input: untrack(() => ({ user: data.user }))
+    input: untrack(() => ({
+      user: data.user,
+      storageActor: storage.actor
+    }))
   });
   let accountName = $state(untrack(() => data.user.name));
   const isSaving = $derived(
@@ -156,6 +175,192 @@
       {/if}
     </section>
   {/if}
+
+  <section class="settings-form" aria-labelledby="storage-heading">
+    <h2 id="storage-heading">Conversation storage</h2>
+
+    {#if $storageSnapshot.matches('restoring')}
+      <p>Checking storage…</p>
+    {:else if $storageSnapshot.matches('managed')}
+      <p>
+        Conversations are stored in this browser’s managed storage. No folder
+        permission is needed. Choose a working folder when you want persistent,
+        inspectable conversation and project files on this device.
+      </p>
+      <button
+        class="primary-button"
+        type="button"
+        onclick={() =>
+          storage.actor.send({
+            type: 'workingDirectory.selectionRequested'
+          })}
+      >
+        Choose working folder
+      </button>
+    {:else if $storageSnapshot.matches('choosingWorkingDirectory')}
+      <p>Choose a folder for Agent Please conversations.</p>
+    {:else if $storageSnapshot.matches('migratingToWorkingDirectory')}
+      <p>Moving conversations into the working folder…</p>
+    {:else if $storageSnapshot.matches('workingDirectory')}
+      <p>
+        Conversations are stored in
+        <strong>
+          {$storageSnapshot.context.location.kind === 'workingDirectory'
+            ? $storageSnapshot.context.location.name
+            : 'your working folder'}
+        </strong>.
+        {#if $storageSnapshot.context.migratedConversationCount > 0}
+          Moved {$storageSnapshot.context.migratedConversationCount}
+          conversation{$storageSnapshot.context.migratedConversationCount === 1
+            ? ''
+            : 's'} into this folder.
+        {/if}
+      </p>
+      <button
+        class="secondary-button"
+        type="button"
+        onclick={() =>
+          storage.actor.send({
+            type: 'workingDirectory.useManagedRequested'
+          })}
+      >
+        Move back to managed storage
+      </button>
+    {:else if $storageSnapshot.matches('migratingToManaged')}
+      <p>Moving conversations back to managed browser storage…</p>
+    {:else if $storageSnapshot.matches('requestingPermission')}
+      <p>Requesting access to the working folder…</p>
+    {:else if $storageSnapshot.matches('resettingManaged')}
+      <p>Switching to managed browser storage…</p>
+    {:else if $storageSnapshot.matches('permissionRequired') || $storageSnapshot.matches('confirmingManagedReset')}
+      <p>
+        Agent Please needs access to your working folder again. Reconnect it to
+        continue using the conversations stored there.
+      </p>
+      {#if $storageSnapshot.context.pendingWorkingDirectory}
+        <button
+          class="primary-button"
+          type="button"
+          onclick={() =>
+            storage.actor.send({
+              type: 'workingDirectory.permissionRequested'
+            })}
+        >
+          Reconnect working folder
+        </button>
+      {/if}
+      <button
+        class="secondary-button"
+        type="button"
+        onclick={() =>
+          storage.actor.send({
+            type: 'workingDirectory.useManagedRequested'
+          })}
+      >
+        Use managed storage instead
+      </button>
+      {#if $storageSnapshot.matches('confirmingManagedReset')}
+        <p>
+          This switches to managed storage without importing the conversations
+          in the working folder. The folder itself is not deleted.
+        </p>
+        <div class="danger-actions">
+          <button
+            class="danger-button"
+            type="button"
+            onclick={() =>
+              storage.actor.send({
+                type: 'workingDirectory.resetConfirmed'
+              })}
+          >
+            Switch without importing
+          </button>
+          <button
+            class="secondary-button"
+            type="button"
+            onclick={() =>
+              storage.actor.send({
+                type: 'workingDirectory.resetCancelled'
+              })}
+          >
+            Cancel
+          </button>
+        </div>
+      {/if}
+    {/if}
+
+    {#if $storageSnapshot.context.errorMessage}
+      <p class="error-message" role="alert">
+        {$storageSnapshot.context.errorMessage}
+      </p>
+    {/if}
+  </section>
+
+  <section class="settings-form" aria-labelledby="handoff-heading">
+    <h2 id="handoff-heading">Move conversations to another device</h2>
+    <p>
+      Export a versioned handoff file, then import it on the other device.
+      This transfers the conversation history; it does not keep devices
+      continuously synchronized.
+    </p>
+    <div class="danger-actions">
+      <button
+        class="primary-button"
+        type="button"
+        disabled={$handoffSnapshot.matches('exporting')}
+        onclick={() => sendHandoff({ type: 'handoff.exportRequested' })}
+      >
+        Export conversations
+      </button>
+      <label class="secondary-button">
+        Import handoff file
+        <input
+          type="file"
+          accept="application/json"
+          onchange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (!file) return;
+            void file.text().then((json) => {
+              sendHandoff({ type: 'handoff.importRequested', json });
+            });
+          }}
+        />
+      </label>
+    </div>
+    {#if $handoffSnapshot.matches('exported') && $handoffSnapshot.context.exported}
+      <button
+        class="secondary-button"
+        type="button"
+        onclick={() => {
+          const packageData = $handoffSnapshot.context.exported;
+          const blob = new Blob([JSON.stringify(packageData, null, 2)], {
+            type: 'application/json'
+          });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = 'agent-please-handoff.json';
+          anchor.click();
+          URL.revokeObjectURL(url);
+        }}
+      >
+        Download handoff file
+      </button>
+    {/if}
+    {#if $handoffSnapshot.matches('imported')}
+      <p class="success-message" role="status">
+        Imported {$handoffSnapshot.context.importedConversationCount}
+        conversation{$handoffSnapshot.context.importedConversationCount === 1
+          ? ''
+          : 's'}.
+      </p>
+    {/if}
+    {#if $handoffSnapshot.context.errorMessage}
+      <p class="error-message" role="alert">
+        {$handoffSnapshot.context.errorMessage}
+      </p>
+    {/if}
+  </section>
 
   <section class="legal-links" aria-labelledby="billing-heading">
     <h2 id="billing-heading">Credits and billing</h2>

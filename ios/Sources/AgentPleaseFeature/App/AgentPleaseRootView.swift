@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 public struct AgentPleaseRootView: View {
     @State private var authMachine: AuthMachine
@@ -7,6 +8,20 @@ public struct AgentPleaseRootView: View {
     @State private var appUpdateMachine: AppUpdateMachine
     @State private var liveConversationCoordinator =
         LiveConversationCoordinator()
+    @State private var storageController = ConversationStorageController(
+        actors: ConversationStorageMachine.Actors(
+            environment: PlatformConversationStorageEnvironment(),
+            createManagedStore: { ManagedConversationStore() },
+            createDirectoryStore: {
+                DirectoryConversationStore(rootURL: $0)
+            },
+            requestPermission: { url in
+                url.startAccessingSecurityScopedResource()
+            },
+            pickWorkingDirectory: { _ in nil }
+        )
+    )
+    @State private var showsWorkingDirectoryPicker = false
 
     public init(
         authMachine: AuthMachine = AuthMachine(),
@@ -179,12 +194,25 @@ public struct AgentPleaseRootView: View {
         switch destination {
         case let .liveConversation(userID):
             let machine = liveConversationCoordinator.activeMachine
-                ?? LiveConversationMachine(userID: userID)
+                ?? LiveConversationMachine(
+                    userID: userID,
+                    actors: .live(
+                        conversationStore:
+                            storageController.activeStore
+                            ?? ManagedConversationStore()
+                    )
+                )
             LiveConversationDestination(
                 machine: machine,
                 coordinator: liveConversationCoordinator,
                 initialContext: nil,
                 startOnAppear: machine.state == .idle,
+                folderSharing: FolderSharingController {
+                    [machine] response in
+                    Task { @MainActor in
+                        machine.send(.toolResponseSubmitted(response))
+                    }
+                },
                 onDismiss: {
                     liveConversationCoordinator.send(.dismissed)
                     navigationMachine.send(.backRequested)
@@ -194,13 +222,24 @@ public struct AgentPleaseRootView: View {
             let machine = liveConversationCoordinator.activeMachine
                 ?? LiveConversationMachine(
                     userID: userID,
-                    initialContext: context
+                    initialContext: context,
+                    actors: .live(
+                        conversationStore:
+                            storageController.activeStore
+                            ?? ManagedConversationStore()
+                    )
                 )
             LiveConversationDestination(
                 machine: machine,
                 coordinator: liveConversationCoordinator,
                 initialContext: context,
                 startOnAppear: machine.state == .idle,
+                folderSharing: FolderSharingController {
+                    [machine] response in
+                    Task { @MainActor in
+                        machine.send(.toolResponseSubmitted(response))
+                    }
+                },
                 onDismiss: {
                     liveConversationCoordinator.send(.dismissed)
                     navigationMachine.send(.backRequested)
@@ -210,7 +249,13 @@ public struct AgentPleaseRootView: View {
             ConversationDetailScreen(
                 machine: ConversationHistoryMachine(
                     userID: userID,
-                    state: .ready([conversation])
+                    state: .ready([conversation]),
+                    actors: .live(
+                        userID: userID,
+                        store:
+                            storageController.activeStore
+                            ?? ManagedConversationStore()
+                    )
                 ),
                 conversation: conversation,
                 onContinue: {
@@ -291,7 +336,10 @@ public struct AgentPleaseRootView: View {
                                         userID: user.id,
                                         conversation: conversation
                                     )
-                                }
+                                },
+                                store:
+                                    storageController.activeStore
+                                    ?? ManagedConversationStore()
                             )
                         }
                         .tabItem {
@@ -306,6 +354,7 @@ public struct AgentPleaseRootView: View {
                         tabNavigationStack(user: user) {
                             SettingsTab(
                                 user: user,
+                                storageController: storageController,
                                 onDismiss: {
                                     navigationMachine.send(
                                         .tabSelected(.home)
@@ -382,6 +431,7 @@ private struct LiveConversationDestination: View {
     let coordinator: LiveConversationCoordinator
     let initialContext: String?
     let startOnAppear: Bool
+    let folderSharing: FolderSharingController
     let onDismiss: @MainActor () -> Void
 
     var body: some View {
@@ -389,6 +439,7 @@ private struct LiveConversationDestination: View {
             machine: machine,
             startOnAppear: startOnAppear,
             initialContext: initialContext,
+            folderSharing: folderSharing,
             onDismiss: onDismiss
         )
         .onAppear {
@@ -415,6 +466,7 @@ private struct ConversationHistoryTab: View {
     let isActive: Bool
     let ongoingConversationID: String?
     let onOpenConversation: @MainActor (SavedConversation) -> Void
+    let store: ConversationStore
 
     @State private var machine: ConversationHistoryMachine
 
@@ -424,14 +476,22 @@ private struct ConversationHistoryTab: View {
         ongoingConversationID: String?,
         onOpenConversation: @escaping @MainActor (
             SavedConversation
-        ) -> Void
+        ) -> Void,
+        store: ConversationStore
     ) {
         self.userID = userID
         self.isActive = isActive
         self.ongoingConversationID = ongoingConversationID
         self.onOpenConversation = onOpenConversation
+        self.store = store
         _machine = State(
-            initialValue: ConversationHistoryMachine(userID: userID)
+            initialValue: ConversationHistoryMachine(
+                userID: userID,
+                actors: .live(
+                    userID: userID,
+                    store: store
+                )
+            )
         )
     }
 
@@ -468,6 +528,7 @@ private struct BillingDestination: View {
 
 private struct SettingsTab: View {
     let user: PasskeyUser
+    let storageController: ConversationStorageController
     let onDismiss: @MainActor () -> Void
     let onLinkDevice: @MainActor () -> Void
     let onSignOut: @MainActor () -> Void
@@ -476,9 +537,11 @@ private struct SettingsTab: View {
 
     @State private var machine: AccountSettingsMachine
     @State private var billingMachine: BillingMachine
+    @State private var showsWorkingDirectoryPicker = false
 
     init(
         user: PasskeyUser,
+        storageController: ConversationStorageController,
         onDismiss: @escaping @MainActor () -> Void,
         onLinkDevice: @escaping @MainActor () -> Void,
         onSignOut: @escaping @MainActor () -> Void,
@@ -486,6 +549,7 @@ private struct SettingsTab: View {
         onAccountDeleted: @escaping @MainActor () -> Void
     ) {
         self.user = user
+        self.storageController = storageController
         self.onDismiss = onDismiss
         self.onLinkDevice = onLinkDevice
         self.onSignOut = onSignOut
@@ -515,6 +579,7 @@ private struct SettingsTab: View {
     var body: some View {
         AccountSettingsScreen(
             machine: machine,
+            storageController: storageController,
             billingMachine: billingMachine,
             showsDismissButton: false,
             onLinkDevice: onLinkDevice,
@@ -523,6 +588,24 @@ private struct SettingsTab: View {
             onAccountDeleted: onAccountDeleted
         )
         .id(user.id)
+        .task {
+            storageController.send(.appeared)
+        }
+        .onChange(of: storageController.state) { _, state in
+            if case .choosingWorkingDirectory = state {
+                showsWorkingDirectoryPicker = true
+            }
+        }
+        .fileImporter(
+            isPresented: $showsWorkingDirectoryPicker,
+            allowedContentTypes: [.folder]
+        ) { result in
+            if case let .success(url) = result {
+                storageController.send(
+                    .workingDirectorySelected(url)
+                )
+            }
+        }
         .toolbar {
             ToolbarItem(placement: backToolbarPlacement) {
                 Button(action: onDismiss) {

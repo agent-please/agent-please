@@ -4,6 +4,7 @@ kotlin = "2.5.0"
 openApiGenerator = "7.28.0"
 composeBom = "2026.12.00"
 coreKtx = "1.19.1"
+documentFile = "1.1.0"
 material = "1.14.0"
 activityCompose = "1.13.1"
 lifecycle = "2.11.1"
@@ -29,6 +30,7 @@ playBilling = "9.2.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentFile" }
 androidx-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }

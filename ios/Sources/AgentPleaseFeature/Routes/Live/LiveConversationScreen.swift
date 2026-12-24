@@ -10,23 +10,28 @@ public struct LiveConversationScreen: View {
     private let startOnAppear: Bool
     private let initialContext: String?
     private let onDismiss: @MainActor () -> Void
+    private let providedFolderSharing: FolderSharingController?
 
     @State private var draft = ""
     @State private var screenCaptureMachine = ScreenCaptureMachine()
     @State private var cameraMachine = CameraCaptureMachine()
     @State private var feedbackMachine: FeedbackMachine
     @State private var searchMachine = SearchMachine()
+    @State private var folderSharing: FolderSharingController
+    @State private var showsFolderPicker = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
         machine: LiveConversationMachine,
         startOnAppear: Bool = false,
         initialContext: String? = nil,
+        folderSharing: FolderSharingController? = nil,
         onDismiss: @escaping @MainActor () -> Void = {}
     ) {
         self.machine = machine
         self.startOnAppear = startOnAppear
         self.initialContext = initialContext
+        self.providedFolderSharing = folderSharing
         self.onDismiss = onDismiss
         let feedbackMachine = FeedbackMachine(
             userID: machine.userID
@@ -74,6 +79,13 @@ public struct LiveConversationScreen: View {
         _feedbackMachine = State(
             initialValue: feedbackMachine
         )
+        let folderSharing = folderSharing ?? FolderSharingController {
+            [machine] response in
+            Task { @MainActor in
+                machine.send(.toolResponseSubmitted(response))
+            }
+        }
+        _folderSharing = State(initialValue: folderSharing)
     }
 
     public var body: some View {
@@ -160,6 +172,24 @@ public struct LiveConversationScreen: View {
                     )
                 case SearchMachine.toolName:
                     search.send(.requested(call))
+                case "list_files", "read_file", "write_file",
+                     "create_directory", "delete_path":
+                    folderSharing.send(
+                        .toolCallReceived(
+                            FolderSharingMachine.ToolCall(
+                                name: call.name,
+                                callId: call.callId,
+                                contentId: call.contentId,
+                                shareId:
+                                    call.arguments["shareId"] as? String
+                                    ?? "",
+                                path:
+                                    call.arguments["path"] as? String,
+                                content:
+                                    call.arguments["content"] as? String
+                            )
+                        )
+                    )
                 default:
                     let payload: [String: Any] = [
                         "status": "error",
@@ -247,6 +277,7 @@ public struct LiveConversationScreen: View {
             case .idle, .ended, .failed:
                 screenCaptureMachine.send(.stopRequested)
                 cameraMachine.send(.stopRequested)
+                folderSharing.send(.conversationEnded)
             default:
                 break
             }
@@ -272,6 +303,15 @@ public struct LiveConversationScreen: View {
         .onDisappear {
             screenCaptureMachine.send(.stopRequested)
             cameraMachine.send(.stopRequested)
+            folderSharing.send(.conversationEnded)
+        }
+        .fileImporter(
+            isPresented: $showsFolderPicker,
+            allowedContentTypes: [.folder]
+        ) { result in
+            if case let .success(url) = result {
+                folderSharing.share(url: url)
+            }
         }
     }
 
@@ -661,6 +701,14 @@ public struct LiveConversationScreen: View {
                         )
                         .font(.footnote)
                         .foregroundStyle(BrandTheme.secondaryText)
+                    }
+
+                    CompactActionButton(
+                        "Folder",
+                        systemImage: "folder.fill",
+                        accessibilityLabel: "Share a folder"
+                    ) {
+                        showsFolderPicker = true
                     }
 
                     CompactActionButton(

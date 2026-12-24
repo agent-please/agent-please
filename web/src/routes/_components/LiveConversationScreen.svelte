@@ -21,6 +21,12 @@
   import { FEEDBACK_TOOL_NAME } from './feedbackTool.js';
   import { feedbackMachine } from './FeedbackMachine.js';
   import FeedbackDialog from './FeedbackDialog.svelte';
+  import {
+    folderSharingContextKey,
+    folderSharingMachine,
+    type FolderSharingController
+  } from './FolderSharingMachine.js';
+  import { isFileToolName } from './fileTools.js';
 
   type LiveConversationScreenProps = {
     userId: string;
@@ -29,6 +35,7 @@
     initialSnapshot?: SnapshotFrom<typeof liveConversationMachine>;
     interactive?: boolean;
     ports?: LiveConversationPorts;
+    folderSharingController?: FolderSharingController;
   };
 
   let {
@@ -37,8 +44,43 @@
     continuationConversationID = '',
     initialSnapshot,
     interactive = true,
-    ports = browserLiveConversationPorts
+    ports = browserLiveConversationPorts,
+    folderSharingController
   }: LiveConversationScreenProps = $props();
+
+  const contextFolderSharing =
+    getContext<FolderSharingController | undefined>(
+      folderSharingContextKey
+    );
+  const localFolderSharing = useActorRef(folderSharingMachine, {
+    input: {
+      onToolResponse: (response) => {
+        $snapshot.context.conversationActor?.send({
+          type: 'sendToolResponse',
+          response
+        });
+      }
+    }
+  });
+  const folderSharing = $derived(
+    folderSharingController?.actor ??
+      contextFolderSharing?.actor ??
+      localFolderSharing
+  );
+  const folderSharingSnapshot = $derived(
+    useSelector(
+      folderSharingController?.actor ??
+        contextFolderSharing?.actor ??
+        localFolderSharing,
+      (state) => state
+    )
+  );
+  const sharedFolders = $derived(
+    $folderSharingSnapshot.context.grants.map((grant) => ({
+      id: grant.id,
+      name: grant.name
+    }))
+  );
 
   const providedConversation =
     getContext<LiveConversationCoordinatorController | undefined>(
@@ -117,10 +159,49 @@
     if (call.name === FEEDBACK_TOOL_NAME) {
       sendFeedback({
         type: 'opened',
-        kind: call.arguments.kind,
-        title: call.arguments.title,
-        description: call.arguments.description,
-        toolCall: call
+        kind:
+          typeof call.arguments.kind === 'string'
+            ? (call.arguments.kind as 'bug' | 'feature' | 'feedback')
+            : 'feedback',
+        title:
+          typeof call.arguments.title === 'string'
+            ? call.arguments.title
+            : '',
+        description:
+          typeof call.arguments.description === 'string'
+            ? call.arguments.description
+            : '',
+        toolCall: {
+          name: call.name,
+          callId: call.callId,
+          contentId: call.contentId,
+          arguments: {
+            kind:
+              call.arguments.kind === 'bug' ||
+              call.arguments.kind === 'feature' ||
+              call.arguments.kind === 'feedback'
+                ? call.arguments.kind
+                : 'feedback',
+            title:
+              typeof call.arguments.title === 'string'
+                ? call.arguments.title
+                : '',
+            description:
+              typeof call.arguments.description === 'string'
+                ? call.arguments.description
+                : ''
+          }
+        }
+      });
+    } else if (isFileToolName(call.name)) {
+      folderSharing.send({
+        type: 'tool.callReceived',
+        call: {
+          name: call.name,
+          callId: call.callId,
+          contentId: call.contentId,
+          arguments: call.arguments
+        }
       });
     } else {
       $snapshot.context.conversationActor?.send({
@@ -136,7 +217,7 @@
         }
       });
     }
-    send({ type: 'feedback.toolCallHandled' });
+    send({ type: 'tool.callHandled' });
   });
 
   let transcriptElement = $state<HTMLOListElement>();
@@ -340,6 +421,35 @@
             />
           {/if}
         {/if}
+        {#if sharedFolders.length > 0}
+          <div class="shared-folders" aria-label="Shared folders">
+            {#each sharedFolders as folder (folder.id)}
+              <span class="shared-folder">
+                Shared: {folder.name}
+                <button
+                  type="button"
+                  aria-label={`Stop sharing ${folder.name}`}
+                  disabled={!interactive}
+                  onclick={() =>
+                    folderSharing.send({
+                      type: 'folder.released',
+                      shareId: folder.id
+                    })}
+                >
+                  ×
+                </button>
+              </span>
+            {/each}
+          </div>
+        {/if}
+        <ActionButton
+          text="Folder"
+          icon="folder"
+          label="Share a folder for this conversation"
+          disabled={!interactive}
+          onclick={() =>
+            folderSharing.send({ type: 'folder.shareRequested' })}
+        />
         <ActionButton
           text="Feedback"
           icon="feedback"
@@ -507,5 +617,38 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 0.5rem;
+  }
+
+  .shared-folders {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem;
+    width: 100%;
+  }
+
+  .shared-folder {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    color: var(--muted-text-color);
+    font-size: 0.75rem;
+  }
+
+  .shared-folder button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--error-color);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .shared-folder button:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
 </style>

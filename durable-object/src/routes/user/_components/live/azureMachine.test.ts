@@ -16,6 +16,7 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
+import { FILE_TOOL_DECLARATIONS } from '../fileTool.js';
 
 type SocketListener = (event: any) => void;
 
@@ -182,6 +183,14 @@ describe('Azure GPT Live sessions', () => {
       description: SEARCH_TOOL_DESCRIPTION,
       parameters: SEARCH_TOOL_PARAMETERS
     });
+    expect(requestBody.session.tools?.slice(2)).toEqual(
+      FILE_TOOL_DECLARATIONS.map((tool) => ({
+        type: 'function',
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters
+      }))
+    );
 
     expect(result.transport).toEqual({
       type: 'webrtc',

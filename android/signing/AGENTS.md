@@ -35,4 +35,8 @@ Play's app-signing certificates are different. Add the upload fingerprint and
 all of Play's active app-signing fingerprints (legacy, quantum classical, and
 post-quantum) to the web `assetlinks.json` route, and add every matching
 `android:apk-key-hash` origin to `WEBAUTHN_ANDROID_ORIGINS`, so direct release
-installs and Play-delivered installs can complete passkey ceremonies.
+installs and Play-delivered installs can complete passkey ceremonies. The
+`assetlinks.json` route declares both the release package and the `.debug`
+package with the shared fingerprints; keep the local debug keystore fingerprint
+in that list so Android Studio passkey ceremonies work without removing
+production installs.

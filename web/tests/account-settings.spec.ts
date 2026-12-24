@@ -23,6 +23,25 @@ async function signIn(page: import('@playwright/test').Page) {
   ]);
 }
 
+test('storage settings starts in managed mode without a folder grant', async ({
+  page
+}) => {
+  await signIn(page);
+  await page.goto('/settings');
+
+  await expect(
+    page.getByRole('heading', { name: 'Conversation storage' })
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      'Conversations are stored in this browser’s managed storage.'
+    )
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Choose working folder' })
+  ).toBeVisible();
+});
+
 test('account settings saves WebAuthn metadata and signals the provider', async ({
   page
 }) => {

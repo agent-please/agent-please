@@ -1,9 +1,7 @@
-import { assign, fromPromise, setup } from 'xstate';
+import { assign, fromPromise, setup, waitFor } from 'xstate';
 import type { PasskeyUser } from '#lib/authTypes.js';
-import {
-  createIndexedDbConversationStore,
-  type ConversationStore
-} from '../../_components/LiveConversationMachine.js';
+import type { ConversationStore } from '../../_components/LiveConversationMachine.js';
+import type { ConversationStorageActor } from '../../_components/ConversationStorageMachine.js';
 
 export type AccountSettingsInput = {
   user: PasskeyUser;
@@ -13,6 +11,7 @@ export type AccountSettingsInput = {
     accountName: string
   ) => Promise<void>;
   conversationStore?: ConversationStore;
+  storageActor?: ConversationStorageActor;
 };
 
 type AccountSettingsContext = {
@@ -22,7 +21,8 @@ type AccountSettingsContext = {
     user: PasskeyUser,
     accountName: string
   ) => Promise<void>;
-  conversationStore: ConversationStore;
+  conversationStore: ConversationStore | null;
+  storageActor: ConversationStorageActor | null;
   pendingAccountName: string;
   errorMessage: string | null;
   deletionErrorMessage: string | null;
@@ -173,7 +173,8 @@ export const accountSettingsMachine = setup({
       {
         user: PasskeyUser;
         fetch: typeof fetch;
-        conversationStore: ConversationStore;
+        conversationStore: ConversationStore | null;
+        storageActor: ConversationStorageActor | null;
       }
     >(async ({ input }) => {
       const response = await input.fetch(
@@ -204,7 +205,23 @@ export const accountSettingsMachine = setup({
       }
       let localCleanupFailed = false;
       try {
-        await input.conversationStore.deleteAllForUser(input.user.id);
+        let storageSnapshot = input.storageActor?.getSnapshot();
+        if (
+          input.storageActor &&
+          storageSnapshot?.matches('restoring')
+        ) {
+          storageSnapshot = await waitFor(
+            input.storageActor,
+            (snapshot) => !snapshot.matches('restoring')
+          );
+        }
+        const conversationStore =
+          storageSnapshot?.context.activeStore ??
+          input.conversationStore;
+        if (!conversationStore) {
+          throw new Error('Conversation storage is not available.');
+        }
+        await conversationStore.deleteAllForUser(input.user.id);
         globalThis.sessionStorage?.removeItem(
           'agent-please:continuation-context'
         );
@@ -223,8 +240,8 @@ export const accountSettingsMachine = setup({
       input.signalCurrentUser ??
       ((user, accountName) =>
         signalWebAuthnAccountMetadata(user, accountName)),
-    conversationStore:
-      input.conversationStore ?? createIndexedDbConversationStore(),
+    conversationStore: input.conversationStore ?? null,
+    storageActor: input.storageActor ?? null,
     pendingAccountName: input.user.name,
     errorMessage: null,
     deletionErrorMessage: null,
@@ -260,7 +277,8 @@ export const accountSettingsMachine = setup({
         input: ({ context }) => ({
           user: context.user,
           fetch: context.fetch,
-          conversationStore: context.conversationStore
+          conversationStore: context.conversationStore,
+          storageActor: context.storageActor
         }),
         onDone: [
           {

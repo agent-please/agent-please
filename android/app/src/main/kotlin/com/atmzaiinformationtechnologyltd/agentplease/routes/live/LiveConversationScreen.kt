@@ -30,8 +30,10 @@ import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -87,7 +89,8 @@ fun rememberLiveConversationCoordinator(
     transportActors: TransportActors,
     userId: String,
     transportPreference: LiveTransportPreference =
-        LiveTransportPreference.Automatic
+        LiveTransportPreference.Automatic,
+    conversationStore: ConversationStore
 ): LiveConversationCoordinator {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -112,6 +115,7 @@ fun rememberLiveConversationCoordinator(
         userId,
         transportActors,
         transportPreference,
+        conversationStore,
         scope,
         permissionGateway
     ) {
@@ -125,7 +129,8 @@ fun rememberLiveConversationCoordinator(
                     permissionGateway = permissionGateway,
                     scope = scope,
                     userId = machineUserId,
-                    transportPreference = transportPreference
+                    transportPreference = transportPreference,
+                    conversationStore = conversationStore
                 ),
                 scope = scope,
                 initialContext = initialContext
@@ -206,6 +211,54 @@ fun LiveConversationRoute(
             machine.sendToolResponse(response)
         }
     }
+    val folderSharingActorsBinder = remember {
+        mutableStateOf<() -> Unit>({})
+    }
+    val folderSharing = remember(scope, machine) {
+        FolderSharingMachine(
+            scope = scope,
+            actors = liveFolderSharingActors(
+                context = context.applicationContext,
+                pickFolder = { null }
+            ),
+            onToolResponse = { response ->
+                machine.sendToolResponse(response)
+            }
+        )
+    }
+    val folderSharingState by folderSharing.state
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(state) {
+        if (state is LiveConversationMachine.State.Ended ||
+            state is LiveConversationMachine.State.Failed ||
+            state is LiveConversationMachine.State.Idle
+        ) {
+            folderSharing.send(
+                FolderSharingMachine.Event.ConversationEnded
+            )
+        }
+    }
+    val folderPicker = androidx.activity.compose
+        .rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocumentTree()
+        ) { uri ->
+            if (uri == null) {
+                folderSharing.send(
+                    FolderSharingMachine.Event.PickerFailed(
+                        "Folder selection cancelled."
+                    )
+                )
+            } else {
+                folderSharing.send(
+                    FolderSharingMachine.Event.FolderPicked(
+                        uri.toString()
+                    )
+                )
+            }
+        }
+    SideEffect {
+        folderSharingActorsBinder.value = { folderPicker.launch(null) }
+    }
     SideEffect {
         machine.onToolCall = { call ->
             when (call.name) {
@@ -249,6 +302,11 @@ fun LiveConversationRoute(
                 SearchMachine.TOOL_NAME ->
                     searchMachine.send(
                         SearchMachine.Event.Requested(call)
+                    )
+                "list_files", "read_file", "write_file",
+                "create_directory", "delete_path" ->
+                    folderSharing.send(
+                        FolderSharingMachine.Event.ToolCallReceived(call)
                     )
                 else ->
                     machine.sendToolResponse(
@@ -430,7 +488,21 @@ fun LiveConversationRoute(
                 FeedbackMachine.Event.Opened()
             )
         },
-        searchState = searchMachine.state
+        searchState = searchMachine.state,
+        sharedFolderNames = folderSharingState.grants.map {
+            it.folder.name
+        },
+        onShareFolder = {
+            folderSharing.send(
+                FolderSharingMachine.Event.ShareRequested
+            )
+            folderSharingActorsBinder.value()
+        },
+        onReleaseFolder = { shareId ->
+            folderSharing.send(
+                FolderSharingMachine.Event.Released(shareId)
+            )
+        }
     )
     FeedbackSheet(machine = feedbackMachine)
 }
@@ -497,7 +569,10 @@ fun LiveConversationScreen(
     onVisualEvent: (VisualCaptureMachine.Event) -> Unit = {},
     onAttachCameraPreview: (PreviewView) -> Unit = {},
     onFeedback: () -> Unit = {},
-    searchState: SearchMachine.State = SearchMachine.State.Idle
+    searchState: SearchMachine.State = SearchMachine.State.Idle,
+    sharedFolderNames: List<String> = emptyList(),
+    onShareFolder: () -> Unit = {},
+    onReleaseFolder: (String) -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -604,8 +679,11 @@ fun LiveConversationScreen(
                         onAttachCameraPreview =
                             onAttachCameraPreview,
                         onEvent = onEvent,
+                        onShareFolder = onShareFolder,
                         onFeedback = onFeedback,
-                        searchState = searchState
+                        searchState = searchState,
+                        sharedFolderNames = sharedFolderNames,
+                        onReleaseFolder = onReleaseFolder
                     )
                 } else {
                     when (state) {
@@ -713,7 +791,10 @@ private fun ActiveConversationContent(
     onAttachCameraPreview: (PreviewView) -> Unit,
     onEvent: (LiveConversationMachine.Event) -> Unit,
     onFeedback: () -> Unit,
-    searchState: SearchMachine.State = SearchMachine.State.Idle
+    searchState: SearchMachine.State = SearchMachine.State.Idle,
+    onShareFolder: () -> Unit = {},
+    sharedFolderNames: List<String> = emptyList(),
+    onReleaseFolder: (String) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -743,6 +824,23 @@ private fun ActiveConversationContent(
                 cameraPreview = cameraPreview,
                 onAttachCameraPreview = onAttachCameraPreview
             )
+        }
+        if (sharedFolderNames.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement =
+                    Arrangement.spacedBy(
+                        8.dp,
+                        Alignment.CenterHorizontally
+                    )
+            ) {
+                sharedFolderNames.forEach { name ->
+                    AssistChip(
+                        onClick = { },
+                        label = { Text("Shared: $name") }
+                    )
+                }
+            }
         }
         TranscriptList(
             conversation = conversation,
@@ -788,6 +886,12 @@ private fun ActiveConversationContent(
                             .Event.MicrophoneMuteToggled
                     )
                 }
+            )
+            CompactActionButton(
+                text = "Folder",
+                icon = Icons.Filled.CreateNewFolder,
+                accessibilityLabel = "Share a folder",
+                onClick = onShareFolder
             )
             CompactActionButton(
                 text = "Feedback",
@@ -1151,7 +1255,8 @@ fun ConversationHistoryRoute(
     ongoingConversationId: String?,
     onBack: () -> Unit,
     onOpenConversation: (ConversationRecord) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    conversationStore: ConversationStore? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1160,7 +1265,11 @@ fun ConversationHistoryRoute(
             userId = userId,
             actors = liveConversationHistoryActors(
                 context = context,
-                userId = userId
+                userId = userId,
+                store = conversationStore
+                    ?: ManagedConversationStore(
+                        context.applicationContext
+                    )
             ),
             scope = scope
         )

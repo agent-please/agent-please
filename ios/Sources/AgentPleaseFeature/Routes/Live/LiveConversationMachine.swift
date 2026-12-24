@@ -3644,7 +3644,9 @@ public final class AWSConnectionResource: @unchecked Sendable {
 #endif
 
 extension Machine.Actors {
-    public static func live() -> LiveConversationMachine.Actors {
+    public static func live(
+        conversationStore: ConversationStore = ManagedConversationStore.shared
+    ) -> LiveConversationMachine.Actors {
         let transitionTransport = TransitionTransportMachine()
         #if canImport(WebRTC) && (os(iOS) || os(macOS))
         let prepareWebRTC: @Sendable () async throws
@@ -4093,7 +4095,7 @@ extension Machine.Actors {
                 await connection.close()
             },
             saveConversation: { conversation in
-                try await ConversationStore.shared.save(conversation)
+                try await conversationStore.save(conversation)
             }
         )
     }
@@ -4155,8 +4157,24 @@ public nonisolated struct SavedConversation: Codable, Equatable, Hashable, Ident
     }
 }
 
-public actor ConversationStore {
-    public static let shared = ConversationStore()
+public protocol ConversationStore: Sendable {
+    func list(userID: String) async throws -> [SavedConversation]
+    func load(
+        userID: String,
+        conversationID: String
+    ) async throws -> SavedConversation?
+    func save(_ conversation: SavedConversation) async throws
+    func delete(
+        userID: String,
+        conversationID: String
+    ) async throws
+    func deleteAll(userID: String) async throws
+    func exportAll() async throws -> [SavedConversation]
+    func replaceAll(_ conversations: [SavedConversation]) async throws
+}
+
+public actor ManagedConversationStore: ConversationStore {
+    public static let shared = ManagedConversationStore()
 
     private let fileURL: URL
 
@@ -4250,6 +4268,287 @@ public actor ConversationStore {
         let data = try encoder.encode(conversations)
         try data.write(to: fileURL, options: .atomic)
     }
+
+    public func exportAll() throws -> [SavedConversation] {
+        try read()
+    }
+
+    public func replaceAll(
+        _ conversations: [SavedConversation]
+    ) throws {
+        try write(conversations)
+    }
+}
+
+public actor DirectoryConversationStore: ConversationStore {
+    private let rootURL: URL
+    private let fileManager = FileManager.default
+
+    public init(rootURL: URL) {
+        self.rootURL = rootURL
+    }
+
+    public func list(userID: String) throws -> [SavedConversation] {
+        try exportAll()
+            .filter { $0.userID == userID }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    public func load(
+        userID: String,
+        conversationID: String
+    ) throws -> SavedConversation? {
+        try exportAll().first {
+            $0.userID == userID && $0.id == conversationID
+        }
+    }
+
+    public func save(_ conversation: SavedConversation) throws {
+        var conversations = try exportAll()
+        if let existing = conversations.first(where: {
+            $0.userID == conversation.userID
+                && $0.id == conversation.id
+        }),
+           existing.updatedAt > conversation.updatedAt {
+            return
+        }
+        conversations.removeAll {
+            $0.userID == conversation.userID
+                && $0.id == conversation.id
+        }
+        conversations.append(conversation)
+        try replaceAll(conversations)
+    }
+
+    public func delete(
+        userID: String,
+        conversationID: String
+    ) throws {
+        try replaceAll(
+            exportAll().filter {
+                !($0.userID == userID && $0.id == conversationID)
+            }
+        )
+    }
+
+    public func deleteAll(userID: String) throws {
+        try replaceAll(
+            exportAll().filter { $0.userID != userID }
+        )
+    }
+
+    public func exportAll() throws -> [SavedConversation] {
+        let conversationsURL = try conversationsDirectory()
+        let contents = try fileManager.contentsOfDirectory(
+            at: conversationsURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )
+        var conversations: [SavedConversation] = []
+        for directory in contents {
+            let metadataURL = directory
+                .appendingPathComponent(".agent-please")
+                .appendingPathComponent("metadata.json")
+            guard fileManager.fileExists(atPath: metadataURL.path),
+                  let data = try? Data(contentsOf: metadataURL),
+                  let metadata = try? JSONDecoder().decode(
+                    StoredConversationMetadata.self,
+                    from: data
+                  )
+            else {
+                continue
+            }
+            let messagesURL = directory
+                .appendingPathComponent(".agent-please")
+                .appendingPathComponent("conversation.jsonl")
+            let log = (try? String(contentsOf: messagesURL, encoding: .utf8))
+                ?? ""
+            var messages: [LiveConversationMachine.Transcript] = []
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            for line in log.split(separator: "\n") {
+                guard let data = line.data(using: .utf8),
+                      let message = try? decoder.decode(
+                        StoredConversationMessage.self,
+                        from: data
+                      )
+                else {
+                    continue
+                }
+                messages.append(
+                    LiveConversationMachine.Transcript(
+                        id: UUID(uuidString: message.id) ?? UUID(),
+                        role: message.role == "user" ? .user : .assistant,
+                        text: message.text,
+                        timestamp: message.timestamp
+                    )
+                )
+            }
+            conversations.append(
+                SavedConversation(
+                    id: metadata.id,
+                    userID: metadata.userID,
+                    provider: metadata.provider,
+                    createdAt: metadata.createdAt,
+                    updatedAt: metadata.updatedAt,
+                    messages: messages
+                )
+            )
+        }
+        return conversations
+    }
+
+    public func replaceAll(
+        _ conversations: [SavedConversation]
+    ) throws {
+        let conversationsURL = try conversationsDirectory()
+        let existing = try fileManager.contentsOfDirectory(
+            at: conversationsURL,
+            includingPropertiesForKeys: nil
+        )
+        for url in existing {
+            try fileManager.removeItem(at: url)
+        }
+        for conversation in conversations {
+            try write(conversation)
+        }
+    }
+
+    private func conversationsDirectory() throws -> URL {
+        let directory = rootURL
+            .appendingPathComponent("AgentPlease", isDirectory: true)
+            .appendingPathComponent("conversations", isDirectory: true)
+        try fileManager.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true
+        )
+        return directory
+    }
+
+    private func write(_ conversation: SavedConversation) throws {
+        let baseName = Self.folderName(for: conversation)
+        let conversationsURL = try conversationsDirectory()
+        var directory = conversationsURL.appendingPathComponent(
+            baseName,
+            isDirectory: true
+        )
+        var suffix = 2
+        while fileManager.fileExists(atPath: directory.path) {
+            let metadataURL = directory
+                .appendingPathComponent(".agent-please")
+                .appendingPathComponent("metadata.json")
+            if let data = try? Data(contentsOf: metadataURL),
+               let metadata = try? JSONDecoder().decode(
+                StoredConversationMetadata.self,
+                from: data
+               ),
+               metadata.id == conversation.id,
+               metadata.userID == conversation.userID {
+                break
+            }
+            directory = conversationsURL.appendingPathComponent(
+                "\(baseName)-\(suffix)",
+                isDirectory: true
+            )
+            suffix += 1
+        }
+        let metadataDirectory = directory.appendingPathComponent(
+            ".agent-please",
+            isDirectory: true
+        )
+        try fileManager.createDirectory(
+            at: metadataDirectory,
+            withIntermediateDirectories: true
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let metadata = StoredConversationMetadata(
+            schemaVersion: 1,
+            id: conversation.id,
+            userID: conversation.userID,
+            title: conversation.title,
+            provider: conversation.provider,
+            createdAt: conversation.createdAt,
+            updatedAt: conversation.updatedAt,
+            messageCount: conversation.messages.count
+        )
+        try encoder.encode(metadata).write(
+            to: metadataDirectory.appendingPathComponent("metadata.json"),
+            options: .atomic
+        )
+        let log = try conversation.messages.map { message in
+            let messageEncoder = JSONEncoder()
+            messageEncoder.dateEncodingStrategy = .iso8601
+            let data = try messageEncoder.encode(
+                StoredConversationMessage(
+                    id: message.id.uuidString,
+                    role: message.role == .user ? "user" : "assistant",
+                    text: message.text,
+                    timestamp: message.timestamp
+                )
+            )
+            return String(decoding: data, as: UTF8.self)
+        }.joined(separator: "\n")
+        try (log.isEmpty ? "" : log + "\n").write(
+            to: metadataDirectory.appendingPathComponent(
+                "conversation.jsonl"
+            ),
+            atomically: true,
+            encoding: .utf8
+        )
+    }
+
+    private static func folderName(
+        for conversation: SavedConversation
+    ) -> String {
+        let date = conversation.createdAt
+        let components = Calendar(identifier: .gregorian).dateComponents(
+            in: TimeZone(secondsFromGMT: 0)!,
+            from: date
+        )
+        let timestamp = String(
+            format: "%04d%02d%02d%02d%02d%02d",
+            components.year ?? 0,
+            components.month ?? 0,
+            components.day ?? 0,
+            components.hour ?? 0,
+            components.minute ?? 0,
+            components.second ?? 0
+        )
+        let slug = conversation.title
+            .folding(
+                options: [.diacriticInsensitive, .caseInsensitive],
+                locale: .current
+            )
+            .lowercased()
+            .replacingOccurrences(
+                of: "[^a-z0-9]+",
+                with: "-",
+                options: .regularExpression
+            )
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let safeSlug = String(slug.prefix(60))
+        return "\(timestamp)-\(safeSlug.isEmpty ? "conversation" : safeSlug)"
+    }
+}
+
+private nonisolated struct StoredConversationMetadata: Codable {
+    let schemaVersion: Int
+    let id: String
+    let userID: String
+    let title: String
+    let provider: LiveConversationMachine.Provider
+    let createdAt: Date
+    let updatedAt: Date
+    let messageCount: Int
+}
+
+private nonisolated struct StoredConversationMessage: Codable {
+    let id: String
+    let role: String
+    let text: String
+    let timestamp: Date
 }
 
 @MainActor
@@ -4386,7 +4685,7 @@ extension ConversationHistoryMachine.Actors {
     @MainActor
     public static func live(
         userID: String,
-        store: ConversationStore = .shared
+        store: ConversationStore = ManagedConversationStore.shared
     ) -> ConversationHistoryMachine.Actors {
         ConversationHistoryMachine.Actors(
             list: {

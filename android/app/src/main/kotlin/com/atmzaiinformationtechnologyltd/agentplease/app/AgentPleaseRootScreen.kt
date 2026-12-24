@@ -57,6 +57,10 @@ import com.atmzaiinformationtechnologyltd.agentplease.routes.home.liveHomeActors
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationDetailRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHistoryRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHandoffMachine
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationStorageMachine
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.liveConversationStorageActors
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ManagedConversationStore
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationCoordinator
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.LiveConversationRoute
@@ -112,6 +116,29 @@ fun AgentPleaseRootRoute(
     }
     val sessionCookieJar = remember(context) {
         SessionCookieJar(context.applicationContext)
+    }
+    val storageMachine = remember(context, scope) {
+        ConversationStorageMachine(
+            scope = scope,
+            actors = liveConversationStorageActors(
+                context.applicationContext
+            )
+        )
+    }
+    LaunchedEffect(storageMachine) {
+        storageMachine.send(
+            ConversationStorageMachine.Event.Appeared
+        )
+    }
+    val storageState by storageMachine.state
+        .collectAsStateWithLifecycle()
+    val handoffMachine = remember(storageMachine, scope) {
+        ConversationHandoffMachine(
+            scope = scope,
+            storageProvider = {
+                storageMachine.state.value.activeStore
+            }
+        )
     }
     val transportActors = remember(context) {
         val clientBuilder = OkHttpClient.Builder()
@@ -208,7 +235,9 @@ fun AgentPleaseRootRoute(
     val liveConversationCoordinator =
         rememberLiveConversationCoordinator(
             transportActors = transportActors,
-            userId = authenticatedUserId ?: "anonymous"
+            userId = authenticatedUserId ?: "anonymous",
+            conversationStore = storageState.activeStore
+                ?: ManagedConversationStore(context.applicationContext)
         )
     val coordinatorState by
         liveConversationCoordinator.state.collectAsStateWithLifecycle()
@@ -467,7 +496,8 @@ fun AgentPleaseRootRoute(
                 onBack = { navController.popBackStack() },
                 onOpenConversation = { conversation ->
                     openConversation(userId, conversation)
-                }
+                },
+                conversationStore = storageState.activeStore
             )
         }
         composable(
@@ -528,7 +558,9 @@ fun AgentPleaseRootRoute(
                         navController.navigate(
                             "billing/${authenticatedUser.id}"
                         )
-                    }
+                    },
+                    storageMachine = storageMachine,
+                    handoffMachine = handoffMachine
                 )
             }
         }

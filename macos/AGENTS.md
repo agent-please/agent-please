@@ -66,9 +66,13 @@ time. Never hand-write parallel API DTOs. Brand tokens and assets come from
 ## State and persistence
 
 Use the same explicit `(state, event) -> (state, effects)` model as the other
-clients: a `@MainActor @Observable` machine, nested `State`/`Event`/`Effect`, a
-pure static transition, and thin effect actors. Views render machine state and
-send events; they do not own persistence or synchronization.
+clients: a Swift `actor` owns the lifecycle and its active resources, with
+nested `State`/`Event`/`Effect`, a synchronous pure transition, and thin effect
+actors. The actor installs each snapshot before any `await`; effects send
+completion/failure back as events rather than mutating state directly. Views
+render machine state and send events; a thin `@MainActor @Observable` adapter
+may mirror snapshots for SwiftUI but must not decide transitions or own
+persistence/synchronization.
 
 Keep offline state in `~/Library/Application Support/agent-please/` and use the
 platform-native persistence layer. Do not write inside the signed `.app` bundle.

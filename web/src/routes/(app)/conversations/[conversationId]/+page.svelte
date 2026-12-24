@@ -15,15 +15,24 @@
     continuationConversationIDStorageKey,
     conversationHistoryMachine
   } from '../ConversationHistoryMachine.js';
+  import {
+    conversationStorageContextKey,
+    type ConversationStorageController
+  } from '../../../_components/ConversationStorageMachine.js';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
+  const storage =
+    getContext<ConversationStorageController>(
+      conversationStorageContextKey
+    );
   const conversationId = $derived(page.params.conversationId);
   const { snapshot, send } = useMachine(conversationHistoryMachine, {
     input: untrack(() => ({
       userId: data.user.id,
-      conversationId: page.params.conversationId
+      conversationId: page.params.conversationId,
+      storageActor: storage.actor
     }))
   });
   const conversation = $derived($snapshot.context.selected);

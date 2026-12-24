@@ -46,7 +46,7 @@
       title: 'Your content',
       paragraphs: [
         'You retain your rights in the audio, images, transcripts, prompts, and other content you provide. You give us and our service providers only the permission needed to transmit, process, and return that content to operate the features you request, maintain security, and comply with law.',
-        'Transcripts are stored locally on the device that created them unless you delete them or clear app or browser storage. You are responsible for exporting or retaining anything you need before deletion. We do not claim ownership of your content.'
+        'Transcripts are stored locally on the device that created them, in managed storage or in a working folder you choose, unless you delete them or clear app or browser storage. If you share a folder during a conversation, you authorize Agent Please to read and change files in that folder as requested; that access ends with the conversation. You are responsible for reviewing changes, maintaining backups, and exporting or retaining anything you need before deletion. We do not claim ownership of your content.'
       ]
     },
     {

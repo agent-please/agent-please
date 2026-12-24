@@ -1,27 +1,77 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { setContext, untrack } from 'svelte';
+  import { getContext, setContext, untrack } from 'svelte';
   import { useActorRef, useSelector } from '@xstate/svelte';
+  import { waitFor } from 'xstate';
   import { Mic, MicOff } from '@lucide/svelte';
   import AppShell from '#lib/shared-components/organisms/AppShell.svelte';
   import {
-    browserLiveConversationPorts,
+    createBrowserLiveConversationPorts,
     liveConversationContextKey,
-    liveConversationCoordinatorMachine
+    liveConversationCoordinatorMachine,
+    type LiveToolResponse
   } from '../_components/LiveConversationMachine.js';
+  import {
+    conversationStorageContextKey,
+    type ConversationStorageController
+  } from '../_components/ConversationStorageMachine.js';
+  import {
+    folderSharingContextKey,
+    folderSharingMachine
+  } from '../_components/FolderSharingMachine.js';
   import type { LayoutProps } from './$types';
 
   let { data, children }: LayoutProps = $props();
 
+  const storage =
+    getContext<ConversationStorageController>(
+      conversationStorageContextKey
+    );
+  const folderSharingActor = useActorRef(folderSharingMachine, {
+    input: {
+      onToolResponse: (response: LiveToolResponse) => {
+        liveConversationActor.send({
+          type: 'tool.response.submitted',
+          response
+        });
+      }
+    }
+  });
+  setContext(folderSharingContextKey, {
+    actor: folderSharingActor
+  });
+  const liveConversationPorts = createBrowserLiveConversationPorts({
+    saveConversation: async (record) => {
+      let storageSnapshot = storage.actor.getSnapshot();
+      if (storageSnapshot.matches('restoring')) {
+        storageSnapshot = await waitFor(
+          storage.actor,
+          (snapshot) => !snapshot.matches('restoring')
+        );
+      }
+      const store = storageSnapshot.context.activeStore;
+      if (!store) {
+        throw new Error(
+          'Reconnect the working folder in Settings to save conversations.'
+        );
+      }
+      await store.save(record);
+    }
+  });
   const liveConversationActor = useActorRef(
     liveConversationCoordinatorMachine,
     {
       input: untrack(() => ({
         userId: data.user.id,
-        ports: browserLiveConversationPorts
+        ports: liveConversationPorts
       }))
     }
   );
+  liveConversationActor.subscribe((snapshot) => {
+    if (snapshot.matches('idle')) {
+      folderSharingActor.send({ type: 'conversation.ended' });
+    }
+  });
   setContext(liveConversationContextKey, {
     actor: liveConversationActor,
     snapshot: useSelector(liveConversationActor, (snapshot) => snapshot)

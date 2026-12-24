@@ -252,7 +252,7 @@ extension AccountSettingsMachine.Actors {
                 }
                 var localCleanupFailed = false
                 do {
-                    try await ConversationStore.shared.deleteAll(
+                    try await ManagedConversationStore.shared.deleteAll(
                         userID: userID
                     )
                 } catch {

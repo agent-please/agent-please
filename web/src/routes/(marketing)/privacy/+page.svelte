@@ -40,9 +40,11 @@
     {
       title: 'What stays on your device',
       paragraphs: [
-        'Web conversation transcripts are stored in the browser’s IndexedDB database. On iOS and Android, transcripts are stored in app-private files. The continuation context is held temporarily in browser session storage until the new live session consumes it. Agent Please does not operate a server-side transcript archive.',
+        'By default, web conversation transcripts are stored in the browser’s IndexedDB database, and native transcripts are stored in app-private files. You can instead choose a working folder. Agent Please then migrates existing conversations once and stores metadata plus an append-only conversation log in timestamped folders there. If access is lost, the app asks you to reconnect rather than silently creating a second copy.',
+        'A folder shared during a conversation is a separate, temporary grant. The agent reads and changes files directly in that folder, without copying them into conversation storage, and forgets the grant when the conversation ends. Sharing the folder again is required when resuming that conversation later.',
+        'Conversation handoff exports a versioned file containing conversations and logical folder references, not device-specific bookmarks, URI grants, or browser handles. The destination user chooses the folders to reconnect, and the destination becomes the active writer. Handoff is not continuous multi-device synchronization.',
         'Native session material is stored in platform-protected storage: Keychain on Apple platforms, Windows Credential Manager on Windows, Secret Service on Linux, and app-private session storage on Android. Android cloud backup and device-to-device transfer exclude the session cookie store and conversations.json.',
-        'Deleting a transcript removes it from that device. Deleting your account from a client also removes that client’s local transcript store. Uninstalling an app or clearing browser storage may remove local transcripts without deleting the server-side account.'
+        'Deleting a transcript removes it from the active store. Deleting your account from a client also removes that client’s local transcript store. Uninstalling an app or clearing browser storage may remove local transcripts without deleting the server-side account.'
       ]
     },
     {

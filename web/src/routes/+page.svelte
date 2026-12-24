@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useMachine } from "@xstate/svelte";
-  import { untrack } from "svelte";
+  import { getContext, untrack } from "svelte";
   import brandMark from "#lib/assets/agent-please-mark.svg";
   import { agentPArt } from "#lib/agentPArt.js";
   import AppShell from "#lib/shared-components/organisms/AppShell.svelte";
@@ -16,6 +16,10 @@
   import CreditsCounter from "./_components/CreditsCounter.svelte";
   import { homeSessionMachine } from "./_components/HomeSessionMachine.js";
   import { conversationHistoryMachine } from "./(app)/conversations/ConversationHistoryMachine.js";
+  import {
+    conversationStorageContextKey,
+    type ConversationStorageController,
+  } from "./_components/ConversationStorageMachine.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -41,11 +45,16 @@
     isSigningOut ? "signingOut" : isSignedOut ? "signedOut" : "ready",
   );
   const isBusy = $derived(isSigningOut);
+  const storage =
+    getContext<ConversationStorageController>(
+      conversationStorageContextKey,
+    );
   const { snapshot: historySnapshot } = useMachine(
     conversationHistoryMachine,
     {
       input: untrack(() => ({
         userId: data.user?.id ?? "signed-out",
+        storageActor: storage.actor,
       })),
     },
   );

@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -28,6 +29,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import com.atmzaiinformationtechnologyltd.agentplease.MainActivity
 import com.atmzaiinformationtechnologyltd.agentplease.R
 import aws.sdk.kotlin.runtime.auth.credentials.StaticCredentialsProvider
@@ -1695,6 +1697,7 @@ fun liveConversationActors(
     userId: String = "anonymous",
     transportPreference: LiveTransportPreference =
         LiveTransportPreference.Automatic,
+    conversationStore: ConversationStore? = null,
     awsInputObserver: ((ByteArray) -> Unit)? = null
 ): LiveConversationMachine.Actors {
     val audioIo = lazy { LiveAudioIo(context) }
@@ -3551,9 +3554,7 @@ fun liveConversationActors(
         flushPlayback = { audioIo.value.flushPlayback() },
         saveConversation = { conversation ->
             withContext(Dispatchers.IO) {
-                ConversationStore(
-                    context.applicationContext
-                ).save(conversation)
+                conversationStore?.save(conversation)
             }
         },
         startBackgroundAudio = {
@@ -4051,7 +4052,16 @@ data class ConversationRecord(
         }
 }
 
-class ConversationStore(context: Context) {
+interface ConversationStore {
+    fun list(userId: String): List<ConversationRecord>
+    fun save(conversation: ConversationRecord)
+    fun delete(userId: String, conversationId: String)
+    fun deleteAllForUser(userId: String)
+    fun exportAll(): List<ConversationRecord>
+    fun replaceAll(conversations: List<ConversationRecord>)
+}
+
+class ManagedConversationStore(context: Context) : ConversationStore {
     private val file =
         java.io.File(context.filesDir, "conversations.json")
     private val json = Json {
@@ -4059,14 +4069,14 @@ class ConversationStore(context: Context) {
         prettyPrint = true
     }
 
-    fun list(userId: String): List<ConversationRecord> =
+    override fun list(userId: String): List<ConversationRecord> =
         synchronized(lock) {
             read()
                 .filter { it.userId == userId }
                 .sortedByDescending { it.updatedAt }
         }
 
-    fun save(conversation: ConversationRecord) {
+    override fun save(conversation: ConversationRecord) {
         synchronized(lock) {
             val existing = read().firstOrNull {
                 it.userId == conversation.userId &&
@@ -4086,7 +4096,7 @@ class ConversationStore(context: Context) {
         }
     }
 
-    fun delete(userId: String, conversationId: String) {
+    override fun delete(userId: String, conversationId: String) {
         synchronized(lock) {
             write(
                 read().filterNot {
@@ -4096,7 +4106,7 @@ class ConversationStore(context: Context) {
         }
     }
 
-    fun deleteAllForUser(userId: String) {
+    override fun deleteAllForUser(userId: String) {
         synchronized(lock) {
             write(
                 read().filterNot {
@@ -4129,10 +4139,260 @@ class ConversationStore(context: Context) {
         }
     }
 
+    override fun exportAll(): List<ConversationRecord> =
+        synchronized(lock) {
+            read()
+        }
+
+    override fun replaceAll(conversations: List<ConversationRecord>) {
+        synchronized(lock) {
+            write(conversations)
+        }
+    }
+
     companion object {
         private val lock = Any()
     }
 }
+
+class DirectoryConversationStore(
+    private val root: DocumentFile
+) : ConversationStore {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+    }
+
+    override fun list(userId: String): List<ConversationRecord> =
+        synchronized(lock) {
+            readAll()
+                .filter { it.userId == userId }
+                .sortedByDescending { it.updatedAt }
+        }
+
+    override fun save(conversation: ConversationRecord) {
+        synchronized(lock) {
+            val existing = readAll().firstOrNull {
+                it.userId == conversation.userId &&
+                    it.id == conversation.id
+            }
+            if (existing != null &&
+                existing.updatedAt > conversation.updatedAt
+            ) {
+                return
+            }
+            val conversations = readAll().filterNot {
+                it.userId == conversation.userId &&
+                    it.id == conversation.id
+            } + conversation
+            replaceAll(conversations)
+        }
+    }
+
+    override fun delete(userId: String, conversationId: String) {
+        synchronized(lock) {
+            replaceAll(
+                readAll().filterNot {
+                    it.userId == userId && it.id == conversationId
+                }
+            )
+        }
+    }
+
+    override fun deleteAllForUser(userId: String) {
+        synchronized(lock) {
+            replaceAll(
+                readAll().filterNot { it.userId == userId }
+            )
+        }
+    }
+
+    override fun exportAll(): List<ConversationRecord> =
+        synchronized(lock) {
+            readAll()
+        }
+
+    override fun replaceAll(conversations: List<ConversationRecord>) {
+        synchronized(lock) {
+            val directory = conversationsDirectory()
+            directory.listFiles().forEach { it.delete() }
+            conversations.forEach { writeConversation(directory, it) }
+        }
+    }
+
+    private fun conversationsDirectory(): DocumentFile {
+        val app = root.findFile("AgentPlease")
+            ?: root.createDirectory("AgentPlease")
+            ?: error("Could not create AgentPlease directory")
+        return app.findFile("conversations")
+            ?: app.createDirectory("conversations")
+            ?: error("Could not create conversations directory")
+    }
+
+    private fun readAll(): List<ConversationRecord> {
+        val directory = conversationsDirectory()
+        return directory.listFiles().mapNotNull { entry ->
+            val metadata = entry.findFile(".agent-please")
+                ?.findFile("metadata.json")
+                ?: return@mapNotNull null
+            val metadataText = readText(metadata) ?: return@mapNotNull null
+            val stored = runCatching {
+                json.decodeFromString<
+                    StoredConversationMetadata
+                >(metadataText)
+            }.getOrNull() ?: return@mapNotNull null
+            val messagesFile = entry.findFile(".agent-please")
+                ?.findFile("conversation.jsonl")
+            val messages = messagesFile?.let(::readText)
+                ?.lineSequence()
+                ?.mapNotNull { line ->
+                    if (line.isBlank()) {
+                        null
+                    } else {
+                        runCatching {
+                            json.decodeFromString<
+                                StoredConversationMessage
+                            >(line)
+                        }.getOrNull()
+                    }
+                }
+                ?.map {
+                    ConversationMessage(
+                        role = it.role,
+                        text = it.text
+                    )
+                }
+                ?.toList()
+                ?: emptyList()
+            ConversationRecord(
+                id = stored.id,
+                userId = stored.userId,
+                provider = stored.provider,
+                createdAt = stored.createdAt,
+                updatedAt = stored.updatedAt,
+                messages = messages
+            )
+        }
+    }
+
+    private fun writeConversation(
+        directory: DocumentFile,
+        conversation: ConversationRecord
+    ) {
+        val timestamp = java.text.SimpleDateFormat(
+            "yyyyMMddHHmmss",
+            java.util.Locale.US
+        ).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date(conversation.createdAt))
+        val slug = conversation.title
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+") , "-")
+            .trim('-')
+            .take(60)
+            .ifEmpty { "conversation" }
+        val baseName = "$timestamp-$slug"
+        var name = baseName
+        var suffix = 2
+        var target = directory.findFile(name)
+        while (target != null) {
+            val metadata = target.findFile(".agent-please")
+                ?.findFile("metadata.json")
+            val stored = metadata?.let(::readText)?.let {
+                runCatching {
+                    json.decodeFromString<StoredConversationMetadata>(it)
+                }.getOrNull()
+            }
+            if (stored?.id == conversation.id &&
+                stored.userId == conversation.userId
+            ) {
+                break
+            }
+            name = "$baseName-$suffix"
+            suffix += 1
+            target = directory.findFile(name)
+        }
+        val targetDirectory = target ?: directory.createDirectory(name)
+            ?: error("Could not create conversation directory")
+        val metadataDirectory = targetDirectory.findFile(".agent-please")
+            ?: targetDirectory.createDirectory(".agent-please")
+            ?: error("Could not create metadata directory")
+        val metadata = StoredConversationMetadata(
+            schemaVersion = 1,
+            id = conversation.id,
+            userId = conversation.userId,
+            title = conversation.title,
+            provider = conversation.provider,
+            createdAt = conversation.createdAt,
+            updatedAt = conversation.updatedAt,
+            messageCount = conversation.messages.size
+        )
+        metadataDirectory.findFile("metadata.json")
+            ?.delete()
+        metadataDirectory.createFile(
+            "application/json",
+            "metadata.json"
+        )?.let { file ->
+            writeText(file, json.encodeToString(metadata))
+        }
+        val log = conversation.messages.joinToString("\n") {
+            json.encodeToString(
+                StoredConversationMessage(
+                    role = it.role,
+                    text = it.text
+                )
+            )
+        }
+        metadataDirectory.findFile("conversation.jsonl")
+            ?.delete()
+        metadataDirectory.createFile(
+            "application/jsonl",
+            "conversation.jsonl"
+        )?.let { file ->
+            writeText(file, if (log.isEmpty()) "" else "$log\n")
+        }
+    }
+
+    private fun readText(file: DocumentFile): String? =
+        file.uri.let { uri ->
+            currentContentResolver?.openInputStream(uri)
+                ?.bufferedReader()
+                ?.use { it.readText() }
+        }
+
+    private fun writeText(file: DocumentFile, value: String) {
+        currentContentResolver?.openOutputStream(file.uri, "wt")
+            ?.bufferedWriter()
+            ?.use { it.write(value) }
+    }
+
+    companion object {
+        private val lock = Any()
+        private var currentContentResolver: ContentResolver? = null
+
+        fun withContentResolver(resolver: ContentResolver) {
+            currentContentResolver = resolver
+        }
+    }
+}
+
+@Serializable
+private data class StoredConversationMetadata(
+    val schemaVersion: Int,
+    val id: String,
+    val userId: String,
+    val title: String,
+    val provider: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val messageCount: Int
+)
+
+@Serializable
+private data class StoredConversationMessage(
+    val role: String,
+    val text: String
+)
 
 class ConversationHistoryMachine(
     private val userId: String,
@@ -4284,20 +4544,19 @@ class ConversationHistoryMachine(
 
 fun liveConversationHistoryActors(
     context: Context,
-    userId: String
+    userId: String,
+    store: ConversationStore =
+        ManagedConversationStore(context.applicationContext)
 ): ConversationHistoryMachine.Actors {
-    val applicationContext = context.applicationContext
     return ConversationHistoryMachine.Actors(
         list = {
             withContext(Dispatchers.IO) {
-                ConversationStore(applicationContext)
-                    .list(userId)
+                store.list(userId)
             }
         },
         delete = { conversationId ->
             withContext(Dispatchers.IO) {
-                ConversationStore(applicationContext)
-                    .delete(userId, conversationId)
+                store.delete(userId, conversationId)
             }
         }
     )
