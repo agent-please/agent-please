@@ -4282,10 +4282,17 @@ public actor ManagedConversationStore: ConversationStore {
 
 public actor DirectoryConversationStore: ConversationStore {
     private let rootURL: URL
+    private let requiresSecurityScope: Bool
     private let fileManager = FileManager.default
 
     public init(rootURL: URL) {
         self.rootURL = rootURL
+        requiresSecurityScope = true
+    }
+
+    init(appOwnedDirectory: URL) {
+        rootURL = appOwnedDirectory
+        requiresSecurityScope = false
     }
 
     public func list(userID: String) throws -> [SavedConversation] {
@@ -4338,10 +4345,11 @@ public actor DirectoryConversationStore: ConversationStore {
     }
 
     public func exportAll() throws -> [SavedConversation] {
-        guard rootURL.startAccessingSecurityScopedResource() else {
+        let accessing = requiresSecurityScope && rootURL.startAccessingSecurityScopedResource()
+        guard !requiresSecurityScope || accessing else {
             throw CocoaError(.fileReadNoPermission)
         }
-        defer { rootURL.stopAccessingSecurityScopedResource() }
+        defer { if accessing { rootURL.stopAccessingSecurityScopedResource() } }
         let conversationsURL = try conversationsDirectory()
         let contents = try fileManager.contentsOfDirectory(
             at: conversationsURL,
@@ -4349,36 +4357,29 @@ public actor DirectoryConversationStore: ConversationStore {
             options: [.skipsHiddenFiles]
         )
         var conversations: [SavedConversation] = []
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         for directory in contents {
             let metadataURL = directory
                 .appendingPathComponent(".agent-please")
                 .appendingPathComponent("metadata.json")
-            guard fileManager.fileExists(atPath: metadataURL.path),
-                  let data = try? Data(contentsOf: metadataURL),
-                  let metadata = try? JSONDecoder().decode(
-                    StoredConversationMetadata.self,
-                    from: data
-                  )
-            else {
+            guard fileManager.fileExists(atPath: metadataURL.path) else {
                 continue
             }
+            let metadata = try decoder.decode(
+                StoredConversationMetadata.self,
+                from: Data(contentsOf: metadataURL)
+            )
             let messagesURL = directory
                 .appendingPathComponent(".agent-please")
                 .appendingPathComponent("conversation.jsonl")
-            let log = (try? String(contentsOf: messagesURL, encoding: .utf8))
-                ?? ""
+            let log = try String(contentsOf: messagesURL, encoding: .utf8)
             var messages: [LiveConversationMachine.Transcript] = []
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
             for line in log.split(separator: "\n") {
-                guard let data = line.data(using: .utf8),
-                      let message = try? decoder.decode(
-                        StoredConversationMessage.self,
-                        from: data
-                      )
-                else {
-                    continue
-                }
+                let message = try decoder.decode(
+                    StoredConversationMessage.self,
+                    from: Data(line.utf8)
+                )
                 messages.append(
                     LiveConversationMachine.Transcript(
                         id: UUID(uuidString: message.id) ?? UUID(),
@@ -4405,10 +4406,11 @@ public actor DirectoryConversationStore: ConversationStore {
     public func replaceAll(
         _ conversations: [SavedConversation]
     ) throws {
-        guard rootURL.startAccessingSecurityScopedResource() else {
+        let accessing = requiresSecurityScope && rootURL.startAccessingSecurityScopedResource()
+        guard !requiresSecurityScope || accessing else {
             throw CocoaError(.fileWriteNoPermission)
         }
-        defer { rootURL.stopAccessingSecurityScopedResource() }
+        defer { if accessing { rootURL.stopAccessingSecurityScopedResource() } }
         let conversationsURL = try conversationsDirectory()
         let existing = try fileManager.contentsOfDirectory(
             at: conversationsURL,
@@ -4441,12 +4443,14 @@ public actor DirectoryConversationStore: ConversationStore {
             isDirectory: true
         )
         var suffix = 2
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         while fileManager.fileExists(atPath: directory.path) {
             let metadataURL = directory
                 .appendingPathComponent(".agent-please")
                 .appendingPathComponent("metadata.json")
             if let data = try? Data(contentsOf: metadataURL),
-               let metadata = try? JSONDecoder().decode(
+               let metadata = try? decoder.decode(
                 StoredConversationMetadata.self,
                 from: data
                ),

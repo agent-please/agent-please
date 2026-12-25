@@ -28,6 +28,8 @@ The working-folder picker sends its selected URL, error, or cancellation back to
 the storage machine using the [SwiftUI file importer callbacks](https://developer.apple.com/documentation/swiftui/view/fileimporter(ispresented:allowedcontenttypes:allowsmultipleselection:oncompletion:oncancellation:)).
 The machine waits for the callback before migrating or reconnecting. The
 directory store opens and releases security-scoped access for each operation.
+The directory-store regression test migrates a transcript between real stores
+and reopens the destination. The picker UI test alone does not verify file I/O.
 
 ## State machines
 

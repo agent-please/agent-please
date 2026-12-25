@@ -184,6 +184,37 @@ struct ConversationStorageMachineTests {
         #expect(await machine.snapshot.errorMessage != nil)
         #expect(await source.exportAll().count == 1)
     }
+
+    @Test func migratesToDiskAndReadsBackTheTranscriptFromAFreshStore() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let saved = conversation("one")
+        let source = ManagedConversationStore(fileURL: root.appendingPathComponent("managed.json"))
+        try await source.save(saved)
+        let machine = ConversationStorageMachine(
+            actors: .init(
+                environment: Environment(),
+                createManagedStore: { source },
+                createDirectoryStore: { DirectoryConversationStore(appOwnedDirectory: $0) },
+                requestPermission: { _ in true }
+            )
+        )
+
+        await machine.sendAndSettle(.appeared)
+        await machine.sendAndSettle(.workingDirectorySelectionRequested)
+        await machine.sendAndSettle(.workingDirectorySelected(root))
+        #expect(await machine.snapshot.state == .workingDirectory(name: root.lastPathComponent))
+        #expect(await machine.snapshot.errorMessage == nil)
+        let reopenedStore = DirectoryConversationStore(appOwnedDirectory: root)
+        let restored = try #require(try await reopenedStore.load(userID: saved.userID, conversationID: saved.id))
+        #expect(restored.createdAt == saved.createdAt)
+        #expect(restored.updatedAt == saved.updatedAt)
+        #expect(restored.messages.map(\.text) == saved.messages.map(\.text))
+        #expect(restored.messages.map(\.id) == saved.messages.map(\.id))
+        #expect(try await source.exportAll().isEmpty)
+    }
 }
 
 @MainActor
