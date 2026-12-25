@@ -1,5 +1,5 @@
 {
-  "originHash" : "00d4f4b84f0505af34c5de393c174473e8e1bbe95f6638e6262be14df147c9e3",
+  "originHash" : "1d9ce5dcf82befd4b0ebf23531ef7fd3527a30bbf824aeed87acea22223fd719",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/smithy-lang/smithy-swift",
       "state" : {
-        "revision" : "79e9feebc5782bfb51b2fded56bcec806fc13a15",
-        "version" : "0.273.0"
+        "revision" : "833c807c0ed597bc6f4ce0145d917fb3c86c42c4",
+        "version" : "0.277.0"
       }
     },
     {
