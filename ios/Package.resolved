@@ -1,5 +1,5 @@
 {
-  "originHash" : "1d9ce5dcf82befd4b0ebf23531ef7fd3527a30bbf824aeed87acea22223fd719",
+  "originHash" : "8718c9b79265c971a489ba841b97b08d187c75aae50b1305a6af765066e36fbd",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/awslabs/aws-sdk-swift",
       "state" : {
-        "revision" : "0ef494fa839527c163a91867dbf0ed7ad3503502",
-        "version" : "1.8.53"
+        "revision" : "3f314eae5a8cdc98dbd99426ca96143acad6f797",
+        "version" : "1.8.54"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/smithy-lang/smithy-swift",
       "state" : {
-        "revision" : "833c807c0ed597bc6f4ce0145d917fb3c86c42c4",
-        "version" : "0.277.0"
+        "revision" : "b4767a4a010ddbef545574e05237afac34c904fd",
+        "version" : "0.279.0"
       }
     },
     {
