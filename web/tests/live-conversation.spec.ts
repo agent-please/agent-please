@@ -293,6 +293,26 @@ test('transcript bubbles follow speaker turns and controls stay visible', async 
   ).toHaveCount(0);
 });
 
+test('an artifact request asks for folder access and Not now returns cancellation', async ({ context, page }) => {
+  await context.addCookies([{ name: 'agent-please-test-session', value: '1', url: 'http://127.0.0.1:4180' }]);
+  await installLiveTestBrowser(page);
+  await page.goto('/live');
+  await page.getByTestId('live-start-button').click();
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, '__agentPleaseTestSocket')?.onmessage)).toBe('function');
+  await page.evaluate(() => {
+    Reflect.get(window, '__agentPleaseTestSocket').onmessage(new MessageEvent('message', {
+      data: JSON.stringify({ type: 'tool_call', name: 'save_artifact', callId: 'artifact-1', arguments: { filename: 'summary.md', content: '# Summary' } })
+    }));
+  });
+  await expect(page.getByRole('region', { name: 'Working folder access' })).toContainText('summary.md');
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByRole('region', { name: 'Working folder access' })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__agentPleaseTestSocket').sent.some((message: string) => {
+    const payload = JSON.parse(message);
+    return payload.callId === 'artifact-1' && payload.response?.status === 'cancelled';
+  }))).toBe(true);
+});
+
 test('voice feedback opens a confirmation form and submits', async ({
   context,
   page

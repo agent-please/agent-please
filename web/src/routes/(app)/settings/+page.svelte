@@ -1,17 +1,27 @@
 <script lang="ts">
-  import { invalidateAll } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { useMachine, useSelector } from '@xstate/svelte';
   import { getContext, untrack } from 'svelte';
   import { agentPArt } from '#lib/agentPArt.js';
   import type { PageProps } from './$types';
   import { accountSettingsMachine } from './AccountSettingsMachine.js';
+  import { homeSessionMachine } from '#lib/HomeSessionMachine.js';
   import {
     conversationStorageContextKey,
     type ConversationStorageController
-  } from '../../_components/ConversationStorageMachine.js';
-  import { conversationHandoffMachine } from '../../_components/ConversationHandoffMachine.js';
+  } from '#lib/ConversationStorageMachine.js';
+  import { conversationHandoffMachine } from './ConversationHandoffMachine.js';
 
   let { data }: PageProps = $props();
+  const { snapshot: sessionSnapshot, send: sendSession } = useMachine(homeSessionMachine, {
+    input: untrack(() => ({ user: data.user }))
+  });
+
+  $effect(() => {
+    if ($sessionSnapshot.matches('signedOut')) {
+      void goto('/login', { invalidateAll: true, replaceState: true });
+    }
+  });
 
   const storage =
     getContext<ConversationStorageController>(
@@ -175,6 +185,20 @@
       {/if}
     </section>
   {/if}
+
+  <section class="settings-form" aria-labelledby="session-heading">
+    <h2 id="session-heading">Session</h2>
+    <a class="secondary-button" href="/link-device">Link a device</a>
+    <button
+      class="secondary-button"
+      type="button"
+      disabled={$sessionSnapshot.matches('signingOut')}
+      onclick={() => sendSession({ type: 'signout.requested' })}
+    >{$sessionSnapshot.matches('signingOut') ? 'Signing out…' : 'Sign out'}</button>
+    {#if $sessionSnapshot.context.errorMessage}
+      <p role="alert">{$sessionSnapshot.context.errorMessage}</p>
+    {/if}
+  </section>
 
   <section class="settings-form" aria-labelledby="storage-heading">
     <h2 id="storage-heading">Conversation storage</h2>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import DeviceEnrollmentScreen from '../../_components/DeviceEnrollmentScreen.svelte';
+  import DeviceEnrollmentScreen from './_components/DeviceEnrollmentScreen.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();

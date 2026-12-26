@@ -3,8 +3,8 @@ import {
   type ConversationRecord,
   type ConversationStore,
   type ConversationSummary
-} from '../../_components/LiveConversationMachine.js';
-import type { ConversationStorageActor } from '../../_components/ConversationStorageMachine.js';
+} from '#lib/LiveConversationMachine.js';
+import type { ConversationStorageActor } from '#lib/ConversationStorageMachine.js';
 
 export const continuationContextStorageKey =
   'agent-please:continuation-context';

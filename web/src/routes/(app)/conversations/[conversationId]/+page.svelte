@@ -9,7 +9,7 @@
     liveConversationContextKey,
     unlockSharedAudioContext,
     type LiveConversationCoordinatorController
-  } from '../../../_components/LiveConversationMachine.js';
+  } from '#lib/LiveConversationMachine.js';
   import {
     continuationContextStorageKey,
     continuationConversationIDStorageKey,
@@ -18,7 +18,7 @@
   import {
     conversationStorageContextKey,
     type ConversationStorageController
-  } from '../../../_components/ConversationStorageMachine.js';
+  } from '#lib/ConversationStorageMachine.js';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();

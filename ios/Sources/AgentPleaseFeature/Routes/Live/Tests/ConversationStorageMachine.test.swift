@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import AgentPleaseFeature
 
@@ -214,6 +215,153 @@ struct ConversationStorageMachineTests {
         #expect(restored.messages.map(\.text) == saved.messages.map(\.text))
         #expect(restored.messages.map(\.id) == saved.messages.map(\.id))
         #expect(try await source.exportAll().isEmpty)
+    }
+
+    @Test func contextualSaveMigratesAndKeepsWritingTheTranscriptToTheSelectedStore() async throws {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent(".build/artifact-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let original = conversation("one")
+        let source = MemoryStore([original])
+        let target = DirectoryConversationStore(appOwnedDirectory: root)
+        let machine = ConversationStorageMachine(actors: .init(
+            environment: Environment(), createManagedStore: { source },
+            createDirectoryStore: { _ in target }, requestPermission: { _ in true }
+        ))
+        let response = Mutex<LiveConversationMachine.ToolResponse?>(nil)
+        await machine.sendAndSettle(.appeared)
+        #expect(await machine.snapshot.artifactState.prompt == nil)
+        await machine.sendAndSettle(.artifactRequested(.init(
+            sessionIdentifier: "session", call: .init(name: "save_artifact", callId: "request", contentId: "content-id",
+                arguments: ["filename": "notes.md", "content": "# Notes"]), conversation: original,
+            respond: { result in response.withLock { $0 = result } }
+        )))
+        #expect(await machine.snapshot.artifactState.prompt == .choose(filename: "notes.md"))
+        #expect(response.withLock { $0 } == nil)
+        #expect(try await target.load(userID: original.userID, conversationID: original.id) == nil)
+        await machine.sendAndSettle(.artifactFolderPickerRequested)
+        await machine.sendAndSettle(.artifactFolderSelected(root))
+        let toolResponse = try #require(response.withLock { $0 })
+        let payload = try #require(JSONSerialization.jsonObject(with: Data(toolResponse.responseJSON.utf8)) as? [String: String])
+        #expect(toolResponse.callId == "request")
+        #expect(toolResponse.contentId == "content-id")
+        #expect(payload["status"] == "saved")
+        let path = try #require(payload["path"])
+        #expect(path.hasSuffix("/artifacts/notes.md"))
+        let updated = SavedConversation(
+            id: original.id, userID: original.userID, provider: original.provider,
+            createdAt: original.createdAt, updatedAt: original.updatedAt.addingTimeInterval(1),
+            messages: [.init(role: .user, text: "A changed title")]
+        )
+        try await machine.persist(updated)
+        #expect(try await target.load(userID: original.userID, conversationID: original.id)?.title == "A changed title")
+        #expect(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) == "# Notes")
+        #expect(await source.exportAll().isEmpty)
+    }
+
+    @Test func permissionLossCanBeDeclinedOrClearedWithoutWriting() async throws {
+        let root = URL(fileURLWithPath: "/unavailable/project")
+        let machine = ConversationStorageMachine(actors: .init(
+            environment: Environment(location: .workingDirectory(name: "project"), bookmark: root),
+            createManagedStore: { MemoryStore() }, createDirectoryStore: { _ in MemoryStore() },
+            requestPermission: { _ in false }
+        ))
+        let responses = Mutex<[String]>([])
+        let request = ConversationStorageMachine.ArtifactRequest(
+            sessionIdentifier: "session", call: .init(name: "save_artifact", callId: "request",
+                arguments: ["filename": "notes.md", "content": "# Notes"]), conversation: conversation("one"),
+            respond: { result in responses.withLock { $0.append(result.responseJSON) } }
+        )
+        await machine.sendAndSettle(.artifactRequested(request))
+        #expect(await machine.snapshot.artifactState.prompt == .reconnect(filename: "notes.md", folderName: "project"))
+        await machine.sendAndSettle(.artifactPermissionDeclined)
+        #expect(responses.withLock { $0 } == [#"{"status":"cancelled"}"#])
+        await machine.sendAndSettle(.artifactRequested(request))
+        await machine.sendAndSettle(.artifactFolderPickerRequested)
+        await machine.sendAndSettle(.artifactConversationEnded(sessionIdentifier: "session"))
+        await machine.sendAndSettle(.artifactFolderSelected(root))
+        #expect(await machine.snapshot.artifactState.prompt == nil)
+        #expect(await machine.snapshot.state == .permissionRequired(name: "project"))
+        #expect(responses.withLock { $0 }.count == 1)
+    }
+
+    @Test func unsafeToolArgumentsDoNotPromptForWorkingFolder() async {
+        let machine = ConversationStorageMachine(actors: .init(
+            environment: Environment(), createManagedStore: { MemoryStore() },
+            createDirectoryStore: { _ in MemoryStore() }, requestPermission: { _ in false }
+        ))
+        let response = Mutex<String?>(nil)
+        await machine.sendAndSettle(.appeared)
+        await machine.sendAndSettle(.artifactRequested(.init(
+            sessionIdentifier: "session", call: .init(name: "save_artifact", callId: "request",
+                arguments: ["filename": "../escaped.txt", "content": "escape"]), conversation: conversation("one"),
+            respond: { result in response.withLock { $0 = result.responseJSON } }
+        )))
+        #expect(await machine.snapshot.artifactState.prompt == nil)
+        #expect(response.withLock { $0 }?.contains(#""status":"error""#) == true)
+    }
+
+    @Test func reconnectingTheOriginalFolderResumesThePendingSave() async throws {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent(".build/artifact-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let grant = Mutex(false)
+        let target = DirectoryConversationStore(appOwnedDirectory: root)
+        let machine = ConversationStorageMachine(actors: .init(
+            environment: Environment(location: .workingDirectory(name: root.lastPathComponent), bookmark: root),
+            createManagedStore: { MemoryStore() }, createDirectoryStore: { _ in target },
+            requestPermission: { _ in grant.withLock { $0 } }
+        ))
+        let response = Mutex<String?>(nil)
+        await machine.sendAndSettle(.artifactRequested(.init(
+            sessionIdentifier: "session", call: .init(name: "save_artifact", callId: "request",
+                arguments: ["filename": "notes.txt", "content": "Recovered"]), conversation: conversation("one"),
+            respond: { result in response.withLock { $0 = result.responseJSON } }
+        )))
+        #expect(await machine.snapshot.artifactState.prompt == .reconnect(filename: "notes.txt", folderName: root.lastPathComponent))
+        grant.withLock { $0 = true }
+        await machine.sendAndSettle(.artifactFolderPickerRequested)
+        await machine.sendAndSettle(.artifactFolderSelected(root))
+        let responseJSON = try #require(response.withLock { $0 })
+        let payload = try #require(JSONSerialization.jsonObject(with: Data(responseJSON.utf8)) as? [String: String])
+        #expect(payload["status"] == "saved")
+        let path = try #require(payload["path"])
+        #expect(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) == "Recovered")
+    }
+
+    @Test func artifactWritesRejectTraversalSymlinksAndExistingFiles() async throws {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent(".build/artifact-\(UUID())", isDirectory: true)
+        let outside = root.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DirectoryConversationStore(appOwnedDirectory: root)
+        let original = conversation("one")
+        for filename in ["../escaped.txt", "folder/name.txt", "\\escaped.txt", ".", ".."] {
+            await #expect(throws: DirectoryConversationStore.ArtifactError.invalidFilename) {
+                try await store.saveArtifact(filename: filename, content: "escape", conversation: original)
+            }
+        }
+        let path = try await store.saveArtifact(filename: "notes.md", content: "original", conversation: original)
+        let artifactURL = root.appendingPathComponent(path)
+        let artifacts = artifactURL.deletingLastPathComponent()
+        let outsideFile = outside.appendingPathComponent("escaped.txt")
+        try Data("untouched".utf8).write(to: outsideFile)
+        try FileManager.default.createSymbolicLink(at: artifacts.appendingPathComponent("link.txt"), withDestinationURL: outsideFile)
+        for filename in ["notes.md", "link.txt"] {
+            await #expect(throws: DirectoryConversationStore.ArtifactError.alreadyExists) {
+                try await store.saveArtifact(filename: filename, content: "overwrite", conversation: original)
+            }
+        }
+        #expect(try String(contentsOf: artifactURL, encoding: .utf8) == "original")
+        try FileManager.default.removeItem(at: artifacts)
+        try FileManager.default.createSymbolicLink(at: artifacts, withDestinationURL: outside)
+        await #expect(throws: DirectoryConversationStore.ArtifactError.unsafeDirectory) {
+            try await store.saveArtifact(filename: "escaped.txt", content: "overwrite", conversation: original)
+        }
+        #expect(try String(contentsOf: outsideFile, encoding: .utf8) == "untouched")
     }
 }
 

@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import AgentPleaseFeature
 
@@ -51,6 +53,16 @@ struct LiveConversationCoordinatorTests {
             Issue.record("Expected a plain conversation destination")
             return
         }
+        coordinator.send(.machineStateChanged(machine: machine, state: .idle))
+        #expect(coordinator.activeMachine === machine)
+        let changes = Mutex(0)
+        withObservationTracking {
+            _ = coordinator.activeMachine
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+        coordinator.send(.machineStateChanged(machine: machine, state: .requestingPermission))
+        #expect(changes.withLock { $0 } == 0)
     }
 
     @Test func openingAnOngoingConversationReusesItsMachine() {

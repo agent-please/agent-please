@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Observation
 
 #if canImport(AWSBedrockRuntime) && canImport(AWSSDKIdentity)
@@ -1365,19 +1366,22 @@ public final class LiveConversationMachine {
         public let conversationID: String?
         public let startedAt: Date?
         public let requiresVideo: Bool
+        public let transcripts: [Transcript]
 
         public init(
             excludedProviders: [Provider] = [],
             context: String? = nil,
             conversationID: String? = nil,
             startedAt: Date? = nil,
-            requiresVideo: Bool = false
+            requiresVideo: Bool = false,
+            transcripts: [Transcript] = []
         ) {
             self.excludedProviders = excludedProviders
             self.context = context
             self.conversationID = conversationID
             self.startedAt = startedAt
             self.requiresVideo = requiresVideo
+            self.transcripts = transcripts
         }
 
         public init(
@@ -1389,7 +1393,8 @@ public final class LiveConversationMachine {
                 context: session.context,
                 conversationID: session.conversationID,
                 startedAt: session.startedAt,
-                requiresVideo: session.requiresVideo
+                requiresVideo: session.requiresVideo,
+                transcripts: session.transcripts
             )
         }
     }
@@ -1762,6 +1767,7 @@ public final class LiveConversationMachine {
         (@MainActor (ToolCall) -> Void)?
 
     private let actors: Actors
+    private let conversationStorage: ConversationStorageController?
     #if os(iOS)
     private let liveActivityCoordinator = LiveActivityCoordinator()
     #endif
@@ -1772,21 +1778,38 @@ public final class LiveConversationMachine {
         userID: String,
         state: State = .idle,
         initialContext: String? = nil,
-        actors: Actors? = nil
+        actors: Actors? = nil,
+        conversationStorage: ConversationStorageController? = nil
     ) {
         self.userID = userID
         self.state = state
         self.initialContext = initialContext
         self.actors = actors ?? .live()
+        self.conversationStorage = conversationStorage
     }
 
     public func send(_ event: Event) {
         if case .startRequested = event {
             context.microphoneMode = .live
+            let previous: Session?
+            if case let .ended(_, session) = state {
+                previous = session
+            } else {
+                previous = nil
+            }
+            let conversationIdentifier = previous.map { $0.conversationID ?? $0.id } ?? UUID().uuidString
+            let startedAt = previous?.startedAt ?? Date()
             context.pendingSessionRequest = SessionRequest(
-                context: initialContext,
-                conversationID: UUID().uuidString,
-                startedAt: Date()
+                context: previous.flatMap { session in
+                    guard !session.transcripts.isEmpty else { return nil }
+                    return SavedConversation(
+                        id: conversationIdentifier, userID: userID, provider: session.provider,
+                        createdAt: startedAt, updatedAt: startedAt, messages: session.transcripts
+                    ).contextText
+                } ?? initialContext,
+                conversationID: conversationIdentifier,
+                startedAt: startedAt,
+                transcripts: previous?.transcripts ?? []
             )
             initialContext = nil
         }
@@ -1827,6 +1850,9 @@ public final class LiveConversationMachine {
            (currentSession.transcripts != previousSession?.transcripts
             || isTerminal) {
             run(.saveConversation(currentSession))
+        }
+        if let previousSession, isTerminal || currentSession?.id != previousSession.id {
+            conversationStorage?.send(.artifactConversationEnded(sessionIdentifier: previousSession.id))
         }
         syncLiveActivity()
     }
@@ -2004,6 +2030,7 @@ public final class LiveConversationMachine {
             createdSession.startedAt = request.startedAt
             createdSession.context = request.context
             createdSession.requiresVideo = request.requiresVideo
+            createdSession.transcripts = request.transcripts
             return Transition(
                 state: .connecting(createdSession),
                 effect: .connect(createdSession)
@@ -3039,7 +3066,25 @@ public final class LiveConversationMachine {
             }
 
         case let .emitToolCall(call):
-            onToolCall?(call)
+            if call.name == ConversationStorageMachine.artifactToolName,
+               let session = activeSession, let conversationStorage {
+                let conversation = SavedConversation(
+                    id: session.conversationID ?? session.id, userID: userID, provider: session.provider,
+                    createdAt: session.startedAt ?? Date(), updatedAt: Date(), messages: session.transcripts
+                )
+                conversationStorage.send(.artifactRequested(.init(
+                    sessionIdentifier: session.id, call: call, conversation: conversation,
+                    respond: { [weak self] response in
+                        Task { @MainActor in
+                            guard let self, self.currentConversationID != nil,
+                                  self.activeSession?.id == session.id else { return }
+                            self.send(.toolResponseSubmitted(response))
+                        }
+                    }
+                )))
+            } else {
+                onToolCall?(call)
+            }
 
         case let .sendVideo(data, mimeType):
             guard let connection = context.connection else {
@@ -3095,8 +3140,12 @@ public final class LiveConversationMachine {
                 updatedAt: Date(),
                 messages: session.transcripts
             )
-            Task { [actors] in
-                try? await actors.saveConversation(conversation)
+            Task { [actors, conversationStorage] in
+                if let conversationStorage {
+                    try? await conversationStorage.persist(conversation)
+                } else {
+                    try? await actors.saveConversation(conversation)
+                }
             }
 
         case .endConversation:
@@ -3525,6 +3574,14 @@ public final class AWSConnectionResource: @unchecked Sendable {
                 "required": ["query"],
             ]
         )
+        let artifactToolSchema = try JSONSerialization.data(withJSONObject: [
+            "type": "object",
+            "properties": [
+                "filename": ["type": "string", "description": "A filename, not a path, such as summary.md."],
+                "content": ["type": "string", "description": "The complete UTF-8 text to save."],
+            ],
+            "required": ["filename", "content"],
+        ])
         return [
             eventData([
                 "sessionStart": [
@@ -3582,6 +3639,13 @@ public final class AWSConnectionResource: @unchecked Sendable {
                                             as: UTF8.self
                                         ),
                                     ],
+                                ],
+                            ],
+                            [
+                                "toolSpec": [
+                                    "name": ConversationStorageMachine.artifactToolName,
+                                    "description": ConversationStorageMachine.artifactToolDescription,
+                                    "inputSchema": ["json": String(decoding: artifactToolSchema, as: UTF8.self)],
                                 ],
                             ],
                         ],
@@ -4281,6 +4345,22 @@ public actor ManagedConversationStore: ConversationStore {
 }
 
 public actor DirectoryConversationStore: ConversationStore {
+    enum ArtifactError: LocalizedError {
+        case permissionRequired
+        case invalidFilename
+        case unsafeDirectory
+        case alreadyExists
+
+        var errorDescription: String? {
+            switch self {
+            case .permissionRequired: "Reconnect the working folder to save this artifact."
+            case .invalidFilename: "Provide a valid filename, not a path."
+            case .unsafeDirectory: "The artifact directory is unsafe or unavailable."
+            case .alreadyExists: "An artifact with that filename already exists."
+            }
+        }
+    }
+
     private let rootURL: URL
     private let requiresSecurityScope: Bool
     private let fileManager = FileManager.default
@@ -4293,6 +4373,62 @@ public actor DirectoryConversationStore: ConversationStore {
     init(appOwnedDirectory: URL) {
         rootURL = appOwnedDirectory
         requiresSecurityScope = false
+    }
+
+    nonisolated static func isArtifactFilename(_ filename: String) -> Bool {
+        !filename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            filename != "." && filename != ".." &&
+            filename.utf8.count <= 255 &&
+            !filename.contains("/") && !filename.contains("\\") &&
+            filename.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    func saveArtifact(filename: String, content: String, conversation: SavedConversation) throws -> String {
+        guard Self.isArtifactFilename(filename) else { throw ArtifactError.invalidFilename }
+        try Task.checkCancellation()
+        let accessing = requiresSecurityScope && rootURL.startAccessingSecurityScopedResource()
+        guard !requiresSecurityScope || accessing else { throw ArtifactError.permissionRequired }
+        defer { if accessing { rootURL.stopAccessingSecurityScopedResource() } }
+
+        let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        let rootDescriptor = open(rootURL.path, directoryFlags)
+        guard rootDescriptor >= 0 else {
+            if errno == EACCES || errno == EPERM || errno == ENOENT {
+                throw ArtifactError.permissionRequired
+            }
+            throw ArtifactError.unsafeDirectory
+        }
+        defer { close(rootDescriptor) }
+        let directory = try write(conversation, onlyIfMissing: true)
+        var parentDescriptor = rootDescriptor
+        var openedDescriptors: [Int32] = []
+        defer { for descriptor in openedDescriptors.reversed() { close(descriptor) } }
+        let relativeDirectory = ["AgentPlease", "conversations", directory.lastPathComponent, "artifacts"]
+        for component in relativeDirectory {
+            if component == "artifacts", mkdirat(parentDescriptor, component, 0o755) != 0, errno != EEXIST {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            let descriptor = openat(parentDescriptor, component, directoryFlags)
+            guard descriptor >= 0 else { throw ArtifactError.unsafeDirectory }
+            openedDescriptors.append(descriptor)
+            parentDescriptor = descriptor
+        }
+
+        try Task.checkCancellation()
+        let fileDescriptor = openat(parentDescriptor, filename, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fileDescriptor >= 0 else {
+            if errno == EEXIST { throw ArtifactError.alreadyExists }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let file = FileHandle(fileDescriptor: fileDescriptor, closeOnDealloc: true)
+        do {
+            try file.write(contentsOf: Data(content.utf8))
+            try file.close()
+        } catch {
+            unlinkat(parentDescriptor, filename, 0)
+            throw error
+        }
+        return (relativeDirectory + [filename]).joined(separator: "/")
     }
 
     public func list(userID: String) throws -> [SavedConversation] {
@@ -4416,26 +4552,40 @@ public actor DirectoryConversationStore: ConversationStore {
             at: conversationsURL,
             includingPropertiesForKeys: nil
         )
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         for url in existing {
-            try fileManager.removeItem(at: url)
+            let metadataURL = url.appendingPathComponent(".agent-please/metadata.json")
+            guard fileManager.fileExists(atPath: metadataURL.path) else { continue }
+            let stored = try decoder.decode(
+                StoredConversationMetadata.self,
+                from: Data(contentsOf: metadataURL)
+            )
+            if !conversations.contains(where: { $0.id == stored.id && $0.userID == stored.userID }) {
+                try fileManager.removeItem(at: url)
+            }
         }
         for conversation in conversations {
-            try write(conversation)
+            _ = try write(conversation)
         }
     }
 
     private func conversationsDirectory() throws -> URL {
-        let directory = rootURL
-            .appendingPathComponent("AgentPlease", isDirectory: true)
-            .appendingPathComponent("conversations", isDirectory: true)
-        try fileManager.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true
-        )
+        var directory = rootURL
+        for component in ["AgentPlease", "conversations"] {
+            directory.appendPathComponent(component, isDirectory: true)
+            if !fileManager.fileExists(atPath: directory.path) {
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
+            }
+            let values = try directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+            guard values.isSymbolicLink == false, values.isDirectory == true else {
+                throw ArtifactError.unsafeDirectory
+            }
+        }
         return directory
     }
 
-    private func write(_ conversation: SavedConversation) throws {
+    private func write(_ conversation: SavedConversation, onlyIfMissing: Bool = false) throws -> URL {
         let baseName = Self.folderName(for: conversation)
         let conversationsURL = try conversationsDirectory()
         var directory = conversationsURL.appendingPathComponent(
@@ -4445,6 +4595,24 @@ public actor DirectoryConversationStore: ConversationStore {
         var suffix = 2
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        for existing in try fileManager.contentsOfDirectory(
+            at: conversationsURL, includingPropertiesForKeys: nil
+        ) {
+            let metadataDirectory = existing.appendingPathComponent(".agent-please", isDirectory: true)
+            let metadataURL = metadataDirectory.appendingPathComponent("metadata.json")
+            guard fileManager.fileExists(atPath: metadataURL.path) else { continue }
+            let metadata = try decoder.decode(StoredConversationMetadata.self, from: Data(contentsOf: metadataURL))
+            if metadata.id == conversation.id && metadata.userID == conversation.userID {
+                for url in [existing, metadataDirectory, metadataURL] {
+                    guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+                        throw ArtifactError.unsafeDirectory
+                    }
+                }
+                if onlyIfMissing { return existing }
+                directory = existing
+                break
+            }
+        }
         while fileManager.fileExists(atPath: directory.path) {
             let metadataURL = directory
                 .appendingPathComponent(".agent-please")
@@ -4456,6 +4624,11 @@ public actor DirectoryConversationStore: ConversationStore {
                ),
                metadata.id == conversation.id,
                metadata.userID == conversation.userID {
+                let values = try directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+                guard values.isSymbolicLink == false, values.isDirectory == true else {
+                    throw ArtifactError.unsafeDirectory
+                }
+                if onlyIfMissing { return directory }
                 break
             }
             directory = conversationsURL.appendingPathComponent(
@@ -4468,6 +4641,12 @@ public actor DirectoryConversationStore: ConversationStore {
             ".agent-please",
             isDirectory: true
         )
+        if fileManager.fileExists(atPath: metadataDirectory.path) {
+            let values = try metadataDirectory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+            guard values.isSymbolicLink == false, values.isDirectory == true else {
+                throw ArtifactError.unsafeDirectory
+            }
+        }
         try fileManager.createDirectory(
             at: metadataDirectory,
             withIntermediateDirectories: true
@@ -4509,6 +4688,7 @@ public actor DirectoryConversationStore: ConversationStore {
             atomically: true,
             encoding: .utf8
         )
+        return directory
     }
 
     private static func folderName(
@@ -4793,7 +4973,16 @@ public final class LiveConversationCoordinator {
     @discardableResult
     public func send(_ event: Event) -> Presentation? {
         let transition = transition(from: state, on: event)
-        state = transition.state
+        switch (state, transition.state) {
+        case (.idle, .idle):
+            break
+        case let (.ongoing(current), .ongoing(next)) where current === next:
+            break
+        case let (.ended(current), .ended(next)) where current === next:
+            break
+        default:
+            state = transition.state
+        }
         for effect in transition.effects {
             switch effect {
             case let .end(machine):
@@ -4970,9 +5159,8 @@ public final class LiveConversationCoordinator {
         machine: LiveConversationMachine
     ) -> State {
         switch childState {
-        case .idle:
-            .idle
-        case .requestingPermission,
+        case .idle,
+             .requestingPermission,
              .creatingSession,
              .connecting,
              .listening,

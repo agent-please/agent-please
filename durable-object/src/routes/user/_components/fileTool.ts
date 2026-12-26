@@ -1,5 +1,17 @@
 export const FILE_TOOL_DECLARATIONS = [
   {
+    name: 'save_artifact',
+    description: 'Save a UTF-8 artifact in the current conversation’s working folder. Call only when the user requested a file. If the folder has not been configured, the app will ask the user for access. Do not claim the file was saved unless this tool succeeds.',
+    parameters: {
+      type: 'object',
+      properties: {
+        filename: { type: 'string', description: 'A filename, not a path, such as summary.md.' },
+        content: { type: 'string', description: 'The complete UTF-8 text to save.' }
+      },
+      required: ['filename', 'content']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'List files and directories inside a folder the user has shared in this conversation. Use the logical shareId from the shared-folder context. The path is relative to that folder; use an empty path for its root.',

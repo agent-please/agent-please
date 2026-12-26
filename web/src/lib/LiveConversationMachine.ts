@@ -133,17 +133,18 @@ export function conversationContextText(
   return context.length > 12_000 ? context.slice(-12_000) : context;
 }
 
-function conversationRecordFromContext(
+export function conversationRecordFromContext(
   context: LiveConversationContext,
   transcripts: LiveTranscriptEntry[]
 ): ConversationRecord | null {
-  if (!context.sessionId || transcripts.length === 0) {
+  const conversationIdentifier = context.conversationIdentifier ?? context.sessionId;
+  if (!conversationIdentifier) {
     return null;
   }
   const now = context.ports.now();
   const startedAt = context.conversationStartedAt ?? now;
   return {
-    id: context.sessionId,
+    id: conversationIdentifier,
     userId: context.userId,
     title: conversationTitle(transcripts),
     provider: context.provider,
@@ -192,6 +193,7 @@ export type CameraFacingMode = 'user' | 'environment';
 export type LiveConversationActorCommand =
   | { type: 'requestPermission' }
   | { type: 'sendToolResponse'; response: LiveToolResponse }
+  | { type: 'sendText'; text: string }
   | {
       type: 'createSession';
       excludedProviders: LiveProvider[];
@@ -213,6 +215,7 @@ export type LiveConversationActorCommand =
 
 export type LiveConversationEvent =
   | { type: 'conversation.start'; context?: string }
+  | { type: 'conversation.resume' }
   | { type: 'conversation.muteToggled' }
   | { type: 'conversation.interrupt' }
   | { type: 'conversation.end' }
@@ -243,6 +246,7 @@ export type LiveConversationEvent =
   | { type: 'transport.message'; payload: Uint8Array }
   | { type: 'transport.audioStarted' }
   | { type: 'tool.responseSubmitted'; response: LiveToolResponse }
+  | { type: 'folder.shared'; shareIdentifier: string }
   | { type: 'transport.toolCall'; call: LiveToolCall }
   | { type: 'tool.callHandled' }
   | { type: 'transport.closed'; reason: string | null }
@@ -298,6 +302,7 @@ export interface LiveConversationContext {
   initialContext: string | null;
   pendingContext: string | null;
   conversationStartedAt: number | null;
+  conversationIdentifier: string | null;
 }
 
 export function createInitialLiveConversationContext(
@@ -325,7 +330,8 @@ export function createInitialLiveConversationContext(
     pendingToolCall: null,
     initialContext: input.initialContext ?? null,
     pendingContext: input.initialContext ?? null,
-    conversationStartedAt: null
+    conversationStartedAt: null,
+    conversationIdentifier: null
   };
 }
 
@@ -338,7 +344,7 @@ export function liveConversationID(
     case 'thinking':
     case 'speaking':
     case 'reconnecting':
-      return snapshot.context.sessionId;
+      return snapshot.context.conversationIdentifier ?? snapshot.context.sessionId;
     case 'idle':
     case 'requestingPermission':
     case 'creatingSession':
@@ -398,15 +404,23 @@ export const liveConversationMachine = setup({
     resetForStart: assign(({ context, event, spawn }) => {
       const requestedContext =
         event.type === 'conversation.start' ? event.context : undefined;
+      const previousConversation = event.type === 'conversation.resume'
+        ? conversationRecordFromContext(context, context.transcripts)
+        : null;
       return {
         ...createInitialLiveConversationContext({
           userId: context.userId,
           ports: context.ports,
           initialContext:
-            requestedContext?.trim()
+            previousConversation ? conversationContextText(previousConversation) : requestedContext?.trim()
               ? requestedContext
               : context.initialContext ?? undefined
         }),
+        ...(previousConversation ? {
+          transcripts: context.transcripts,
+          conversationIdentifier: previousConversation.id,
+          conversationStartedAt: previousConversation.createdAt
+        } : {}),
         conversationActor: spawn('liveConversation', {
           input: {
             userId: context.userId,
@@ -416,6 +430,7 @@ export const liveConversationMachine = setup({
       };
     }),
     persistTranscripts: ({ context }) => {
+      if (context.transcripts.length === 0) return;
       const record = conversationRecordFromContext(
         context,
         context.transcripts
@@ -995,6 +1010,14 @@ export const liveConversationMachine = setup({
           event.type === 'transport.toolCall' ? event.call : null
       })
     },
+    'folder.shared': {
+      actions: ({ context, event }) => {
+        context.conversationActor?.send({
+          type: 'sendText',
+          text: `I shared a folder for this conversation. Its file-tool shareId is ${event.shareIdentifier}.`
+        });
+      }
+    },
     'tool.responseSubmitted': {
       actions: ({ context, event }) => {
         if (event.type !== 'tool.responseSubmitted') return;
@@ -1500,6 +1523,10 @@ export const liveConversationMachine = setup({
     ended: {
       entry: ['stopConversation', 'persistTranscripts'],
       on: {
+        'conversation.resume': {
+          target: 'requestingPermission',
+          actions: 'resetForStart'
+        },
         'conversation.start': {
           target: 'requestingPermission',
           actions: 'resetForStart'
@@ -1952,6 +1979,11 @@ export function createLiveConversationActor() {
 
       if (command.type === 'sendToolResponse') {
         connection?.sendToolResponse(command.response);
+        return;
+      }
+
+      if (command.type === 'sendText') {
+        connection?.sendText(command.text);
         return;
       }
 
@@ -2707,6 +2739,19 @@ export function createAwsWebSocketTransport(
                     description: FEEDBACK_TOOL_DESCRIPTION,
                     inputSchema: {
                       json: JSON.stringify(FEEDBACK_TOOL_PARAMETERS)
+                    }
+                  }
+                },
+                {
+                  toolSpec: {
+                    name: 'save_artifact',
+                    description: 'Save a UTF-8 artifact in this conversation’s working folder when the user requests a file. The app asks for folder access if needed. Report success only when the tool succeeds.',
+                    inputSchema: {
+                      json: JSON.stringify({
+                        type: 'object',
+                        properties: { filename: { type: 'string' }, content: { type: 'string' } },
+                        required: ['filename', 'content']
+                      })
                     }
                   }
                 }
@@ -3615,6 +3660,7 @@ export type LiveConversationCoordinatorEvent =
     }
   | { type: 'dismiss' }
   | { type: 'tool.response.submitted'; response: LiveToolResponse }
+  | { type: 'folder.shared'; shareIdentifier: string }
   | { type: 'session.ended' };
 
 function liveSnapshotIsActive(
@@ -3744,6 +3790,9 @@ export const liveConversationCoordinatorMachine = setup({
     'session.ended': {
       target: '.idle',
       actions: ['endCurrent', 'clearActor']
+    },
+    'folder.shared': {
+      actions: ({ context, event }) => context.actor?.send(event)
     },
     'tool.response.submitted': {
       actions: ({ context, event }) => {

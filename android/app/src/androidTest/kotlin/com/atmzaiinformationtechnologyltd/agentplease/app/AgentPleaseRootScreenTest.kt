@@ -42,10 +42,7 @@ class AgentPleaseRootScreenTest {
                             )
                         },
                     onAuthEvent = {},
-                    onLinkDevice = {},
                     onStartLiveConversation = { startedConversation = true },
-                    onOpenSettings = {},
-                    onSignedOut = {},
                     previewBillingState = BillingMachine.State.Loading,
                     previewHomeState =
                         HomeMachine.State.SignedIn(
@@ -73,11 +70,11 @@ class AgentPleaseRootScreenTest {
         )
         composeRule.onNodeWithText("Talk").assertIsDisplayed()
         composeRule.onNodeWithText("See all").assertIsDisplayed()
-        for (label in listOf("Start live conversation", "Link a device", "Account settings")) {
-            composeRule.onNodeWithContentDescription(label)
-                .assertWidthIsEqualTo(84.dp)
-                .assertHeightIsEqualTo(84.dp)
-        }
+        composeRule.onNodeWithContentDescription("Start live conversation")
+            .assertWidthIsEqualTo(84.dp)
+            .assertHeightIsEqualTo(84.dp)
+        composeRule.onNodeWithContentDescription("Link a device").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Account settings").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Start live conversation").performClick()
         composeRule.runOnIdle { assertTrue(startedConversation) }
     }

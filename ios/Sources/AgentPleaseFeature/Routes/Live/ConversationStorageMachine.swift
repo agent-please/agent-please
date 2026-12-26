@@ -9,6 +9,7 @@ public final class ConversationStorageController {
         ConversationStorageMachine.StorageLocation = .managed
     public private(set) var activeStore: ConversationStore?
     public private(set) var errorMessage: String?
+    public private(set) var artifactPrompt: ConversationStorageMachine.ArtifactPrompt?
 
     private let machine: ConversationStorageMachine
 
@@ -27,6 +28,10 @@ public final class ConversationStorageController {
         await machine.snapshot.activeStore
     }
 
+    public func persist(_ conversation: SavedConversation) async throws {
+        try await machine.persist(conversation)
+    }
+
     public func sendAndSettle(
         _ event: ConversationStorageMachine.Event
     ) async {
@@ -40,16 +45,90 @@ public final class ConversationStorageController {
         location = snapshot.location
         activeStore = snapshot.activeStore
         errorMessage = snapshot.errorMessage
+        artifactPrompt = snapshot.artifactState.prompt
     }
 }
 
 public actor ConversationStorageMachine {
+    public nonisolated static let artifactToolName = "save_artifact"
+    public nonisolated static let artifactToolDescription =
+        "Save a UTF-8 artifact in the current conversation’s working folder. Call only when the user requested a file. If the folder has not been configured, the app will ask the user for access. Do not claim the file was saved unless this tool succeeds."
+
+    public nonisolated struct ArtifactRequest: Sendable {
+        public let sessionIdentifier: String
+        public let call: LiveConversationMachine.ToolCall
+        public let conversation: SavedConversation
+        public let respond: @Sendable (LiveConversationMachine.ToolResponse) -> Void
+    }
+
+    public nonisolated enum ArtifactPrompt: Equatable, Sendable {
+        case choose(filename: String)
+        case reconnect(filename: String, folderName: String)
+
+        var action: String {
+            switch self {
+            case .choose: "Choose working folder"
+            case .reconnect: "Reconnect working folder"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case let .choose(filename):
+                "Agent P wants to save \(filename). Choosing a working folder also moves your saved conversations there."
+            case let .reconnect(filename, folderName):
+                "Agent P wants to save \(filename). Reconnect \(folderName) to save it in this conversation’s artifacts folder."
+            }
+        }
+    }
+
+    public nonisolated struct ArtifactSave: Sendable {
+        let request: ArtifactRequest
+        let filename: String
+        let content: String
+    }
+
+    public nonisolated enum ArtifactState: Sendable {
+        case idle
+        case waitingForStorage(ArtifactSave)
+        case awaitingPermission(ArtifactSave, ArtifactPrompt)
+        case pickingFolder(ArtifactSave)
+        case saving(ArtifactSave)
+
+        var prompt: ArtifactPrompt? {
+            if case let .awaitingPermission(_, prompt) = self { return prompt }
+            return nil
+        }
+
+        var pending: ArtifactSave? {
+            switch self {
+            case .idle: nil
+            case let .waitingForStorage(save), let .awaitingPermission(save, _),
+                 let .pickingFolder(save), let .saving(save): save
+            }
+        }
+    }
+
+    public nonisolated enum ArtifactResult: Sendable {
+        case saved(String)
+        case cancelled
+        case permissionRequired
+        case error(String)
+    }
+
+    public nonisolated enum ArtifactEffect: Sendable {
+        case write(ArtifactSave, DirectoryConversationStore)
+        case respond(ArtifactRequest, ArtifactResult)
+        case cancelWrite
+    }
+
     public nonisolated struct Snapshot: Equatable, Sendable {
         public let state: State
         public let location: StorageLocation
         public let activeStore: ConversationStore?
         public let errorMessage: String?
         public let pendingWorkingDirectory: URL?
+        public let artifactState: ArtifactState
 
         public static func == (
             lhs: Snapshot,
@@ -57,7 +136,8 @@ public actor ConversationStorageMachine {
         ) -> Bool {
             lhs.state == rhs.state &&
                 lhs.location == rhs.location &&
-                lhs.errorMessage == rhs.errorMessage
+                lhs.errorMessage == rhs.errorMessage &&
+                lhs.artifactState.prompt == rhs.artifactState.prompt
         }
     }
 
@@ -70,6 +150,7 @@ public actor ConversationStorageMachine {
         case restoring
         case managed
         case choosingWorkingDirectory
+        case choosingArtifactWorkingDirectory
         case migratingToWorkingDirectory
         case workingDirectory(name: String)
         case permissionRequired(name: String)
@@ -108,6 +189,14 @@ public actor ConversationStorageMachine {
         case managedMigrationFailed(String)
         case managedResetCompleted(store: ConversationStore)
         case managedResetFailed(String)
+        case artifactRequested(ArtifactRequest)
+        case artifactFolderPickerRequested
+        case artifactPermissionDeclined
+        case artifactFolderSelected(URL)
+        case artifactFolderPickerCancelled
+        case artifactFolderPickerFailed(String)
+        case artifactConversationEnded(sessionIdentifier: String)
+        case artifactWriteCompleted(ArtifactSave, ArtifactResult)
     }
 
     public nonisolated enum Effect: Equatable, Sendable {
@@ -188,7 +277,7 @@ public actor ConversationStorageMachine {
     public private(set) var snapshot: Snapshot
     private let actors: Actors
     private var effectTask: Task<Void, Never>?
-    private var effectGeneration = 0
+    private var artifactTask: Task<Void, Never>?
 
     public init(
         actors: Actors,
@@ -200,58 +289,102 @@ public actor ConversationStorageMachine {
             location: .managed,
             activeStore: nil,
             errorMessage: nil,
-            pendingWorkingDirectory: nil
+            pendingWorkingDirectory: nil,
+            artifactState: .idle
         )
     }
 
     public func send(_ event: Event) {
-        effectTask?.cancel()
         emit(event)
     }
 
     public func sendAndSettle(_ event: Event) async {
-        effectTask?.cancel()
         emit(event)
-        var observedGeneration = effectGeneration
-        while let task = effectTask {
+        while let task = effectTask ?? artifactTask {
             await task.value
-            if observedGeneration == effectGeneration {
-                break
-            }
-            observedGeneration = effectGeneration
         }
+    }
+
+    public func persist(_ conversation: SavedConversation) async throws {
+        while let task = effectTask {
+            try Task.checkCancellation()
+            await task.value
+        }
+        guard let store = snapshot.activeStore else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try await store.save(conversation)
     }
 
     private func emit(_ event: Event) {
         let transition = Self.transition(from: snapshot, on: event)
+        let storageChanged = snapshot.state != transition.state || transition.location != snapshot.location
         snapshot = Snapshot(
             state: transition.state,
             location: transition.location,
             activeStore: transition.activeStore,
             errorMessage: transition.errorMessage,
             pendingWorkingDirectory:
-                transition.pendingWorkingDirectory
+                transition.pendingWorkingDirectory,
+            artifactState: transition.artifactState
         )
-        effectGeneration &+= 1
-        if let effect = transition.effect {
+        if let effect = transition.effect, effect != .restore || effectTask == nil {
             effectTask = Task {
                 await run(effect)
             }
-        } else {
+        } else if storageChanged {
             effectTask = nil
+        }
+        switch transition.artifactEffect {
+        case let .write(save, store):
+            artifactTask = Task {
+                let result: ArtifactResult
+                do {
+                    result = .saved(try await store.saveArtifact(
+                        filename: save.filename, content: save.content, conversation: save.request.conversation
+                    ))
+                } catch DirectoryConversationStore.ArtifactError.permissionRequired {
+                    result = .permissionRequired
+                } catch let error as CocoaError where error.code == .fileReadNoPermission || error.code == .fileWriteNoPermission {
+                    result = .permissionRequired
+                } catch {
+                    result = .error(error.localizedDescription)
+                }
+                guard !Task.isCancelled else { return }
+                artifactTask = nil
+                emit(.artifactWriteCompleted(save, result))
+            }
+        case let .respond(request, result):
+            let payload: [String: String] = switch result {
+            case let .saved(path): ["status": "saved", "path": path]
+            case .cancelled: ["status": "cancelled"]
+            case let .error(message): ["status": "error", "error": message]
+            case .permissionRequired: ["status": "error", "error": "Working folder access was lost."]
+            }
+            request.respond(.init(
+                name: request.call.name, callId: request.call.callId, contentId: request.call.contentId,
+                responseJSON: LiveConversationMachine.ToolCall.serializeArguments(payload)
+            ))
+        case .cancelWrite:
+            artifactTask?.cancel()
+            artifactTask = nil
+        case nil:
+            break
         }
     }
 
     public static func transition(
         from snapshot: Snapshot,
-        on event: Event
+        on incomingEvent: Event
     ) -> (
         state: State,
         location: StorageLocation,
         activeStore: ConversationStore?,
         errorMessage: String?,
         pendingWorkingDirectory: URL?,
-        effect: Effect?
+        effect: Effect?,
+        artifactState: ArtifactState,
+        artifactEffect: ArtifactEffect?
     ) {
         var state = snapshot.state
         var location = snapshot.location
@@ -259,6 +392,23 @@ public actor ConversationStorageMachine {
         var errorMessage = snapshot.errorMessage
         var pendingWorkingDirectory = snapshot.pendingWorkingDirectory
         var effect: Effect?
+        var artifactState = snapshot.artifactState
+        var artifactEffect: ArtifactEffect?
+        let event: Event
+        switch (artifactState, incomingEvent) {
+        case let (.pickingFolder, .artifactFolderSelected(url)) where state == .choosingArtifactWorkingDirectory:
+            event = .workingDirectorySelected(url)
+        case (.pickingFolder, .artifactFolderPickerCancelled) where state == .choosingArtifactWorkingDirectory:
+            event = .workingDirectoryPickerCancelled
+        case let (.pickingFolder, .artifactFolderPickerFailed(message)) where state == .choosingArtifactWorkingDirectory:
+            event = .workingDirectoryPickerFailed(message)
+        case (.pickingFolder, .workingDirectorySelected),
+             (.pickingFolder, .workingDirectoryPickerCancelled),
+             (.pickingFolder, .workingDirectoryPickerFailed):
+            return (state, location, activeStore, errorMessage, pendingWorkingDirectory, nil, artifactState, nil)
+        default:
+            event = incomingEvent
+        }
 
         switch (state, event) {
         case (.restoring, .appeared):
@@ -281,9 +431,18 @@ public actor ConversationStorageMachine {
             }
         case (.managed, .workingDirectorySelectionRequested),
              (.permissionRequired, .workingDirectoryPermissionRequested):
-            state = .choosingWorkingDirectory
-            errorMessage = nil
-        case let (.choosingWorkingDirectory, .workingDirectorySelected(url)):
+            if artifactState.pending == nil {
+                state = .choosingWorkingDirectory
+                errorMessage = nil
+            }
+        case (_, .artifactFolderPickerRequested):
+            if case let .awaitingPermission(save, _) = artifactState {
+                artifactState = .pickingFolder(save)
+                state = .choosingArtifactWorkingDirectory
+                errorMessage = nil
+            }
+        case let (.choosingWorkingDirectory, .workingDirectorySelected(url)),
+             let (.choosingArtifactWorkingDirectory, .workingDirectorySelected(url)):
             pendingWorkingDirectory = url
             switch location {
             case .managed:
@@ -293,11 +452,13 @@ public actor ConversationStorageMachine {
                 state = .reconnectingWorkingDirectory(name: name)
                 effect = .reconnectWorkingDirectory(url)
             }
-        case (.choosingWorkingDirectory, .workingDirectoryPickerCancelled):
+        case (.choosingWorkingDirectory, .workingDirectoryPickerCancelled),
+             (.choosingArtifactWorkingDirectory, .workingDirectoryPickerCancelled):
             state = location == .managed
                 ? .managed
                 : .permissionRequired(name: location.workingDirectoryName)
-        case let (.choosingWorkingDirectory, .workingDirectoryPickerFailed(message)):
+        case let (.choosingWorkingDirectory, .workingDirectoryPickerFailed(message)),
+             let (.choosingArtifactWorkingDirectory, .workingDirectoryPickerFailed(message)):
             state = location == .managed
                 ? .managed
                 : .permissionRequired(name: location.workingDirectoryName)
@@ -326,7 +487,7 @@ public actor ConversationStorageMachine {
             activeStore = nil
             pendingWorkingDirectory = nil
             errorMessage = message
-        case (.workingDirectory, .useManagedRequested):
+        case (.workingDirectory, .useManagedRequested) where artifactState.pending == nil:
             state = .migratingToManaged
             effect = .migrateToManaged
         case let (.migratingToManaged, .managedMigrationCompleted(store, _)):
@@ -339,7 +500,7 @@ public actor ConversationStorageMachine {
                 name: location.workingDirectoryName
             )
             errorMessage = message
-        case let (.permissionRequired(name), .useManagedRequested):
+        case let (.permissionRequired(name), .useManagedRequested) where artifactState.pending == nil:
             state = .confirmingManagedReset(name: name)
         case (.confirmingManagedReset, .managedResetConfirmed):
             state = .resettingManaged
@@ -360,13 +521,81 @@ public actor ConversationStorageMachine {
             break
         }
 
+        switch (artifactState, event) {
+        case let (.idle, .artifactRequested(request)):
+            let arguments = request.call.arguments
+            if let filename = arguments["filename"] as? String,
+               let content = arguments["content"] as? String,
+               DirectoryConversationStore.isArtifactFilename(filename) {
+                artifactState = .waitingForStorage(.init(request: request, filename: filename, content: content))
+                if case .restoring = state { effect = .restore }
+            } else {
+                artifactEffect = .respond(request, .error("Provide a valid filename (not a path) and text content."))
+            }
+        case let (_, .artifactRequested(request)):
+            artifactEffect = .respond(request, .error("Another artifact save is pending."))
+        case let (.awaitingPermission(save, _), .artifactPermissionDeclined),
+             let (.pickingFolder(save), .workingDirectoryPickerCancelled):
+            artifactState = .idle
+            artifactEffect = .respond(save.request, .cancelled)
+        case let (.pickingFolder(save), .workingDirectoryPickerFailed(message)),
+             let (.pickingFolder(save), .workingDirectoryMigrationFailed(message)),
+             let (.pickingFolder(save), .workingDirectoryReconnectFailed(message)):
+            artifactState = .idle
+            artifactEffect = .respond(save.request, .error(message))
+        case let (.pickingFolder(save), .workingDirectoryMigrationCompleted),
+             let (.pickingFolder(save), .workingDirectoryReconnected):
+            artifactState = .waitingForStorage(save)
+        case let (.saving(save), .artifactWriteCompleted(completed, result))
+            where save.request.sessionIdentifier == completed.request.sessionIdentifier &&
+                  save.request.call == completed.request.call:
+            if case .permissionRequired = result, case let .workingDirectory(name) = location {
+                state = .permissionRequired(name: name)
+                activeStore = nil
+                artifactState = .awaitingPermission(save, .reconnect(filename: save.filename, folderName: name))
+            } else {
+                artifactState = .idle
+                artifactEffect = .respond(save.request, result)
+            }
+        case let (_, .artifactConversationEnded(sessionIdentifier))
+            where artifactState.pending?.request.sessionIdentifier == sessionIdentifier:
+            if case .pickingFolder = artifactState, case .choosingArtifactWorkingDirectory = state {
+                state = location == .managed ? .managed : .permissionRequired(name: location.workingDirectoryName)
+            }
+            artifactState = .idle
+            artifactEffect = .cancelWrite
+        default:
+            break
+        }
+
+        if case let .waitingForStorage(save) = artifactState {
+            switch state {
+            case .managed:
+                artifactState = .awaitingPermission(save, .choose(filename: save.filename))
+            case let .permissionRequired(name):
+                artifactState = .awaitingPermission(save, .reconnect(filename: save.filename, folderName: name))
+            case .workingDirectory:
+                if let store = activeStore as? DirectoryConversationStore {
+                    artifactState = .saving(save)
+                    artifactEffect = .write(save, store)
+                } else {
+                    artifactState = .idle
+                    artifactEffect = .respond(save.request, .error("The working folder is not available."))
+                }
+            default:
+                break
+            }
+        }
+
         return (
             state,
             location,
             activeStore,
             errorMessage,
             pendingWorkingDirectory,
-            effect
+            effect,
+            artifactState,
+            artifactEffect
         )
     }
 
@@ -413,7 +642,7 @@ public actor ConversationStorageMachine {
                 }
             }
         case let .migrateToWorkingDirectory(url):
-            let source = actors.createManagedStore()
+            let source = snapshot.activeStore ?? actors.createManagedStore()
             let target = actors.createDirectoryStore(url)
             do {
                 let sourceRecords = try await source.exportAll()

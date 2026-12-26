@@ -320,6 +320,9 @@ describe('AWS websocket transport', () => {
             toolSpec: {
               name: 'submit_feedback'
             }
+          },
+          {
+            toolSpec: { name: 'save_artifact' }
           }
         ]
       }

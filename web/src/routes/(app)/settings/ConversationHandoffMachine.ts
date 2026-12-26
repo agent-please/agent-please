@@ -2,7 +2,7 @@ import { assign, fromPromise, setup } from 'xstate';
 import type {
   ConversationRecord,
   ConversationStorageActor
-} from './ConversationStorageMachine.js';
+} from '#lib/ConversationStorageMachine.js';
 
 type HandoffManifest = {
   schemaVersion: 1;

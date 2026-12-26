@@ -155,6 +155,7 @@ describe('folderSharingMachine', () => {
   test('shares a folder and executes file operations directly in it', async () => {
     const folder = new FakeDirectory('Project');
     const responses: unknown[] = [];
+    const announcements: string[] = [];
     const actor = createActor(
       folderSharingMachine.provide({
         actors: {
@@ -166,13 +167,15 @@ describe('folderSharingMachine', () => {
       }),
       {
         input: {
-          onToolResponse: (response) => responses.push(response)
+          onToolResponse: (response) => responses.push(response),
+          onFolderShared: (shareIdentifier) => announcements.push(shareIdentifier)
         }
       }
     ).start();
 
     const shareId = await shareFolder(actor);
     expect(actor.getSnapshot().context.grants[0].name).toBe('Project');
+    expect(announcements).toEqual([shareId]);
 
     executeTool(actor, 'create_directory', shareId, 'src');
     await waitFor(

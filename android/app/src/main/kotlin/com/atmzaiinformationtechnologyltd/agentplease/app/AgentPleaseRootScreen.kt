@@ -55,8 +55,10 @@ import com.atmzaiinformationtechnologyltd.agentplease.routes.home.HomeMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.HomeScreen
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.liveHomeActors
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationDetailRoute
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ArtifactWorkingFolderDialog
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHistoryRoute
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationStore
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHandoffMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationStorageMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.liveConversationStorageActors
@@ -132,6 +134,27 @@ fun AgentPleaseRootRoute(
     }
     val storageState by storageMachine.state
         .collectAsStateWithLifecycle()
+    val artifactFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        storageMachine.send(ConversationStorageMachine.Event.ArtifactFolderSelected(uri?.toString()))
+    }
+    val artifactPrompt = storageState.artifact as? ConversationStorageMachine.ArtifactState.NeedsFolder
+    if (artifactPrompt != null) {
+        ArtifactWorkingFolderDialog(
+            reconnect = artifactPrompt.reconnect,
+            filename = artifactPrompt.request.filename,
+            onChoose = {
+                storageMachine.send(ConversationStorageMachine.Event.ArtifactPickerRequested)
+                try {
+                    artifactFolderLauncher.launch(null)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    storageMachine.send(ConversationStorageMachine.Event.ArtifactPickerUnavailable)
+                }
+            },
+            onDecline = { storageMachine.send(ConversationStorageMachine.Event.ArtifactDeclined) }
+        )
+    }
     val handoffMachine = remember(storageMachine, scope) {
         ConversationHandoffMachine(
             scope = scope,
@@ -232,12 +255,15 @@ fun AgentPleaseRootRoute(
         (currentRoute == "root" ||
             currentRoute == "history/{userId}" ||
             currentRoute == "settings")
+    val managedConversationStore = remember(context.applicationContext) {
+        ManagedConversationStore(context.applicationContext)
+    }
     val liveConversationCoordinator =
         rememberLiveConversationCoordinator(
             transportActors = transportActors,
             userId = authenticatedUserId ?: "anonymous",
-            conversationStore = storageState.activeStore
-                ?: ManagedConversationStore(context.applicationContext)
+            storageMachine = storageMachine,
+            managedConversationStore = managedConversationStore
         )
     val coordinatorState by
         liveConversationCoordinator.state.collectAsStateWithLifecycle()
@@ -416,9 +442,6 @@ fun AgentPleaseRootRoute(
                 authState = authState,
                 transportActors = transportActors,
                 onAuthEvent = authMachine::send,
-                onLinkDevice = { userId ->
-                    navController.navigate("device-enrollment/$userId")
-                },
                 onStartLiveConversation = {
                     presentLiveConversation(
                         liveConversationCoordinator.send(
@@ -429,9 +452,6 @@ fun AgentPleaseRootRoute(
                         )
                     )
                 },
-                onOpenSettings = {
-                    navController.navigate("settings")
-                },
                 onOpenHistory = { userId ->
                     navController.navigate("history/$userId")
                 },
@@ -441,9 +461,7 @@ fun AgentPleaseRootRoute(
                                 onOpenBilling = { userId ->
                                     navController.navigate("billing/$userId")
                 },
-                onSignedOut = {
-                    authMachine.send(AuthMachine.Event.SessionCleared)
-                }
+                conversationStore = storageState.activeStore
             )
         }
         composable(
@@ -461,10 +479,8 @@ fun AgentPleaseRootRoute(
                 ?: "anonymous"
             val machine = liveConversationCoordinator.activeMachine
             if (machine == null) {
-                LaunchedEffect(userId) {
-                    liveConversationCoordinator.send(
-                        LiveConversationCoordinator.Event.Open(userId)
-                    )
+                LaunchedEffect(backStackEntry) {
+                    navController.popBackStack()
                 }
             } else {
                 LiveConversationRoute(
@@ -520,6 +536,7 @@ fun AgentPleaseRootRoute(
             ConversationDetailRoute(
                 userId = userId,
                 conversationId = conversationId,
+                conversationStore = storageState.activeStore,
                 onBack = { navController.popBackStack() },
                 onContinue = { conversationID, context ->
                     presentLiveConversation(
@@ -538,6 +555,18 @@ fun AgentPleaseRootRoute(
             val authenticatedUser =
                 (authState as? AuthMachine.State.Authenticated)?.user
             if (authenticatedUser != null) {
+                val settingsScope = rememberCoroutineScope()
+                val sessionMachine = remember(authenticatedUser, transportActors, settingsScope) {
+                    HomeMachine(authenticatedUser, actors = liveHomeActors(transportActors), scope = settingsScope)
+                }
+                val sessionState by sessionMachine.state.collectAsStateWithLifecycle()
+                LaunchedEffect(sessionState) {
+                    if (sessionState == HomeMachine.State.SignedOut) {
+                        sessionCookieJar.clear()
+                        authMachine.send(AuthMachine.Event.SessionCleared)
+                        navController.popBackStack("root", inclusive = false)
+                    }
+                }
                 AccountSettingsRoute(
                     user = authenticatedUser,
                     transportActors = transportActors,
@@ -560,7 +589,13 @@ fun AgentPleaseRootRoute(
                         )
                     },
                     storageMachine = storageMachine,
-                    handoffMachine = handoffMachine
+                    handoffMachine = handoffMachine,
+                    onSignOut = { sessionMachine.send(HomeMachine.Event.SignOutRequested) },
+                    onLinkDevice = {
+                        navController.navigate("device-enrollment/${authenticatedUser.id}")
+                    },
+                    isSigningOut = sessionState is HomeMachine.State.SigningOut,
+                    signOutError = (sessionState as? HomeMachine.State.Failed)?.message
                 )
             }
         }
@@ -621,10 +656,8 @@ fun AgentPleaseRootScreen(
     authState: AuthMachine.State,
     transportActors: TransportActors,
     onAuthEvent: (AuthMachine.Event) -> Unit,
-    onLinkDevice: (String) -> Unit,
     onStartLiveConversation: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onSignedOut: () -> Unit,
+    conversationStore: ConversationStore? = null,
     modifier: Modifier = Modifier,
     onOpenHistory: (String) -> Unit = {},
     onOpenConversation: (
@@ -638,10 +671,7 @@ fun AgentPleaseRootScreen(
     if (previewHomeState != null) {
         HomeScreen(
             state = previewHomeState,
-            onEvent = {},
-            onLinkDevice = onLinkDevice,
             onStartLiveConversation = onStartLiveConversation,
-            onOpenSettings = onOpenSettings,
             onOpenHistory = onOpenHistory,
             onOpenConversation = onOpenConversation,
             modifier = modifier,
@@ -649,19 +679,6 @@ fun AgentPleaseRootScreen(
         )
     } else if (authState is AuthMachine.State.Authenticated) {
         val scope = rememberCoroutineScope()
-        val homeMachine = remember(
-            authState.user,
-            transportActors,
-            scope
-        ) {
-            HomeMachine(
-                user = authState.user,
-                actors = liveHomeActors(transportActors),
-                scope = scope
-            )
-        }
-        val homeState by homeMachine.state
-            .collectAsStateWithLifecycle()
         val billingActivity = LocalActivity.current
         val billingMachine = remember(
             authState.user.id,
@@ -685,11 +702,6 @@ fun AgentPleaseRootScreen(
                 ?: MutableStateFlow<BillingMachine.State?>(null))
                 .collectAsStateWithLifecycle()
 
-        LaunchedEffect(homeState) {
-            if (homeState is HomeMachine.State.SignedOut) {
-                onSignedOut()
-            }
-        }
         LaunchedEffect(billingMachine) {
             billingMachine?.send(BillingMachine.Event.Appeared)
         }
@@ -709,11 +721,9 @@ fun AgentPleaseRootScreen(
         }
 
         HomeScreen(
-            state = homeState,
-            onEvent = homeMachine::send,
-            onLinkDevice = onLinkDevice,
+            state = HomeMachine.State.SignedIn(authState.user),
+            conversationStore = conversationStore,
             onStartLiveConversation = onStartLiveConversation,
-            onOpenSettings = onOpenSettings,
             onOpenHistory = onOpenHistory,
             onOpenConversation = onOpenConversation,
             modifier = modifier,
@@ -749,10 +759,7 @@ private fun AgentPleaseRootScreenSignedOutPreview() {
             authState = AuthMachine.State.Idle,
             transportActors = previewTransportActors,
             onAuthEvent = {},
-            onLinkDevice = {},
             onStartLiveConversation = {},
-            onOpenSettings = {},
-            onSignedOut = {}
         )
     }
 }
@@ -765,10 +772,7 @@ private fun AgentPleaseRootScreenSignedInPreview() {
             authState = AuthMachine.State.Authenticated(previewUser),
             transportActors = previewTransportActors,
             onAuthEvent = {},
-            onLinkDevice = {},
             onStartLiveConversation = {},
-            onOpenSettings = {},
-            onSignedOut = {},
             previewHomeState = HomeMachine.State.SignedIn(previewUser),
             previewBillingState = BillingMachine.State.Ready(
                 wallet = BillingMachine.Wallet(

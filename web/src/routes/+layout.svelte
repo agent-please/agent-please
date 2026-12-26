@@ -5,7 +5,7 @@
   import {
     conversationStorageContextKey,
     conversationStorageMachine
-  } from './_components/ConversationStorageMachine.js';
+  } from '#lib/ConversationStorageMachine.js';
   import type { LayoutProps } from './$types';
 
   let { children }: LayoutProps = $props();

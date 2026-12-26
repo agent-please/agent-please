@@ -129,12 +129,16 @@ class LiveConversationCoordinatorTest {
         }
         coordinator.send(LiveConversationCoordinator.Event.Open("user"))
 
-        coordinator.send(
+        val presentation = coordinator.send(
             LiveConversationCoordinator.Event.Continue(
                 userId = "user",
                 conversationID = "new",
                 context = "Earlier context"
             )
+        )
+        assertEquals(
+            LiveConversationMachine.State.RequestingPermission,
+            presentation?.machine?.state?.value
         )
         advanceUntilIdle()
 

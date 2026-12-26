@@ -142,7 +142,7 @@ public struct AccountSettingsScreen: View {
                             .workingDirectorySelectionRequested
                         )
                     }
-                case .choosingWorkingDirectory:
+                case .choosingWorkingDirectory, .choosingArtifactWorkingDirectory:
                     ProgressView("Choose a working folder…")
                 case .migratingToWorkingDirectory:
                     ProgressView("Moving conversations…")

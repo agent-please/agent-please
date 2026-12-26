@@ -55,7 +55,11 @@ fun AccountSettingsRoute(
     storageMachine: ConversationStorageMachine? = null,
     handoffMachine: ConversationHandoffMachine? = null,
     onExportHandoff: () -> Unit = {},
-    onImportHandoff: () -> Unit = {}
+    onImportHandoff: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onLinkDevice: () -> Unit = {},
+    isSigningOut: Boolean = false,
+    signOutError: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -122,6 +126,10 @@ fun AccountSettingsRoute(
         onBack = onBack,
         onUserUpdated = onUserUpdated,
         onAccountDeleted = onAccountDeleted,
+        onSignOut = onSignOut,
+        onLinkDevice = onLinkDevice,
+        isSigningOut = isSigningOut,
+        signOutError = signOutError,
         onBilling = onBilling,
         onChooseWorkingDirectory = {
             workingDirectoryLauncher.launch(null)
@@ -153,7 +161,11 @@ fun AccountSettingsScreen(
     storageMachine: ConversationStorageMachine? = null,
     handoffMachine: ConversationHandoffMachine? = null,
     onExportHandoff: () -> Unit = {},
-    onImportHandoff: () -> Unit = {}
+    onImportHandoff: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onLinkDevice: () -> Unit = {},
+    isSigningOut: Boolean = false,
+    signOutError: String? = null
 ) {
     val currentUser = when (state) {
         is AccountSettingsMachine.State.Editing -> state.user
@@ -353,6 +365,15 @@ fun AccountSettingsScreen(
                     }
                 }
             }
+        }
+        TextButton(onClick = onLinkDevice) {
+            Text("Link a device")
+        }
+        TextButton(onClick = onSignOut, enabled = !isSigningOut && !isDeleting) {
+            Text(if (isSigningOut) "Signing out…" else "Sign out")
+        }
+        if (signOutError != null) {
+            Text(signOutError, color = MaterialTheme.colorScheme.error)
         }
         Text(
             text = "Conversation storage",

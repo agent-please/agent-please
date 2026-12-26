@@ -42,6 +42,23 @@ test('storage settings starts in managed mode without a folder grant', async ({
   ).toBeVisible();
 });
 
+test('signs out from settings, not home', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Link a device', exact: true })).toHaveCount(0);
+  await page.goto('/settings');
+  await expect(page.getByRole('link', { name: 'Link a device', exact: true })).toHaveAttribute('href', '/link-device');
+  await page.route('**/user/*/transition', async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.type !== 'session.ended') return route.continue();
+    await page.context().clearCookies({ name: 'agent-please-test-session' });
+    await route.fulfill({ json: { type: 'session.ended', payload: {} } });
+  });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 test('account settings saves WebAuthn metadata and signals the provider', async ({
   page
 }) => {

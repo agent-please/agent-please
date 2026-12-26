@@ -126,11 +126,31 @@ hidden on live, conversation-detail, and device-enrollment routes. The signed-in
 home includes recent conversations, and the `history/{userId}` and
 `conversation/{userId}/{conversationId}` routes open the full list and transcript
 detail. The live route accepts an optional `context` query argument for
-continuation. Talk starts the microphone permission and connection flow
-directly; restoring the route does not start recording. An ended transcript
+continuation. Talk and Continue start the microphone permission and connection
+flow directly. A restored live route without a conversation returns to the
+previous screen without starting the microphone. An ended transcript
 fills the space above the pinned Again and Close actions.
 
 ## Build and test
+
+Working-folder labels come from the storage provider's [`DocumentFile.getName()`](https://developer.android.com/reference/androidx/documentfile/provider/DocumentFile#getName()), not the opaque tree URI. Refresh cached labels when restoring an accessible grant.
+
+Home, History, and conversation details read from the same active store. Android
+writes compact JSON Lines for new transcripts and can read older Android logs
+with pretty-printed records. Sign out belongs in Settings, not Home.
+
+Conversation shares use the same provider display name and retain the picker URI
+only for the active conversation. After the grant is registered, announce its
+logical ID to the live model; never send the Android URI. Azure WebRTC uses
+`conversation.item.create` and `response.create`, while the Gemini relay uses
+`input_text`.
+
+`save_artifact` saves UTF-8 text only to the active conversation's `artifacts/`
+subfolder in the working folder. It accepts a single filename and never
+overwrites an existing file. When the folder is missing or its grant is lost,
+the storage machine prompts after the tool call and resumes only after Android's
+[directory picker](https://developer.android.com/training/data-storage/shared/documents-files#grant-access-directory)
+and storage migration succeed. Closing the conversation discards the pending save.
 
 Java 25 is declared in the root `mise.toml`. The Android SDK is discovered from
 `ANDROID_HOME`, `~/Library/Android/sdk` (macOS), or `~/Android/Sdk` (Linux).

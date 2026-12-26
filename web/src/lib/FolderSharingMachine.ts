@@ -67,9 +67,11 @@ export const folderSharingMachine = setup({
       operationCount: number;
       errorMessage: string | null;
       onToolResponse: ((response: FileToolResponse) => void) | null;
+      onFolderShared: ((shareIdentifier: string) => void) | null;
     },
     input: {} as {
       onToolResponse?: (response: FileToolResponse) => void;
+      onFolderShared?: (shareIdentifier: string) => void;
     },
     events: {} as
       | { type: 'folder.shareRequested' }
@@ -354,7 +356,8 @@ export const folderSharingMachine = setup({
     pendingToolCall: null,
     operationCount: 0,
     errorMessage: null,
-    onToolResponse: input.onToolResponse ?? null
+    onToolResponse: input.onToolResponse ?? null,
+    onFolderShared: input.onFolderShared ?? null
   }),
   initial: 'idle',
   on: {
@@ -431,7 +434,7 @@ export const folderSharingMachine = setup({
         },
         onDone: {
           target: 'idle',
-          actions: assign({
+          actions: [assign({
             grants: ({ context, event }) => [
               ...context.grants,
               {
@@ -441,7 +444,10 @@ export const folderSharingMachine = setup({
               }
             ],
             pendingFolder: () => null
-          })
+          }), ({ context }) => {
+            const grant = context.grants.at(-1);
+            if (grant) context.onFolderShared?.(grant.id);
+          }]
         },
         onError: {
           target: 'idle',

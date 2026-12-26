@@ -4,7 +4,7 @@ import type {
   ConversationRecord,
   ConversationStore,
   ConversationSummary
-} from '../../_components/LiveConversationMachine.js';
+} from '#lib/LiveConversationMachine.js';
 import { conversationHistoryMachine } from './ConversationHistoryMachine.js';
 
 function record(

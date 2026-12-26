@@ -3,6 +3,31 @@ import XCTest
 
 @MainActor
 final class LiveStartupUITests: XCTestCase {
+    func testArtifactToolPromptsContextuallyAndCanDeclineOrCancelFolderPicker() {
+        let app = XCUIApplication()
+        app.launchArguments.append("--artifact-ui-test")
+        app.launch()
+
+        let prompt = app.staticTexts["Save conversation artifact?"]
+        let request = app.buttons["Request test artifact"]
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        XCTAssertFalse(prompt.exists)
+        request.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "notes.md")).firstMatch.exists)
+        app.buttons["Not now"].tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+
+        request.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        app.buttons["Choose working folder"].tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+    }
+
     func testWorkingFolderPickerOpensCancelsAndReopens() {
         let app = XCUIApplication()
         app.launchEnvironment["AGENT_PLEASE_STORAGE_TEST"] = "1"

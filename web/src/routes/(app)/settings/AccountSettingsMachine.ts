@@ -1,7 +1,7 @@
 import { assign, fromPromise, setup, waitFor } from 'xstate';
 import type { PasskeyUser } from '#lib/authTypes.js';
-import type { ConversationStore } from '../../_components/LiveConversationMachine.js';
-import type { ConversationStorageActor } from '../../_components/ConversationStorageMachine.js';
+import type { ConversationStore } from '#lib/LiveConversationMachine.js';
+import type { ConversationStorageActor } from '#lib/ConversationStorageMachine.js';
 
 export type AccountSettingsInput = {
   user: PasskeyUser;

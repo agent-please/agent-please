@@ -288,7 +288,7 @@ struct LiveTransportTests {
         #expect(audioConfiguration?["sampleRateHertz"] as? Int == 16_000)
     }
 
-    @Test func bedrockPreambleDeclaresTheFeedbackTool() throws {
+    @Test func bedrockPreambleDeclaresNativeTools() throws {
         let events = try AWSConnectionResource.preambleEvents(
             promptName: "prompt",
             audioContentName: "audio",
@@ -304,7 +304,7 @@ struct LiveTransportTests {
         let searchToolSpec = tools?.dropFirst().first?["toolSpec"]
             as? [String: Any]
 
-        #expect(tools?.count == 2)
+        #expect(tools?.count == 3)
         #expect(toolSpec?["name"] as? String == "submit_feedback")
         #expect(searchToolSpec?["name"] as? String == "web_search")
 
@@ -326,6 +326,17 @@ struct LiveTransportTests {
             "title",
             "description",
         ])
+
+        let artifactToolSpec = try #require(tools?.last?["toolSpec"] as? [String: Any])
+        #expect(artifactToolSpec["name"] as? String == "save_artifact")
+        let artifactInput = try #require(artifactToolSpec["inputSchema"] as? [String: String])
+        let artifactJSON = try #require(artifactInput["json"])
+        let artifactSchema = try #require(
+            JSONSerialization.jsonObject(with: Data(artifactJSON.utf8)) as? [String: Any]
+        )
+        #expect(artifactSchema["required"] as? [String] == ["filename", "content"])
+        let artifactProperties = try #require(artifactSchema["properties"] as? [String: [String: String]])
+        #expect(artifactProperties.mapValues { $0["type"] } == ["filename": "string", "content": "string"])
     }
 
     @Test func toolCallsAreParsedAcrossProviders() {

@@ -7,7 +7,7 @@
   import {
     FEEDBACK_KIND_LABELS,
     type FeedbackKind
-  } from './feedbackTool.js';
+  } from '#lib/feedbackTool.js';
 
   type FeedbackDialogProps = {
     snapshot: SnapshotFrom<typeof feedbackMachine>;

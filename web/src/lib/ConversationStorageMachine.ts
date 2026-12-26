@@ -43,6 +43,7 @@ export interface ConversationStore {
 export interface ConversationArchiveStore extends ConversationStore {
   exportAll(): Promise<ConversationRecord[]>;
   replaceAll(records: ConversationRecord[]): Promise<void>;
+  saveArtifact?(record: ConversationRecord, filename: string, content: string): Promise<void>;
 }
 
 export type StorageLocation =
@@ -628,6 +629,23 @@ export function createDirectoryConversationStore(
   };
 
   return {
+    async saveArtifact(record, filename, content) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/.test(filename) || filename.endsWith('.') || filename.endsWith(' ')) {
+        throw new Error('Choose a single valid filename.');
+      }
+      let directory = await findConversationDirectory(record.userId, record.id);
+      if (!directory) {
+        directory = await createConversationDirectory(record);
+        await writeMetadata(directory, record);
+        await writeMessages(directory, record.messages);
+      }
+      const artifacts = await directory.getDirectoryHandle('artifacts', { create: true });
+      if ((await entries(artifacts)).some((entry) => entry.name.toLowerCase() === filename.toLowerCase())) {
+        throw new Error('An artifact with that name already exists.');
+      }
+      const file = await artifacts.getFileHandle(filename, { create: true });
+      await writeText(file, content);
+    },
     async list(userId) {
       const conversations = await conversationsDirectory();
       const summaries: ConversationSummary[] = [];
@@ -746,12 +764,15 @@ export function createDirectoryConversationStore(
     async replaceAll(records) {
       const conversations = await conversationsDirectory();
       for (const entry of await entries(conversations)) {
-        if (entry.kind === 'directory') {
+        if (entry.kind !== 'directory') continue;
+        const metadata = await readMetadata(entry);
+        if (metadata && !records.some((record) => record.id === metadata.id && record.userId === metadata.userId)) {
           await conversations.removeEntry(entry.name, { recursive: true });
         }
       }
       for (const record of records) {
-        const directory = await createConversationDirectory(record);
+        const directory = await findConversationDirectory(record.userId, record.id)
+          ?? await createConversationDirectory(record);
         await writeMetadata(directory, record);
         await writeMessages(directory, record.messages);
       }

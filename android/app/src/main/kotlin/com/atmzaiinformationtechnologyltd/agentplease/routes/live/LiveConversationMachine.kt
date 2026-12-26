@@ -58,6 +58,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +135,8 @@ class LiveConversationMachine(
     initialState: State = State.Idle,
     private val actors: Actors,
     private val scope: CoroutineScope,
-    initialContext: String? = null
+    initialContext: String? = null,
+    private val storageMachine: ConversationStorageMachine? = null
 ) {
     interface Transport {
         val events: Flow<TransportEvent>
@@ -189,7 +192,8 @@ class LiveConversationMachine(
             val excludedProviders: Set<LiveProvider>,
             val context: String? = null,
             val conversationId: String? = null,
-            val startedAt: Long? = null
+            val startedAt: Long? = null,
+            val transcript: List<TranscriptEntry> = emptyList()
         ) : State
         data class Connecting(
             override val conversation: Conversation
@@ -251,6 +255,7 @@ class LiveConversationMachine(
             val retryable: Boolean
         ) : Event
         data object TransportOpened : Event
+        data class FolderShared(val shareIdentifier: String) : Event
         data class TransportMessage(
             val payload: ByteArray
         ) : Event
@@ -291,6 +296,7 @@ class LiveConversationMachine(
         data object StartMicrophone : Effect
         data class PlayAudio(val pcm16: ByteArray) : Effect
         data class SendAudio(val pcm16: ByteArray) : Effect
+        data class SendText(val text: String) : Effect
         data class SendVideo(
             val jpeg: ByteArray,
             val mimeType: String
@@ -341,6 +347,7 @@ class LiveConversationMachine(
     private var pendingContext: String? = null
     private var pendingConversationId: String? = null
     private var pendingStartedAt: Long? = null
+    private var pendingTranscript: List<TranscriptEntry> = emptyList()
     private val playbackChannel =
         Channel<ByteArray>(Channel.UNLIMITED)
 
@@ -370,10 +377,22 @@ class LiveConversationMachine(
 
     fun send(event: Event) {
         if (event == Event.StartRequested) {
-            pendingContext = initialContext
+            val previous = (_state.value as? State.Ended)?.conversation
+            pendingTranscript = previous?.transcript.orEmpty()
+            pendingContext = if (pendingTranscript.isNotEmpty() && previous != null) {
+                ConversationRecord(
+                    id = previous.conversationId ?: previous.session.sessionId,
+                    userId = userId,
+                    provider = previous.session.provider.value,
+                    createdAt = previous.startedAt ?: 0,
+                    updatedAt = previous.startedAt ?: 0,
+                    messages = pendingTranscript.map { ConversationMessage(it.role.name.lowercase(), it.text) }
+                ).contextText
+            } else initialContext
             pendingConversationId =
-                java.util.UUID.randomUUID().toString()
-            pendingStartedAt = System.currentTimeMillis()
+                previous?.let { it.conversationId ?: it.session.sessionId }
+                    ?: java.util.UUID.randomUUID().toString()
+            pendingStartedAt = previous?.startedAt ?: System.currentTimeMillis()
             initialContext = null
         }
         var transition = transition(_state.value, event)
@@ -386,7 +405,8 @@ class LiveConversationMachine(
                 excludedProviders = emptySet(),
                 context = pendingContext,
                 conversationId = pendingConversationId,
-                startedAt = pendingStartedAt
+                startedAt = pendingStartedAt,
+                transcript = pendingTranscript
             )
             transition = Transition(
                 request,
@@ -400,6 +420,11 @@ class LiveConversationMachine(
         }
         val previousConversation = _state.value.conversationOrNull
         _state.value = transition.state
+        if (previousConversation != null && transition.state !is State.Active) {
+            storageMachine?.send(ConversationStorageMachine.Event.ArtifactConversationEnded(
+                previousConversation.conversationId ?: previousConversation.session.sessionId
+            ))
+        }
         transition.effect?.let(::run)
         val currentConversation = _state.value.conversationOrNull
         val isTerminal =
@@ -442,6 +467,12 @@ class LiveConversationMachine(
             }
 
     fun dispose() {
+        val conversation = _state.value.conversationOrNull
+        if (conversation != null) {
+            storageMachine?.send(ConversationStorageMachine.Event.ArtifactConversationEnded(
+                conversation.conversationId ?: conversation.session.sessionId
+            ))
+        }
         stopTransport()
         stopMicrophone()
         playbackChannel.close()
@@ -451,6 +482,7 @@ class LiveConversationMachine(
 
     private fun run(effect: Effect) {
         when (effect) {
+            is Effect.SendText -> transport?.sendText(effect.text)
             Effect.RequestMicrophonePermission ->
                 scope.launch {
                     val granted = try {
@@ -523,7 +555,7 @@ class LiveConversationMachine(
                                         )
                                     )
                                 is TransportEvent.ToolCall ->
-                                    onToolCall?.invoke(event.call)
+                                    run(Effect.EmitToolCall(event.call))
                                 is TransportEvent.Closed ->
                                     send(
                                         Event.TransportClosed(
@@ -575,8 +607,35 @@ class LiveConversationMachine(
                     }
                 }
             }
-            is Effect.EmitToolCall ->
-                onToolCall?.invoke(effect.call)
+            is Effect.EmitToolCall -> {
+                val conversation = (_state.value as? State.Active)?.conversation
+                if (effect.call.name == ConversationStorageMachine.ARTIFACT_TOOL_NAME &&
+                    storageMachine != null && conversation != null
+                ) {
+                    val now = System.currentTimeMillis()
+                    val requestingTransport = transport
+                    storageMachine.send(ConversationStorageMachine.Event.ArtifactRequested(
+                        call = effect.call,
+                        conversation = ConversationRecord(
+                            id = conversation.conversationId ?: conversation.session.sessionId,
+                            userId = userId,
+                            provider = conversation.session.provider.value,
+                            createdAt = conversation.startedAt ?: now,
+                            updatedAt = now,
+                            messages = conversation.transcript.map {
+                                ConversationMessage(it.role.name.lowercase(), it.text)
+                            }
+                        ),
+                        respond = { response ->
+                            if (transport === requestingTransport && _state.value is State.Active) {
+                                sendToolResponse(response)
+                            }
+                        }
+                    ))
+                } else {
+                    onToolCall?.invoke(effect.call)
+                }
+            }
             is Effect.PlayAudio ->
                 playbackChannel.trySend(effect.pcm16)
             is Effect.SendAudio ->
@@ -700,7 +759,8 @@ class LiveConversationMachine(
                                 from.conversationId,
                             startedAt =
                                 from.startedAt,
-                            context = from.context
+                            context = from.context,
+                            transcript = from.transcript
                         )
                         Transition(
                             State.Connecting(conversation),
@@ -717,6 +777,12 @@ class LiveConversationMachine(
                     else -> Transition(from)
                 }
                 is State.Active -> when (on) {
+                    is Event.FolderShared -> Transition(
+                        from,
+                        Effect.SendText(
+                            "I shared a folder for this conversation. Its file-tool shareId is ${on.shareIdentifier}."
+                        )
+                    )
                     Event.MicrophoneMuteToggled -> {
                         val conversation = from.conversation.copy(
                             microphoneMuted =
@@ -1628,6 +1694,15 @@ private val awsPromptStartJson =
               },
               {
                 "toolSpec": {
+                  "name": "${ConversationStorageMachine.ARTIFACT_TOOL_NAME}",
+                  "description": "Save text as an artifact for this conversation when the user asks for a file. The filename must not include a path. Wait for the save result before reporting success.",
+                  "inputSchema": {
+                    "json": "{\"type\":\"object\",\"properties\":{\"filename\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"filename\",\"content\"]}"
+                  }
+                }
+              },
+              {
+                "toolSpec": {
                   "name": "${SearchMachine.TOOL_NAME}",
                   "description": "${SearchMachine.TOOL_DESCRIPTION}",
                   "inputSchema": {
@@ -1697,7 +1772,7 @@ fun liveConversationActors(
     userId: String = "anonymous",
     transportPreference: LiveTransportPreference =
         LiveTransportPreference.Automatic,
-    conversationStore: ConversationStore? = null,
+    conversationStore: () -> ConversationStore? = { null },
     awsInputObserver: ((ByteArray) -> Unit)? = null
 ): LiveConversationMachine.Actors {
     val audioIo = lazy { LiveAudioIo(context) }
@@ -3382,14 +3457,24 @@ fun liveConversationActors(
                             val bytes =
                                 """
                                 {
-                                  "type": "input_text",
-                                  "text": $content
+                                  "type": "conversation.item.create",
+                                  "item": {
+                                    "type": "message",
+                                    "role": "user",
+                                    "content": [{"type": "input_text", "text": $content}]
+                                  }
                                 }
                                 """.trimIndent()
                                     .encodeToByteArray()
                             dataChannel.send(
                                 DataChannel.Buffer(
                                     ByteBuffer.wrap(bytes),
+                                    false
+                                )
+                            )
+                            dataChannel.send(
+                                DataChannel.Buffer(
+                                    ByteBuffer.wrap("""{"type":"response.create"}""".encodeToByteArray()),
                                     false
                                 )
                             )
@@ -3554,7 +3639,7 @@ fun liveConversationActors(
         flushPlayback = { audioIo.value.flushPlayback() },
         saveConversation = { conversation ->
             withContext(Dispatchers.IO) {
-                conversationStore?.save(conversation)
+                conversationStore()?.save(conversation)
             }
         },
         startBackgroundAudio = {
@@ -4018,11 +4103,12 @@ data class ConversationRecord(
     val provider: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val messages: List<ConversationMessage>
+    val messages: List<ConversationMessage>,
+    private val storedTitle: String? = null
 ) {
     val title: String
         get() {
-            val source =
+            val source = storedTitle?.takeIf { it.isNotBlank() && it != "Conversation" } ?:
                 messages.firstOrNull { it.role == "user" }?.text
                     ?: messages.firstOrNull()?.text
                     ?: "Conversation"
@@ -4176,16 +4262,45 @@ class DirectoryConversationStore(
                 it.userId == conversation.userId &&
                     it.id == conversation.id
             }
+
             if (existing != null &&
                 existing.updatedAt > conversation.updatedAt
             ) {
                 return
             }
-            val conversations = readAll().filterNot {
-                it.userId == conversation.userId &&
-                    it.id == conversation.id
-            } + conversation
-            replaceAll(conversations)
+            writeConversation(conversationsDirectory(), conversation)
+        }
+    }
+
+    internal suspend fun writeArtifact(conversation: ConversationRecord, filename: String, content: String): String {
+        val writeContext = currentCoroutineContext()
+        return synchronized(lock) {
+            writeContext.ensureActive()
+            if (!root.canRead() || !root.canWrite()) {
+                throw SecurityException("Reconnect the working folder to save the artifact.")
+            }
+            val conversationDirectory = writeConversation(conversationsDirectory(), conversation,
+                preserveExisting = true)
+            val artifactDirectory = conversationDirectory.findFile("artifacts")
+                ?: conversationDirectory.createDirectory("artifacts")
+                ?: error("Could not create the conversation's artifacts folder.")
+            check(artifactDirectory.isDirectory) { "The artifacts location is not a folder." }
+            check(artifactDirectory.findFile(filename) == null) { "An artifact named '$filename' already exists." }
+            val extension = filename.substringAfterLast('.', "").lowercase()
+            val mimeType = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                ?: "application/octet-stream"
+            writeContext.ensureActive()
+            val artifactFile = artifactDirectory.createFile(mimeType, filename)
+                ?: error("Could not create the artifact.")
+            try {
+                check(artifactFile.name == filename) { "The working folder could not preserve the artifact filename." }
+                writeText(artifactFile, content)
+                writeContext.ensureActive()
+            } catch (error: Exception) {
+                artifactFile.delete()
+                throw error
+            }
+            "artifacts/$filename"
         }
     }
 
@@ -4215,7 +4330,16 @@ class DirectoryConversationStore(
     override fun replaceAll(conversations: List<ConversationRecord>) {
         synchronized(lock) {
             val directory = conversationsDirectory()
-            directory.listFiles().forEach { it.delete() }
+            for (entry in directory.listFiles()) {
+                val metadata = entry.findFile(".agent-please")
+                    ?.findFile("metadata.json") ?: continue
+                val stored = json.decodeFromString<StoredConversationMetadata>(
+                    requireNotNull(readText(metadata))
+                )
+                if (conversations.none { it.userId == stored.userId && it.id == stored.id }) {
+                    check(entry.delete()) { "Could not remove '${stored.title}'." }
+                }
+            }
             conversations.forEach { writeConversation(directory, it) }
         }
     }
@@ -4241,21 +4365,15 @@ class DirectoryConversationStore(
                     StoredConversationMetadata
                 >(metadataText)
             }.getOrNull() ?: return@mapNotNull null
-            val messagesFile = entry.findFile(".agent-please")
-                ?.findFile("conversation.jsonl")
-            val messages = messagesFile?.let(::readText)
-                ?.lineSequence()
-                ?.mapNotNull { line ->
-                    if (line.isBlank()) {
-                        null
-                    } else {
-                        runCatching {
-                            json.decodeFromString<
-                                StoredConversationMessage
-                            >(line)
-                        }.getOrNull()
-                    }
+            val metadataDirectory = entry.findFile(".agent-please")
+            val messagesFile = metadataDirectory?.findFile("conversation.jsonl")
+                ?: metadataDirectory?.listFiles()?.singleOrNull {
+                    it.name?.startsWith("conversation.jsonl.") == true
                 }
+            val messages = messagesFile?.let { requireNotNull(readText(it)) }
+                ?.split(Regex("\\r?\\n(?=\\{)"))
+                ?.filter { it.isNotBlank() }
+                ?.map { json.decodeFromString<StoredConversationMessage>(it) }
                 ?.map {
                     ConversationMessage(
                         role = it.role,
@@ -4264,21 +4382,26 @@ class DirectoryConversationStore(
                 }
                 ?.toList()
                 ?: emptyList()
+            check(messages.size == stored.messageCount) {
+                "The transcript for '${stored.title}' is incomplete."
+            }
             ConversationRecord(
                 id = stored.id,
                 userId = stored.userId,
                 provider = stored.provider,
                 createdAt = stored.createdAt,
                 updatedAt = stored.updatedAt,
-                messages = messages
+                messages = messages,
+                storedTitle = stored.title
             )
         }
     }
 
     private fun writeConversation(
         directory: DocumentFile,
-        conversation: ConversationRecord
-    ) {
+        conversation: ConversationRecord,
+        preserveExisting: Boolean = false
+    ): DocumentFile {
         val timestamp = java.text.SimpleDateFormat(
             "yyyyMMddHHmmss",
             java.util.Locale.US
@@ -4294,7 +4417,13 @@ class DirectoryConversationStore(
         val baseName = "$timestamp-$slug"
         var name = baseName
         var suffix = 2
-        var target = directory.findFile(name)
+        var target = directory.listFiles().firstOrNull { entry ->
+            val metadata = entry.findFile(".agent-please")?.findFile("metadata.json")
+            val stored = metadata?.let(::readText)?.let {
+                json.decodeFromString<StoredConversationMetadata>(it)
+            }
+            stored?.id == conversation.id && stored.userId == conversation.userId
+        } ?: directory.findFile(name)
         while (target != null) {
             val metadata = target.findFile(".agent-please")
                 ?.findFile("metadata.json")
@@ -4306,6 +4435,7 @@ class DirectoryConversationStore(
             if (stored?.id == conversation.id &&
                 stored.userId == conversation.userId
             ) {
+                if (preserveExisting) return target
                 break
             }
             name = "$baseName-$suffix"
@@ -4329,14 +4459,13 @@ class DirectoryConversationStore(
         )
         metadataDirectory.findFile("metadata.json")
             ?.delete()
-        metadataDirectory.createFile(
+        val metadataFile = metadataDirectory.createFile(
             "application/json",
             "metadata.json"
-        )?.let { file ->
-            writeText(file, json.encodeToString(metadata))
-        }
+        ) ?: error("Could not create conversation metadata.")
+        writeText(metadataFile, json.encodeToString(metadata))
         val log = conversation.messages.joinToString("\n") {
-            json.encodeToString(
+            Json.encodeToString(
                 StoredConversationMessage(
                     role = it.role,
                     text = it.text
@@ -4345,12 +4474,12 @@ class DirectoryConversationStore(
         }
         metadataDirectory.findFile("conversation.jsonl")
             ?.delete()
-        metadataDirectory.createFile(
-            "application/jsonl",
+        val messagesFile = metadataDirectory.createFile(
+            "application/octet-stream",
             "conversation.jsonl"
-        )?.let { file ->
-            writeText(file, if (log.isEmpty()) "" else "$log\n")
-        }
+        ) ?: error("Could not create the conversation transcript.")
+        writeText(messagesFile, if (log.isEmpty()) "" else "$log\n")
+        return targetDirectory
     }
 
     private fun readText(file: DocumentFile): String? =
@@ -4361,9 +4490,9 @@ class DirectoryConversationStore(
         }
 
     private fun writeText(file: DocumentFile, value: String) {
-        currentContentResolver?.openOutputStream(file.uri, "wt")
-            ?.bufferedWriter()
-            ?.use { it.write(value) }
+        val stream = currentContentResolver?.openOutputStream(file.uri, "wt")
+            ?: error("Could not open '${file.name}' for writing.")
+        stream.bufferedWriter().use { it.write(value) }
     }
 
     companion object {
@@ -4543,20 +4672,18 @@ class ConversationHistoryMachine(
 }
 
 fun liveConversationHistoryActors(
-    context: Context,
     userId: String,
-    store: ConversationStore =
-        ManagedConversationStore(context.applicationContext)
+    store: ConversationStore?
 ): ConversationHistoryMachine.Actors {
     return ConversationHistoryMachine.Actors(
         list = {
             withContext(Dispatchers.IO) {
-                store.list(userId)
+                checkNotNull(store) { "Conversation storage is unavailable." }.list(userId)
             }
         },
         delete = { conversationId ->
             withContext(Dispatchers.IO) {
-                store.delete(userId, conversationId)
+                checkNotNull(store) { "Conversation storage is unavailable." }.delete(userId, conversationId)
             }
         }
     )
@@ -4702,7 +4829,7 @@ class LiveConversationCoordinator(
                                 machine,
                                 machine.state.value.conversationID()
                             ),
-                            effects = listOf(Effect.Observe(machine)),
+                            effects = listOf(Effect.Observe(machine), Effect.Start(machine)),
                             presentation = Presentation(
                                 machine,
                                 Destination.Continuation(
@@ -4753,7 +4880,8 @@ class LiveConversationCoordinator(
                                 effects = listOf(
                                     Effect.End(from.machine),
                                     Effect.Dispose(from.machine),
-                                    Effect.Observe(machine)
+                                    Effect.Observe(machine),
+                                    Effect.Start(machine)
                                 ),
                                 presentation = Presentation(
                                     machine,
@@ -4813,7 +4941,7 @@ class LiveConversationCoordinator(
                                 machine,
                                 machine.state.value.conversationID()
                             ),
-                            effects = listOf(Effect.Observe(machine)),
+                            effects = listOf(Effect.Observe(machine), Effect.Start(machine)),
                             presentation = Presentation(
                                 machine,
                                 Destination.Continuation(

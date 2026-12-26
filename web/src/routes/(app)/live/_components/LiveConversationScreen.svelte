@@ -7,26 +7,29 @@
   import { getContext, tick, untrack } from 'svelte';
   import { derived, get } from 'svelte/store';
   import type { SnapshotFrom } from 'xstate';
-  import ActionButton from '../../lib/shared-components/atoms/ActionButton.svelte';
-  import AgentPFace from '../../lib/shared-components/atoms/AgentPFace.svelte';
+  import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
+  import AgentPFace from '#lib/shared-components/atoms/AgentPFace.svelte';
   import {
     browserLiveConversationPorts,
+    conversationRecordFromContext,
     liveConversationContextKey,
     liveConversationMachine,
     unlockSharedAudioContext,
     type LiveConversationCoordinatorController,
     type LiveConversationEvent,
     type LiveConversationPorts
-  } from './LiveConversationMachine.js';
-  import { FEEDBACK_TOOL_NAME } from './feedbackTool.js';
+  } from '#lib/LiveConversationMachine.js';
+  import { FEEDBACK_TOOL_NAME } from '#lib/feedbackTool.js';
   import { feedbackMachine } from './FeedbackMachine.js';
   import FeedbackDialog from './FeedbackDialog.svelte';
   import {
     folderSharingContextKey,
     folderSharingMachine,
     type FolderSharingController
-  } from './FolderSharingMachine.js';
-  import { isFileToolName } from './fileTools.js';
+  } from '#lib/FolderSharingMachine.js';
+  import { isFileToolName } from '#lib/fileTools.js';
+  import { artifactSavingMachine } from './ArtifactSavingMachine.js';
+  import { conversationStorageContextKey, type ConversationStorageController } from '#lib/ConversationStorageMachine.js';
 
   type LiveConversationScreenProps = {
     userId: string;
@@ -54,6 +57,9 @@
     );
   const localFolderSharing = useActorRef(folderSharingMachine, {
     input: {
+      onFolderShared: (shareIdentifier) => {
+        send({ type: 'folder.shared', shareIdentifier });
+      },
       onToolResponse: (response) => {
         $snapshot.context.conversationActor?.send({
           type: 'sendToolResponse',
@@ -111,9 +117,27 @@
     }
   };
   let startContext = $state(untrack(() => initialContext));
+  const storage = getContext<ConversationStorageController | undefined>(conversationStorageContextKey);
+  const supportsWorkingFolder = typeof Reflect.get(globalThis, 'showDirectoryPicker') === 'function';
+  const { snapshot: artifactSnapshot, send: sendArtifact } = useMachine(artifactSavingMachine, {
+    input: {
+      storage: storage?.actor,
+      respond: (response) => send({ type: 'tool.responseSubmitted', response })
+    }
+  });
+
+  $effect(() => {
+    if ($snapshot.matches('ended') || $snapshot.matches('failed') || $snapshot.matches('idle')) {
+      sendArtifact({ type: 'ended' });
+    }
+  });
 
   function startConversation() {
     unlockSharedAudioContext();
+    if ($snapshot.matches('ended')) {
+      send({ type: 'conversation.resume' });
+      return;
+    }
     if (providedConversation) {
       const coordinatorSnapshot = get(
         providedConversation.snapshot
@@ -193,6 +217,8 @@
           }
         }
       });
+    } else if (call.name === 'save_artifact') {
+      sendArtifact({ type: 'requested', call, record: conversationRecordFromContext($snapshot.context, $snapshot.context.transcripts) });
     } else if (isFileToolName(call.name)) {
       folderSharing.send({
         type: 'tool.callReceived',
@@ -351,15 +377,26 @@
   </div>
 
   <div class="conversation-controls">
+    {#if $artifactSnapshot.matches('awaitingFolder') && $artifactSnapshot.context.request}
+      <section aria-label="Working folder access">
+        <p>Choose a working folder to save {$artifactSnapshot.context.request.filename}. Agent Please will also use this folder to store your conversations.</p>
+        {#if storage && supportsWorkingFolder}
+          <button type="button" onclick={() => sendArtifact({ type: 'chooseFolder' })}>Choose or reconnect folder</button>
+        {:else}
+          <a download={$artifactSnapshot.context.request.filename} href={`data:text/plain;charset=utf-8,${encodeURIComponent($artifactSnapshot.context.request.content)}`} onclick={() => sendArtifact({ type: 'declined' })}>Download instead</a>
+        {/if}
+        <button type="button" onclick={() => sendArtifact({ type: 'declined' })}>Not now</button>
+      </section>
+    {/if}
     {#if $snapshot.matches('idle') || $snapshot.matches('failed') || $snapshot.matches('ended')}
       <div class="controls">
         <ActionButton
-          text={$snapshot.matches('failed') ? 'Retry' : 'Start'}
+          text={$snapshot.matches('failed') ? 'Retry' : $snapshot.matches('ended') ? 'Continue' : 'Start'}
           icon={$snapshot.matches('failed') ? 'refresh' : 'play'}
           label={$snapshot.matches('failed')
             ? 'Try again'
             : $snapshot.matches('ended')
-              ? 'Start a new conversation'
+              ? 'Continue conversation'
               : 'Start conversation'}
           variant="primary"
           disabled={!interactive}

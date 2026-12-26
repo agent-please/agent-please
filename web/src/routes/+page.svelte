@@ -1,7 +1,6 @@
 <script lang="ts">
   import { useMachine } from "@xstate/svelte";
   import { getContext, untrack } from "svelte";
-  import brandMark from "#lib/assets/agent-please-mark.svg";
   import { agentPArt } from "#lib/agentPArt.js";
   import AppShell from "#lib/shared-components/organisms/AppShell.svelte";
   import MarketingShell from "#lib/shared-components/organisms/MarketingShell.svelte";
@@ -14,37 +13,17 @@
     marketingSite,
   } from "#lib/marketingContent.js";
   import CreditsCounter from "./_components/CreditsCounter.svelte";
-  import { homeSessionMachine } from "./_components/HomeSessionMachine.js";
   import { conversationHistoryMachine } from "./(app)/conversations/ConversationHistoryMachine.js";
   import {
     conversationStorageContextKey,
     type ConversationStorageController,
-  } from "./_components/ConversationStorageMachine.js";
+  } from "#lib/ConversationStorageMachine.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
 
-  const { snapshot, send } = useMachine(homeSessionMachine, {
-    input: untrack(() => ({
-      user: data.user ?? {
-        id: "signed-out",
-        name: "signed-out",
-        displayName: "Agent Please user",
-      },
-    })),
-  });
-  const currentUser = $derived($snapshot.context.user);
-  const isSigningOut = $derived($snapshot.matches("signingOut"));
-  const isSignedOut = $derived($snapshot.matches("signedOut"));
-  const currentError = $derived(
-    $snapshot.context.errorMessage ?? data.loadErrorMessage,
-  );
-  const showHome = $derived(data.authenticated && !isSignedOut);
-  const showSignedOut = $derived(isSignedOut);
-  const currentState = $derived(
-    isSigningOut ? "signingOut" : isSignedOut ? "signedOut" : "ready",
-  );
-  const isBusy = $derived(isSigningOut);
+  const currentUser = $derived(data.user);
+  const currentError = $derived(data.loadErrorMessage);
   const storage =
     getContext<ConversationStorageController>(
       conversationStorageContextKey,
@@ -92,12 +71,12 @@
 </script>
 
 <svelte:head>
-  {#if showHome || showSignedOut}
+  {#if data.authenticated && currentUser}
     <title>Agent Please</title>
   {/if}
 </svelte:head>
 
-{#if showHome}
+{#if data.authenticated && currentUser}
   <AppShell user={currentUser}>
     <section class="home-hero" aria-labelledby="home-heading">
       <div>
@@ -107,7 +86,7 @@
         </div>
         <h1 id="home-heading">Welcome, {currentUser.displayName}</h1>
         <p class="description">
-          Start a conversation, link another device, or manage this session.
+          Start a conversation or pick up where you left off.
         </p>
         {#if currentError}
           <p class="error-message" role="alert">{currentError}</p>
@@ -133,32 +112,13 @@
         <a class="primary-link" href="/live">Start live conversation</a>
       </section>
 
-      <section class="action-card" aria-labelledby="device-heading">
-        <p class="card-eyebrow">Devices</p>
-        <h2 id="device-heading">Link a device</h2>
-        <p>
-          Add a phone, tablet, or another browser to this account with a
-          one-time code.
-        </p>
-        <a class="secondary-link" href="/link-device">Add a device</a>
-      </section>
-
       <section
         class="account-card"
         aria-labelledby="account-heading"
-        aria-busy={isBusy}
       >
         <h2 id="account-heading">Account</h2>
         <p class="account-name">{currentUser.displayName}</p>
         <p class="account-note">Signed in with your passkey.</p>
-        <button
-          type="button"
-          class="secondary-button"
-          disabled={isBusy}
-          onclick={() => send({ type: "signout.requested" })}
-        >
-          {isSigningOut ? "Signing out…" : "Sign out"}
-        </button>
       </section>
     </div>
 
@@ -193,29 +153,6 @@
       {/if}
     </section>
   </AppShell>
-{:else if showSignedOut}
-  <main class="landing-shell">
-    <section class="landing-panel" aria-labelledby="signed-out-heading">
-      <div class="landing-copy">
-        <div class="brand-lockup">
-          <img class="brand-mark" src={brandMark} alt="" />
-          <p class="eyebrow">Agent Please</p>
-        </div>
-        <h1 id="signed-out-heading">Signed out</h1>
-        <p class="description">Your session has ended on this device.</p>
-        <div class="actions">
-          <a class="primary-link" href="/login">Sign in again</a>
-        </div>
-      </div>
-      <img
-        class="agent-p-hero"
-        src={agentPArt.welcome.src}
-        width="176"
-        height="176"
-        alt={agentPArt.welcome.alt}
-      />
-    </section>
-  </main>
 {:else}
   <SeoHead
     title={marketingSite.title}
@@ -466,42 +403,6 @@
     scroll-margin-top: 8rem;
   }
 
-  .landing-shell {
-    min-height: 100vh;
-    display: grid;
-    place-items: center;
-    padding: 2rem 1.25rem;
-  }
-
-  .landing-panel {
-    display: grid;
-    gap: 2rem;
-    align-items: center;
-    width: min(100%, 64rem);
-    padding: clamp(1.5rem, 5vw, 3.5rem);
-    border: 1px solid var(--border-color);
-    border-radius: 1.5rem;
-    background: var(--card-background);
-    box-shadow: 0 1.5rem 4rem var(--shadow-color);
-  }
-
-  .landing-copy {
-    min-width: 0;
-  }
-
-  .brand-lockup {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .brand-mark {
-    width: 2rem;
-    height: 2rem;
-    border-radius: 0.6rem;
-  }
-
   .eyebrow,
   .card-eyebrow {
     margin: 0;
@@ -742,9 +643,7 @@
     color: var(--accent-color);
   }
 
-  .action-card .primary-link,
-  .action-card .secondary-link,
-  .account-card .secondary-button {
+  .action-card .primary-link {
     align-self: flex-start;
     margin-top: auto;
   }
@@ -760,44 +659,7 @@
     margin: 0.25rem 0 1.5rem;
   }
 
-  button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 2.875rem;
-    padding: 0.75rem 1.25rem;
-    border: 0;
-    border-radius: 999px;
-    background: var(--accent-color);
-    color: var(--accent-text-color);
-    font: inherit;
-    font-weight: 700;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
-  .secondary-button {
-    border: 1px solid var(--border-color);
-    background: transparent;
-    color: var(--accent-color);
-  }
-
-  button:disabled {
-    cursor: not-allowed;
-    opacity: 0.6;
-  }
-
-  button:focus-visible {
-    outline: 3px solid var(--focus-color);
-    outline-offset: 3px;
-  }
-
   @media (min-width: 48rem) {
-    .landing-panel {
-      grid-template-columns: minmax(0, 1.2fr) minmax(12rem, 0.8fr);
-      padding: clamp(2rem, 5vw, 4rem);
-    }
-
     .home-hero {
       grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.4fr);
     }

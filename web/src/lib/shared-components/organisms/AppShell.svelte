@@ -15,7 +15,6 @@
     { href: '/', label: 'Home' },
     { href: '/live', label: 'Live conversation' },
     { href: '/conversations', label: 'History' },
-    { href: '/link-device', label: 'Link a device' },
     { href: '/settings', label: 'Settings' }
   ];
 </script>

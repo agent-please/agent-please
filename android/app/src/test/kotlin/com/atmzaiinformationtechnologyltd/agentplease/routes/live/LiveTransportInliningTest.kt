@@ -184,6 +184,15 @@ class LiveTransportInliningTest {
             ?.content
         val schema = Json.parseToJsonElement(schemaJSON ?: "{}").jsonObject
         assertEquals("object", schema["type"]?.jsonPrimitive?.content)
+        val artifactTool = promptStart?.get("toolConfiguration")?.jsonObject
+            ?.get("tools")?.jsonArray.orEmpty().map { it.jsonObject.getValue("toolSpec").jsonObject }
+            .single { it["name"]?.jsonPrimitive?.content == "save_artifact" }
+        val artifactSchema = Json.parseToJsonElement(
+            artifactTool.getValue("inputSchema").jsonObject.getValue("json").jsonPrimitive.content
+        ).jsonObject
+        assertEquals(listOf("filename", "content"), artifactSchema.getValue("required").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(mapOf("filename" to "string", "content" to "string"),
+            artifactSchema.getValue("properties").jsonObject.mapValues { it.value.jsonObject.getValue("type").jsonPrimitive.content })
         val audioConfiguration = Json.parseToJsonElement(
             observed.first { it.contains("\"audioInputConfiguration\"") }
         ).jsonObject["event"]

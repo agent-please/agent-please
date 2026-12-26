@@ -1,12 +1,12 @@
 <script lang="ts">
-  import DeviceEnrollmentScreen from '../_components/DeviceEnrollmentScreen.svelte';
-  import LiveConversationScreen from '../_components/LiveConversationScreen.svelte';
+  import DeviceEnrollmentScreen from '../(app)/link-device/_components/DeviceEnrollmentScreen.svelte';
+  import LiveConversationScreen from '../(app)/live/_components/LiveConversationScreen.svelte';
   import {
     createInitialLiveConversationContext,
     liveConversationMachine,
     type LiveConversationContext
-  } from '../_components/LiveConversationMachine.js';
-  import type { LiveConversationPorts } from '../_components/LiveConversationMachine.js';
+  } from '#lib/LiveConversationMachine.js';
+  import type { LiveConversationPorts } from '#lib/LiveConversationMachine.js';
   import AuthLayout from '../(auth)/+layout.svelte';
   import HomePage from '../+page.svelte';
   import AppShell from '#lib/shared-components/organisms/AppShell.svelte';

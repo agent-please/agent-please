@@ -5,7 +5,7 @@ import {
   type FeedbackKind,
   type FeedbackToolCall,
   type FeedbackToolResponse
-} from './feedbackTool.js';
+} from '#lib/feedbackTool.js';
 
 export type FeedbackInput = {
   userId: string;

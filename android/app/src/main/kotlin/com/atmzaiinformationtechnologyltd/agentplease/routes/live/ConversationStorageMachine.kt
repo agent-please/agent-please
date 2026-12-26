@@ -2,12 +2,19 @@ package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 class ConversationStorageMachine(
     private val scope: CoroutineScope,
@@ -58,6 +65,14 @@ class ConversationStorageMachine(
             val store: ConversationStore
         ) : Event
         data class ManagedResetFailed(val message: String) : Event
+        data class ArtifactRequested(val call: LiveToolCall, val conversation: ConversationRecord,
+            val respond: (LiveToolResponse) -> Unit) : Event
+        data object ArtifactPickerRequested : Event
+        data object ArtifactPickerUnavailable : Event
+        data class ArtifactFolderSelected(val uri: String?) : Event
+        data object ArtifactDeclined : Event
+        data class ArtifactConversationEnded(val conversationIdentifier: String) : Event
+        data class ArtifactCompleted(val request: ArtifactRequest, val outcome: ArtifactOutcome) : Event
     }
 
     sealed interface Effect {
@@ -66,6 +81,44 @@ class ConversationStorageMachine(
         data class RequestPermission(val name: String) : Effect
         data object MigrateToManaged : Effect
         data object ResetManaged : Effect
+        data class WriteArtifact(val request: ArtifactRequest, val store: ConversationStore) : Effect
+        data class ResolveArtifact(val request: ArtifactRequest, val outcome: ArtifactOutcome) : Effect
+        data class ResolveArtifactCall(val call: LiveToolCall, val respond: (LiveToolResponse) -> Unit,
+            val outcome: ArtifactOutcome) : Effect
+        data object StopArtifact : Effect
+    }
+
+    data class ArtifactRequest(
+        val call: LiveToolCall,
+        val conversation: ConversationRecord,
+        val filename: String,
+        val content: String,
+        val respond: (LiveToolResponse) -> Unit
+    )
+
+    sealed interface ArtifactState {
+        data object Idle : ArtifactState
+        data class WaitingForStorage(val request: ArtifactRequest) : ArtifactState
+        data class NeedsFolder(val request: ArtifactRequest, val reconnect: Boolean) : ArtifactState
+        data class Picking(val request: ArtifactRequest) : ArtifactState
+        data object AbandonedPicker : ArtifactState
+        data class Migrating(val request: ArtifactRequest) : ArtifactState
+        data class Writing(val request: ArtifactRequest) : ArtifactState
+    }
+
+    sealed interface ArtifactOutcome {
+        data class Saved(val path: String) : ArtifactOutcome
+        data object Cancelled : ArtifactOutcome
+        data class Failed(val message: String) : ArtifactOutcome
+        data object PermissionLost : ArtifactOutcome
+
+        val responseJson: String
+            get() = when (this) {
+                is Saved -> """{"status":"saved","path":${JsonPrimitive(path)}}"""
+                Cancelled -> """{"status":"cancelled"}"""
+                is Failed -> """{"status":"error","error":${JsonPrimitive(message)}}"""
+                PermissionLost -> error("Permission loss requires a new folder grant.")
+            }
     }
 
     data class StorageLocation(
@@ -76,7 +129,8 @@ class ConversationStorageMachine(
         val state: State,
         val location: StorageLocation?,
         val activeStore: ConversationStore?,
-        val errorMessage: String?
+        val errorMessage: String?,
+        val artifact: ArtifactState = ArtifactState.Idle
     )
 
     data class Transition(
@@ -92,13 +146,17 @@ class ConversationStorageMachine(
         val clearWorkingDirectory: suspend () -> Unit,
         val createManagedStore: suspend () -> ConversationStore,
         val createDirectoryStore: suspend (String) -> ConversationStore,
-        val requestPermission: suspend (String) -> Boolean
+        val readWorkingDirectoryName: suspend (String) -> String?,
+        val requestPermission: suspend (String) -> Boolean,
+        val writeArtifact: suspend (ConversationStore, ConversationRecord, String, String) -> String =
+            { _, _, _, _ -> error("Artifact storage is unavailable.") }
     )
 
     private val _state = MutableStateFlow(
         Snapshot(initialState, null, null, null)
     )
     val state: StateFlow<Snapshot> = _state.asStateFlow()
+    private var artifactJob: Job? = null
 
     val errorMessage: String?
         get() = _state.value.errorMessage
@@ -110,6 +168,43 @@ class ConversationStorageMachine(
     }
 
     private fun run(effect: Effect) {
+        when (effect) {
+            is Effect.WriteArtifact -> {
+                artifactJob = scope.launch {
+                    val outcome = try {
+                        ArtifactOutcome.Saved(actors.writeArtifact(
+                            effect.store, effect.request.conversation,
+                            effect.request.filename, effect.request.content
+                        ))
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: SecurityException) {
+                        ArtifactOutcome.PermissionLost
+                    } catch (error: Exception) {
+                        ArtifactOutcome.Failed(error.message ?: "Could not save the artifact.")
+                    }
+                    artifactJob = null
+                    send(Event.ArtifactCompleted(effect.request, outcome))
+                }
+                return
+            }
+            is Effect.ResolveArtifact -> {
+                val call = effect.request.call
+                effect.request.respond(LiveToolResponse(call.name, call.callId, call.contentId, effect.outcome.responseJson))
+                return
+            }
+            is Effect.ResolveArtifactCall -> {
+                val call = effect.call
+                effect.respond(LiveToolResponse(call.name, call.callId, call.contentId, effect.outcome.responseJson))
+                return
+            }
+            Effect.StopArtifact -> {
+                artifactJob?.cancel()
+                artifactJob = null
+                return
+            }
+            else -> Unit
+        }
         scope.launch {
             when (effect) {
                 Effect.Restore -> {
@@ -123,22 +218,27 @@ class ConversationStorageMachine(
                         )
                     } else {
                         val uri = actors.loadWorkingDirectory()
-                        val store = if (uri != null &&
+                        if (uri != null &&
                             actors.requestPermission(uri)
                         ) {
-                            actors.createDirectoryStore(uri)
+                            val store = actors.createDirectoryStore(uri)
+                            val refreshedLocation = StorageLocation(
+                                actors.readWorkingDirectoryName(uri) ?: "Working folder"
+                            )
+                            if (refreshedLocation != location) {
+                                actors.saveLocation(refreshedLocation)
+                            }
+                            send(Event.RestoreCompleted(refreshedLocation, store))
                         } else {
-                            null
+                            send(Event.RestoreCompleted(location, null))
                         }
-                        send(
-                            Event.RestoreCompleted(location, store)
-                        )
                     }
                 }
                 is Effect.MigrateToWorkingDirectory -> {
-                    val source = actors.createManagedStore()
-                    val target = actors.createDirectoryStore(effect.uri)
                     try {
+                        check(actors.requestPermission(effect.uri)) { "Read and write access is required." }
+                        val source = actors.createManagedStore()
+                        val target = actors.createDirectoryStore(effect.uri)
                         val sourceRecords = source.exportAll()
                         val targetRecords = target.exportAll()
                         val merged = LinkedHashMap<String, ConversationRecord>()
@@ -156,12 +256,15 @@ class ConversationStorageMachine(
                         }
                         val records = merged.values.toList()
                         target.replaceAll(records)
-                        if (target.exportAll().size != records.size) {
+                        val restoredRecords = target.exportAll().associateBy { it.userId to it.id }
+                        if (restoredRecords.size != records.size || records.any { record ->
+                            restoredRecords[record.userId to record.id]?.messages != record.messages
+                        }) {
                             error("The working folder could not be verified.")
                         }
                         actors.saveWorkingDirectory(effect.uri)
-                        val name = effect.uri.substringAfterLast('/')
-                            .ifEmpty { "Working folder" }
+                        val name = actors.readWorkingDirectoryName(effect.uri)
+                            ?: "Working folder"
                         actors.saveLocation(StorageLocation(name))
                         source.replaceAll(emptyList())
                         send(
@@ -170,7 +273,9 @@ class ConversationStorageMachine(
                                 target
                             )
                         )
-                    } catch (error: Throwable) {
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
                         send(
                             Event.WorkingDirectoryMigrationFailed(
                                 error.message ?: error.toString()
@@ -181,9 +286,11 @@ class ConversationStorageMachine(
                 is Effect.RequestPermission -> {
                     val uri = actors.loadWorkingDirectory()
                     if (uri != null && actors.requestPermission(uri)) {
+                        val name = actors.readWorkingDirectoryName(uri) ?: "Working folder"
+                        actors.saveLocation(StorageLocation(name))
                         send(
                             Event.PermissionCompleted(
-                                effect.name,
+                                name,
                                 actors.createDirectoryStore(uri)
                             )
                         )
@@ -255,6 +362,8 @@ class ConversationStorageMachine(
     }
 
     companion object {
+        const val ARTIFACT_TOOL_NAME = "save_artifact"
+
         fun transition(snapshot: Snapshot, event: Event): Transition {
             var next = snapshot
             var effect: Effect? = null
@@ -313,12 +422,12 @@ class ConversationStorageMachine(
                     )
                 }
                 is Event.WorkingDirectoryMigrationFailed -> {
-                    next = next.copy(
-                        state = State.Managed,
-                        location = null,
-                        activeStore = null,
-                        errorMessage = event.message
-                    )
+                    val location = next.location
+                    next = next.copy(state = when {
+                        location == null -> State.Managed
+                        next.activeStore == null -> State.PermissionRequired(location.name)
+                        else -> State.WorkingDirectory(location.name)
+                    }, errorMessage = event.message)
                 }
                 Event.WorkingDirectoryPermissionRequested -> {
                     val name = when (val state = next.state) {
@@ -411,6 +520,114 @@ class ConversationStorageMachine(
                         errorMessage = event.message
                     )
                 }
+                is Event.ArtifactRequested -> {
+                    val arguments = event.call.arguments()
+                    val filename = (arguments?.get("filename") as? JsonPrimitive)
+                        ?.takeIf { it.isString }?.contentOrNull
+                    val content = (arguments?.get("content") as? JsonPrimitive)
+                        ?.takeIf { it.isString }?.contentOrNull
+                    if (filename == null || filename.isBlank() || filename == "." || filename == ".." ||
+                        filename.any { it == '/' || it == '\\' || it == ':' || it.isISOControl() } || content == null
+                    ) {
+                        effect = Effect.ResolveArtifactCall(event.call, event.respond,
+                            ArtifactOutcome.Failed("Provide a filename without a path and text content."))
+                    } else if (next.artifact != ArtifactState.Idle) {
+                        effect = Effect.ResolveArtifactCall(event.call, event.respond,
+                            ArtifactOutcome.Failed("Another artifact save is already in progress."))
+                    } else {
+                        next = next.copy(artifact = ArtifactState.WaitingForStorage(
+                            ArtifactRequest(event.call, event.conversation, filename, content, event.respond)
+                        ))
+                    }
+                }
+                Event.ArtifactPickerRequested -> {
+                    val prompt = next.artifact as? ArtifactState.NeedsFolder
+                    if (prompt != null) next = next.copy(artifact = ArtifactState.Picking(prompt.request))
+                }
+                Event.ArtifactPickerUnavailable -> {
+                    val picking = next.artifact as? ArtifactState.Picking
+                    if (picking != null) {
+                        next = next.copy(artifact = ArtifactState.Idle)
+                        effect = Effect.ResolveArtifact(picking.request,
+                            ArtifactOutcome.Failed("The Android folder picker is unavailable."))
+                    }
+                }
+                is Event.ArtifactFolderSelected -> when (val artifact = next.artifact) {
+                    is ArtifactState.Picking -> {
+                        if (event.uri == null) {
+                            next = next.copy(artifact = ArtifactState.Idle)
+                            effect = Effect.ResolveArtifact(artifact.request, ArtifactOutcome.Cancelled)
+                        } else {
+                            next = next.copy(state = State.MigratingToWorkingDirectory,
+                                artifact = ArtifactState.Migrating(artifact.request))
+                            effect = Effect.MigrateToWorkingDirectory(event.uri)
+                        }
+                    }
+                    ArtifactState.AbandonedPicker -> next = next.copy(artifact = ArtifactState.Idle)
+                    else -> Unit
+                }
+                Event.ArtifactDeclined -> {
+                    val prompt = next.artifact as? ArtifactState.NeedsFolder
+                    if (prompt != null) {
+                        next = next.copy(artifact = ArtifactState.Idle)
+                        effect = Effect.ResolveArtifact(prompt.request, ArtifactOutcome.Cancelled)
+                    }
+                }
+                is Event.ArtifactConversationEnded -> {
+                    val artifact = next.artifact
+                    val request = when (artifact) {
+                        is ArtifactState.WaitingForStorage -> artifact.request
+                        is ArtifactState.NeedsFolder -> artifact.request
+                        is ArtifactState.Picking -> artifact.request
+                        is ArtifactState.Migrating -> artifact.request
+                        is ArtifactState.Writing -> artifact.request
+                        ArtifactState.Idle, ArtifactState.AbandonedPicker -> null
+                    }
+                    if (request?.conversation?.id == event.conversationIdentifier) {
+                        next = next.copy(artifact = if (artifact is ArtifactState.Picking)
+                            ArtifactState.AbandonedPicker else ArtifactState.Idle)
+                        if (artifact is ArtifactState.Writing) effect = Effect.StopArtifact
+                    }
+                }
+                is Event.ArtifactCompleted -> {
+                    val writing = next.artifact as? ArtifactState.Writing
+                    if (writing?.request === event.request) {
+                        if (event.outcome == ArtifactOutcome.PermissionLost) {
+                            next = next.copy(
+                                state = State.PermissionRequired(next.location?.name ?: "Working folder"),
+                                activeStore = null,
+                                artifact = ArtifactState.NeedsFolder(event.request, reconnect = true)
+                            )
+                        } else {
+                            next = next.copy(artifact = ArtifactState.Idle)
+                            effect = Effect.ResolveArtifact(event.request, event.outcome)
+                        }
+                    }
+                }
+            }
+            val pending = when (val artifact = next.artifact) {
+                is ArtifactState.WaitingForStorage -> artifact.request
+                is ArtifactState.Migrating -> artifact.request.takeIf {
+                    event is Event.WorkingDirectoryMigrationCompleted || event is Event.WorkingDirectoryMigrationFailed
+                }
+                else -> null
+            }
+            if (pending != null && effect == null) {
+                when {
+                    event is Event.WorkingDirectoryMigrationFailed -> {
+                        next = next.copy(artifact = ArtifactState.Idle)
+                        effect = Effect.ResolveArtifact(pending, ArtifactOutcome.Failed(event.message))
+                    }
+                    next.state is State.WorkingDirectory && next.activeStore != null -> {
+                        effect = Effect.WriteArtifact(pending, requireNotNull(next.activeStore))
+                        next = next.copy(artifact = ArtifactState.Writing(pending))
+                    }
+                    next.state is State.Managed || next.state is State.PermissionRequired -> {
+                        next = next.copy(artifact = ArtifactState.NeedsFolder(
+                            pending, reconnect = next.state is State.PermissionRequired
+                        ))
+                    }
+                }
             }
             return Transition(next, effect)
         }
@@ -462,6 +679,15 @@ fun liveConversationStorageActors(
             )
             DirectoryConversationStore(root)
         },
+        readWorkingDirectoryName = { uri ->
+            DocumentFile.fromTreeUri(context, Uri.parse(uri))
+                ?.name?.takeIf { it.isNotBlank() }
+                .also { name ->
+                    if (name == null) {
+                        Log.w("ConversationStorage", "The document provider did not return a folder name.")
+                    }
+                }
+        },
         requestPermission = { uri ->
             val parsedUri = Uri.parse(uri)
             val persisted = context.contentResolver
@@ -483,6 +709,12 @@ fun liveConversationStorageActors(
                 } catch (_: SecurityException) {
                     false
                 }
+            }
+        },
+        writeArtifact = { store, conversation, filename, content ->
+            withContext(Dispatchers.IO) {
+                checkNotNull(store as? DirectoryConversationStore) { "The working folder is unavailable." }
+                    .writeArtifact(conversation, filename, content)
             }
         }
     )

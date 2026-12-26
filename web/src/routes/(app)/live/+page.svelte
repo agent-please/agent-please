@@ -1,6 +1,6 @@
 <script lang="ts">
   import { browser } from '$app/env';
-  import LiveConversationScreen from '../../_components/LiveConversationScreen.svelte';
+  import LiveConversationScreen from './_components/LiveConversationScreen.svelte';
   import {
     continuationContextStorageKey,
     continuationConversationIDStorageKey

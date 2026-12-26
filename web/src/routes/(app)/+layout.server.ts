@@ -2,7 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { AGENT_PLEASE_AUTH_API_URL } from '$app/env/private';
 import { createActor, waitFor } from 'xstate';
 import type { LayoutServerLoad } from './$types';
-import { homePageLoadMachine } from '../_components/HomePageLoadMachine.js';
+import { homePageLoadMachine } from '#lib/HomePageLoadMachine.js';
 
 export const load: LayoutServerLoad = async ({
   fetch,

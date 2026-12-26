@@ -772,9 +772,9 @@ public struct LiveConversationScreen: View {
             case .ended:
                 HStack(spacing: 8) {
                     CompactActionButton(
-                        "Start",
+                        "Continue",
                         systemImage: "play.fill",
-                        accessibilityLabel: "Start again",
+                        accessibilityLabel: "Continue conversation",
                         role: .primary
                     ) {
                         machine.send(.startRequested)

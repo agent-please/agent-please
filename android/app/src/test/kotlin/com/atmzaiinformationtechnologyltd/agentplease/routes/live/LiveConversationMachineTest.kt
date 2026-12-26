@@ -1303,6 +1303,42 @@ class LiveConversationMachineTest {
     }
 
     @Test
+    fun relayArtifactCallTargetsActiveConversationAndClearsOnEnd() = runTest {
+        val storage = ConversationStorageMachine(
+            this,
+            ConversationStorageMachine.Actors(
+                loadLocation = { error("No storage restore expected") }, saveLocation = {},
+                loadWorkingDirectory = { null }, saveWorkingDirectory = {}, clearWorkingDirectory = {},
+                createManagedStore = { error("Artifacts cannot use managed storage") },
+                createDirectoryStore = { error("No folder selected") }, readWorkingDirectoryName = { null },
+                requestPermission = { error("No permission until picker confirmation") }
+            ),
+            ConversationStorageMachine.State.Managed
+        )
+        val machine = LiveConversationMachine(
+            userId = "signed-in-user",
+            initialState = LiveConversationMachine.State.Listening(
+                conversation().copy(conversationId = "local-conversation", startedAt = 123L)
+            ),
+            actors = noopActors,
+            scope = this,
+            storageMachine = storage
+        )
+        machine.onToolCall = { error("Artifact calls must not depend on a mounted live route") }
+        machine.send(LiveConversationMachine.Event.TransportMessage(
+            """{"type":"tool_call","name":"save_artifact","callId":"call-1","arguments":{"filename":"notes.md","content":"hello"}}"""
+                .encodeToByteArray()
+        ))
+        val prompt = storage.state.value.artifact as ConversationStorageMachine.ArtifactState.NeedsFolder
+        assertEquals("local-conversation", prompt.request.conversation.id)
+        assertEquals("signed-in-user", prompt.request.conversation.userId)
+        assertEquals(123L, prompt.request.conversation.createdAt)
+        machine.send(LiveConversationMachine.Event.EndRequested)
+        assertEquals(ConversationStorageMachine.ArtifactState.Idle, storage.state.value.artifact)
+        machine.dispose()
+    }
+
+    @Test
     fun relayToolCallIsDeliveredToFeedbackHandler() = runTest {
         val machine = LiveConversationMachine(
             initialState =

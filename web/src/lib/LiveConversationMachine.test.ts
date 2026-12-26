@@ -146,6 +146,25 @@ function textPayload(value: unknown): Uint8Array {
 }
 
 describe('live conversation machine', () => {
+  test('continues the same record with its transcript and model context', async () => {
+    const harness = createHarness();
+    await startToListening(harness);
+    harness.emit({
+      type: 'transport.message',
+      payload: textPayload({ type: 'transcript', role: 'user', text: 'Plan the trip' })
+    });
+    const previous = harness.actor.getSnapshot().context.transcripts;
+    expect(previous.map((entry) => entry.text)).toEqual(['Plan the trip']);
+    harness.actor.send({ type: 'conversation.end' });
+    harness.actor.send({ type: 'conversation.resume' });
+    expect(harness.actor.getSnapshot().context.transcripts).toEqual(previous);
+    expect(harness.actor.getSnapshot().context.pendingContext).toContain('Plan the trip');
+    harness.emit({ type: 'permission.granted' });
+    harness.emit({ type: 'session.created', session: { ...relaySession(), sessionId: 'resumed-session' } });
+    expect(liveConversationID(harness.actor.getSnapshot())).toBe(relaySession().sessionId);
+    harness.actor.stop();
+  });
+
   test('exposes the ongoing conversation identifier', async () => {
     const harness = createHarness();
 

@@ -4,7 +4,7 @@ import {
   feedbackMachine,
   type FeedbackInput
 } from './FeedbackMachine.js';
-import type { FeedbackToolResponse } from './feedbackTool.js';
+import type { FeedbackToolResponse } from '#lib/feedbackTool.js';
 
 function startMachine(
   overrides: Partial<FeedbackInput> = {}

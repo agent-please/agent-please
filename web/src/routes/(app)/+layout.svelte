@@ -10,15 +10,15 @@
     liveConversationContextKey,
     liveConversationCoordinatorMachine,
     type LiveToolResponse
-  } from '../_components/LiveConversationMachine.js';
+  } from '#lib/LiveConversationMachine.js';
   import {
     conversationStorageContextKey,
     type ConversationStorageController
-  } from '../_components/ConversationStorageMachine.js';
+  } from '#lib/ConversationStorageMachine.js';
   import {
     folderSharingContextKey,
     folderSharingMachine
-  } from '../_components/FolderSharingMachine.js';
+  } from '#lib/FolderSharingMachine.js';
   import type { LayoutProps } from './$types';
 
   let { data, children }: LayoutProps = $props();
@@ -29,6 +29,9 @@
     );
   const folderSharingActor = useActorRef(folderSharingMachine, {
     input: {
+      onFolderShared: (shareIdentifier) => {
+        liveConversationActor.send({ type: 'folder.shared', shareIdentifier });
+      },
       onToolResponse: (response: LiveToolResponse) => {
         liveConversationActor.send({
           type: 'tool.response.submitted',

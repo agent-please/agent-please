@@ -1,7 +1,7 @@
 import { AGENT_PLEASE_AUTH_API_URL } from '$app/env/private';
 import { createActor, waitFor } from 'xstate';
 import type { RequestHandler } from './$types';
-import { transitionProxyMachine } from '../../../_components/TransitionProxyMachine.js';
+import { transitionProxyMachine } from '#lib/TransitionProxyMachine.js';
 
 export const POST: RequestHandler = async ({ params, request, fetch }) => {
   const actor = createActor(transitionProxyMachine, {

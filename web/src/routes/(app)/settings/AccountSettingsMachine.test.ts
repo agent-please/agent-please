@@ -1,7 +1,7 @@
 import { createActor, waitFor } from 'xstate';
 import { describe, expect, test } from 'vitest';
 import type { PasskeyUser } from '#lib/authTypes.js';
-import type { ConversationStore } from '../../_components/LiveConversationMachine.js';
+import type { ConversationStore } from '#lib/LiveConversationMachine.js';
 import {
   accountSettingsMachine,
   signalWebAuthnAccountMetadata

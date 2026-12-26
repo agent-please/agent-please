@@ -3,12 +3,14 @@ package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -16,7 +18,8 @@ import kotlinx.serialization.json.buildJsonObject
 class FolderSharingMachine(
     private val scope: CoroutineScope,
     private val actors: Actors,
-    private val onToolResponse: (LiveToolResponse) -> Unit
+    private val onToolResponse: (LiveToolResponse) -> Unit,
+    private val onFolderShared: (SharedFolder) -> Unit
 ) {
     data class SharedFolder(
         val id: String,
@@ -36,10 +39,9 @@ class FolderSharingMachine(
     )
 
     sealed interface Event {
-        data object ShareRequested : Event
         data class FolderPicked(val uri: String) : Event
         data class PickerFailed(val message: String) : Event
-        data object PermissionCompleted : Event
+        data class PermissionCompleted(val grant: ActiveGrant) : Event
         data class PermissionFailed(val message: String) : Event
         data class Released(val shareId: String) : Event
         data object ConversationEnded : Event
@@ -49,8 +51,8 @@ class FolderSharingMachine(
     }
 
     sealed interface Effect {
-        data object PickFolder : Effect
         data class PersistGrant(val uri: String) : Effect
+        data class AnnounceGrant(val folder: SharedFolder) : Effect
         data class ExecuteTool(
             val call: LiveToolCall,
             val grants: List<ActiveGrant>
@@ -63,8 +65,7 @@ class FolderSharingMachine(
     )
 
     data class Actors(
-        val pickFolder: suspend () -> String?,
-        val persistGrant: suspend (String) -> Boolean,
+        val readGrantedFolderName: suspend (String) -> String,
         val executeTool: suspend (LiveToolCall, List<ActiveGrant>) -> JsonObject
     )
 
@@ -82,37 +83,18 @@ class FolderSharingMachine(
     private fun run(effect: Effect) {
         scope.launch {
             when (effect) {
-                Effect.PickFolder -> {
-                    try {
-                        val uri = actors.pickFolder()
-                        if (uri == null) {
-                            send(Event.PickerFailed("Folder selection cancelled."))
-                        } else {
-                            send(Event.FolderPicked(uri))
-                        }
-                    } catch (error: Throwable) {
-                        send(
-                            Event.PickerFailed(
-                                error.message ?: error.toString()
-                            )
-                        )
-                    }
-                }
                 is Effect.PersistGrant -> {
                     try {
-                        if (actors.persistGrant(effect.uri)) {
-                            _state.value = _state.value.copy(
-                                pendingTreeUri = effect.uri
-                            )
-                            send(Event.PermissionCompleted)
-                        } else {
-                            send(
-                                Event.PermissionFailed(
-                                    "Read and write access is required."
-                                )
-                            )
-                        }
-                    } catch (error: Throwable) {
+                        val name = actors.readGrantedFolderName(effect.uri)
+                        send(Event.PermissionCompleted(ActiveGrant(
+                            SharedFolder("folder-${java.util.UUID.randomUUID()}", name),
+                            effect.uri
+                        )))
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: IllegalStateException) {
+                        send(Event.PermissionFailed(error.message ?: error.toString()))
+                    } catch (error: SecurityException) {
                         send(
                             Event.PermissionFailed(
                                 error.message ?: error.toString()
@@ -120,11 +102,21 @@ class FolderSharingMachine(
                         )
                     }
                 }
+                is Effect.AnnounceGrant -> {
+                    if (_state.value.grants.any { it.folder == effect.folder }) {
+                        onFolderShared(effect.folder)
+                    }
+                }
                 is Effect.ExecuteTool -> {
-                    val response = actors.executeTool(
-                        effect.call,
-                        effect.grants
-                    )
+                    val response = try {
+                        actors.executeTool(effect.call, effect.grants)
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        buildJsonObject {
+                            put("status", JsonPrimitive("error"))
+                            put("error", JsonPrimitive(error.message ?: error.toString()))
+                        }
+                    }
                     if (response["status"]?.toString()
                         ?.trim('"') == "ok"
                     ) {
@@ -156,9 +148,6 @@ class FolderSharingMachine(
             var next = snapshot
             var effect: Effect? = null
             when (event) {
-                Event.ShareRequested -> {
-                    effect = Effect.PickFolder
-                }
                 is Event.FolderPicked -> {
                     next = next.copy(pendingTreeUri = event.uri)
                     effect = Effect.PersistGrant(event.uri)
@@ -166,24 +155,14 @@ class FolderSharingMachine(
                 is Event.PickerFailed -> {
                     next = next.copy(errorMessage = event.message)
                 }
-                Event.PermissionCompleted -> {
-                    val treeUri = next.pendingTreeUri
-                    next = if (treeUri == null) {
-                        next.copy(
-                            errorMessage = "The shared folder is unavailable."
-                        )
-                    } else {
-                        next.copy(
-                            grants = next.grants + ActiveGrant(
-                                folder = SharedFolder(
-                                    id = "folder-${java.util.UUID.randomUUID()}",
-                                    name = treeUri.substringAfterLast('/')
-                                ),
-                                treeUri = treeUri
-                            ),
+                is Event.PermissionCompleted -> {
+                    if (next.pendingTreeUri == event.grant.treeUri) {
+                        next = next.copy(
+                            grants = next.grants + event.grant,
                             pendingTreeUri = null,
                             errorMessage = null
                         )
+                        effect = Effect.AnnounceGrant(event.grant.folder)
                     }
                 }
                 is Event.PermissionFailed -> {
@@ -220,23 +199,19 @@ class FolderSharingMachine(
     }
 }
 
-fun liveFolderSharingActors(
-    context: Context,
-    pickFolder: suspend () -> String?
-): FolderSharingMachine.Actors {
+fun liveFolderSharingActors(context: Context): FolderSharingMachine.Actors {
     val resolver = context.applicationContext.contentResolver
     return FolderSharingMachine.Actors(
-        pickFolder = pickFolder,
-        persistGrant = { uri ->
-            resolver.takePersistableUriPermission(
-                Uri.parse(uri),
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            true
+        readGrantedFolderName = { uri ->
+            val directory = DocumentFile.fromTreeUri(context, Uri.parse(uri))
+            check(directory != null && directory.canRead() && directory.canWrite()) {
+                "Read and write access to the shared folder is required."
+            }
+            directory.name?.takeIf { it.isNotBlank() }
+                ?: error("The document provider did not return a folder name.")
         },
-        executeTool = { call, grants ->
-            val arguments = call.fileArguments()
+        executeTool = executeTool@ { call, grants ->
+            val arguments = Json.decodeFromString<LiveToolArguments>(call.argumentsJson)
             val shareId = arguments.shareId
             val grant = grants.firstOrNull {
                 it.folder.id == shareId
@@ -271,7 +246,7 @@ fun liveFolderSharingActors(
                     val path = arguments.path ?: ""
                     val components = path.split('/')
                         .filter { it.isNotBlank() }
-                    if (components.any {
+                    if (path.startsWith('/') || (components.isEmpty() && call.name != "list_files") || components.any {
                         it == "." || it == ".." || it.contains('\\')
                     }
                     ) {
@@ -285,19 +260,31 @@ fun liveFolderSharingActors(
                             )
                         }
                     } else {
-                        var target: DocumentFile = tree
-                        for (component in components) {
-                            val next: DocumentFile = target.findFile(component)
-                                ?: target.createDirectory(component)
-                                ?: error(
-                                    "Could not create directory $component"
-                                )
-                            target = next
+                        var parent: DocumentFile = tree
+                        for (component in components.dropLast(1)) {
+                            val directory = parent.findFile(component)
+                            if (directory?.isDirectory != true) {
+                                return@executeTool buildJsonObject {
+                                    put("status", JsonPrimitive("error"))
+                                    put("error", JsonPrimitive("The parent directory does not exist."))
+                                }
+                            }
+                            parent = directory
                         }
-                        val targetName = target.name ?: ""
+                        val targetName = components.lastOrNull().orEmpty()
+                        val target = if (components.isEmpty()) tree else parent.findFile(targetName)
+                        if ((call.name == "list_files" && target?.isDirectory != true) ||
+                            (call.name == "read_file" && target?.isFile != true) ||
+                            (call.name == "delete_path" && target == null)
+                        ) {
+                            return@executeTool buildJsonObject {
+                                put("status", JsonPrimitive("error"))
+                                put("error", JsonPrimitive("The requested file or directory was not found."))
+                            }
+                        }
                         when (call.name) {
                             "list_files" -> {
-                                val entries = target.listFiles().map {
+                                val entries = requireNotNull(target).listFiles().map {
                                     buildJsonObject {
                                         put(
                                             "name",
@@ -332,7 +319,7 @@ fun liveFolderSharingActors(
                             }
                             "read_file" -> {
                                 val content = resolver
-                                    .openInputStream(target.uri)
+                                    .openInputStream(requireNotNull(target).uri)
                                     ?.bufferedReader()
                                     ?.use { it.readText() }
                                 if (content == null) {
@@ -382,14 +369,9 @@ fun liveFolderSharingActors(
                                         )
                                     }
                                 } else {
-                                    val parent = target
-                                        .parentFile
-                                        ?: tree
-                                    val file = parent.findFile(
-                                        targetName
-                                    ) ?: parent.createFile(
+                                    val file = target ?: parent.createFile(
                                         "application/octet-stream",
-                                        targetName.ifEmpty { "file" }
+                                        targetName
                                     )
                                     if (file == null) {
                                         buildJsonObject {
@@ -405,10 +387,11 @@ fun liveFolderSharingActors(
                                             )
                                         }
                                     } else {
-                                        resolver.openOutputStream(
+                                        val stream = resolver.openOutputStream(
                                             file.uri,
                                             "wt"
-                                        )?.bufferedWriter()?.use {
+                                        ) ?: error("The file could not be opened for writing.")
+                                        stream.bufferedWriter().use {
                                             it.write(content)
                                         }
                                         buildJsonObject {
@@ -437,9 +420,9 @@ fun liveFolderSharingActors(
                                 }
                             }
                             "create_directory" -> {
-                                target.createDirectory(
-                                    components.lastOrNull() ?: "directory"
-                                )
+                                check(target?.isDirectory == true || (target == null && parent.createDirectory(targetName) != null)) {
+                                    "The directory could not be created."
+                                }
                                 buildJsonObject {
                                     put("status", JsonPrimitive("ok"))
                                     put(
@@ -450,7 +433,7 @@ fun liveFolderSharingActors(
                                 }
                             }
                             "delete_path" -> {
-                                target.delete()
+                                check(requireNotNull(target).delete()) { "The item could not be deleted." }
                                 buildJsonObject {
                                     put("status", JsonPrimitive("ok"))
                                     put(
@@ -477,13 +460,9 @@ fun liveFolderSharingActors(
     )
 }
 
+@Serializable
 private data class LiveToolArguments(
-    val shareId: String = "",
+    val shareId: String,
     val path: String? = null,
     val content: String? = null
 )
-
-private fun LiveToolCall.fileArguments(): LiveToolArguments =
-    runCatching {
-        Json.decodeFromString<LiveToolArguments>(argumentsJson)
-    }.getOrDefault(LiveToolArguments())

@@ -6,28 +6,29 @@ public struct AgentPleaseRootView: View {
     @State private var homeMachine: HomeMachine?
     @State private var navigationMachine: AppNavigationMachine
     @State private var appUpdateMachine: AppUpdateMachine
-    @State private var liveConversationCoordinator =
-        LiveConversationCoordinator()
-    @State private var storageController = ConversationStorageController(
-        actors: ConversationStorageMachine.Actors(
+    @State private var liveConversationCoordinator: LiveConversationCoordinator
+    @State private var storageController: ConversationStorageController
+
+    public init(
+        authMachine: AuthMachine = AuthMachine(),
+        homeMachine: HomeMachine? = nil,
+        appUpdateMachine: AppUpdateMachine? = nil,
+        conversationStorage: ConversationStorageController? = nil
+    ) {
+        let storage = conversationStorage ?? ConversationStorageController(actors: .init(
             environment: PlatformConversationStorageEnvironment(),
-            createManagedStore: { ManagedConversationStore() },
-            createDirectoryStore: {
-                DirectoryConversationStore(rootURL: $0)
-            },
+            createManagedStore: { ManagedConversationStore.shared },
+            createDirectoryStore: { DirectoryConversationStore(rootURL: $0) },
             requestPermission: { url in
                 guard url.startAccessingSecurityScopedResource() else { return false }
                 url.stopAccessingSecurityScopedResource()
                 return true
             }
-        )
-    )
-
-    public init(
-        authMachine: AuthMachine = AuthMachine(),
-        homeMachine: HomeMachine? = nil,
-        appUpdateMachine: AppUpdateMachine? = nil
-    ) {
+        ))
+        _storageController = State(initialValue: storage)
+        _liveConversationCoordinator = State(initialValue: LiveConversationCoordinator { userID, context in
+            LiveConversationMachine(userID: userID, initialContext: context, conversationStorage: storage)
+        })
         _authMachine = State(initialValue: authMachine)
         _appUpdateMachine = State(
             initialValue: appUpdateMachine ?? AppUpdateMachine(
@@ -196,17 +197,13 @@ public struct AgentPleaseRootView: View {
             let machine = liveConversationCoordinator.activeMachine
                 ?? LiveConversationMachine(
                     userID: userID,
-                    actors: .live(
-                        conversationStore:
-                            storageController.activeStore
-                            ?? ManagedConversationStore()
-                    )
+                    conversationStorage: storageController
                 )
             LiveConversationDestination(
                 machine: machine,
                 coordinator: liveConversationCoordinator,
                 initialContext: nil,
-                startOnAppear: machine.state == .idle,
+                startOnAppear: true,
                 folderSharing: FolderSharingController {
                     [machine] response in
                     Task { @MainActor in
@@ -223,17 +220,13 @@ public struct AgentPleaseRootView: View {
                 ?? LiveConversationMachine(
                     userID: userID,
                     initialContext: context,
-                    actors: .live(
-                        conversationStore:
-                            storageController.activeStore
-                            ?? ManagedConversationStore()
-                    )
+                    conversationStorage: storageController
                 )
             LiveConversationDestination(
                 machine: machine,
                 coordinator: liveConversationCoordinator,
                 initialContext: context,
-                startOnAppear: machine.state == .idle,
+                startOnAppear: true,
                 folderSharing: FolderSharingController {
                     [machine] response in
                     Task { @MainActor in
@@ -399,8 +392,19 @@ public struct AgentPleaseRootView: View {
             globalMuteButton
         }
         .appUpdateNudge(appUpdateMachine)
+        .sheet(
+            isPresented: Binding(
+                get: { storageController.artifactPrompt != nil || storageController.state == .choosingArtifactWorkingDirectory },
+                set: { _ in }
+            )
+        ) {
+            ArtifactWorkingFolderScreen(storage: storageController)
+                .presentationDetents([.medium])
+                .interactiveDismissDisabled()
+        }
         .task {
             appUpdateMachine.send(.appeared)
+            await storageController.sendAndSettle(.appeared)
         }
         .onChange(of: authMachine.state) { _, state in
             if case let .authenticated(user) = state {
@@ -423,6 +427,65 @@ public struct AgentPleaseRootView: View {
                 authMachine.send(.sessionCleared)
             }
         }
+    }
+}
+
+private struct ArtifactWorkingFolderScreen: View {
+    let storage: ConversationStorageController
+    @State private var showsFolderPicker = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Save conversation artifact?").font(.headline)
+            if let prompt = storage.artifactPrompt {
+                Text(prompt.message)
+                Button(prompt.action) { storage.send(.artifactFolderPickerRequested) }
+                    .buttonStyle(.borderedProminent)
+                Button("Not now", role: .cancel) { storage.send(.artifactPermissionDeclined) }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .padding()
+        .onChange(of: storage.state) { _, state in
+            showsFolderPicker = state == .choosingArtifactWorkingDirectory
+        }
+        .fileImporter(
+            isPresented: $showsFolderPicker,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false,
+            onCompletion: { result in
+                switch result {
+                case let .success(urls):
+                    if let url = urls.first {
+                        storage.send(.artifactFolderSelected(url))
+                    } else {
+                        storage.send(.artifactFolderPickerFailed("No folder was selected."))
+                    }
+                case let .failure(error):
+                    storage.send(.artifactFolderPickerFailed(error.localizedDescription))
+                }
+            },
+            onCancellation: { storage.send(.artifactFolderPickerCancelled) }
+        )
+    }
+}
+
+#Preview("Save artifact permission") {
+    let storage = ConversationStorageController(actors: .init(
+        loadLocation: { .managed }, saveLocation: { _ in }, loadWorkingDirectory: { nil },
+        saveWorkingDirectory: { _ in }, clearWorkingDirectory: {},
+        createManagedStore: { ManagedConversationStore.shared },
+        createDirectoryStore: { DirectoryConversationStore(rootURL: $0) },
+        requestPermission: { _ in false }
+    ))
+    ArtifactWorkingFolderScreen(storage: storage).task {
+        await storage.sendAndSettle(.artifactRequested(.init(
+            sessionIdentifier: "preview",
+            call: .init(name: "save_artifact", callId: "preview", arguments: ["filename": "notes.md", "content": ""]),
+            conversation: .init(id: "preview", userID: "preview", provider: .vertexGemini,
+                                createdAt: Date(), updatedAt: Date(), messages: []),
+            respond: { _ in }
+        )))
     }
 }
 

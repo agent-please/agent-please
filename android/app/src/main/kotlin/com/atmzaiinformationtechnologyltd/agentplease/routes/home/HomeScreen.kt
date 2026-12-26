@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,7 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationStore
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -40,18 +38,16 @@ import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.CompactAc
 import com.atmzaiinformationtechnologyltd.agentplease.components.atoms.CompactActionButtonStyle
 import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationHistoryMachine
-import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
 import com.atmzaiinformationtechnologyltd.agentplease.routes.live.liveConversationHistoryActors
+import com.atmzaiinformationtechnologyltd.agentplease.routes.live.ConversationRecord
 import com.atmzaiinformationtechnologyltd.agentplease.shared.theme.AgentPleaseTheme
 import com.atmzaiinformationtechnologyltd.agentplease.shared.transport.PasskeyUser
 
 @Composable
 fun HomeScreen(
     state: HomeMachine.State,
-    onEvent: (HomeMachine.Event) -> Unit,
-    onLinkDevice: (String) -> Unit,
+    conversationStore: ConversationStore? = null,
     onStartLiveConversation: () -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenHistory: (String) -> Unit = {},
     onOpenConversation: (String, ConversationRecord) -> Unit = { _, _ -> },
@@ -103,13 +99,7 @@ fun HomeScreen(
             }
         },
         bottomBar = {
-            val actionUserId =
-                when (val current = state) {
-                    is HomeMachine.State.SignedIn -> current.user.id
-                    is HomeMachine.State.Failed -> current.user.id
-                    else -> null
-                }
-            if (actionUserId != null) {
+            if (state is HomeMachine.State.SignedIn || state is HomeMachine.State.Failed) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -122,18 +112,6 @@ fun HomeScreen(
                         accessibilityLabel = "Start live conversation",
                         style = CompactActionButtonStyle.Primary,
                         onClick = onStartLiveConversation
-                    )
-                    CompactActionButton(
-                        text = "Link",
-                        icon = Icons.Filled.Link,
-                        accessibilityLabel = "Link a device",
-                        onClick = { onLinkDevice(actionUserId) }
-                    )
-                    CompactActionButton(
-                        text = "Settings",
-                        icon = Icons.Filled.Settings,
-                        accessibilityLabel = "Account settings",
-                        onClick = onOpenSettings
                     )
                 }
             }
@@ -160,11 +138,7 @@ fun HomeScreen(
                     is HomeMachine.State.SignedIn ->
                         HomeContent(
                             user = state.user,
-                            onEvent = onEvent,
-                            onLinkDevice = onLinkDevice,
-                            onStartLiveConversation =
-                                onStartLiveConversation,
-                            onOpenSettings = onOpenSettings,
+                            conversationStore = conversationStore,
                             onOpenHistory = onOpenHistory,
                             onOpenConversation =
                                 onOpenConversation
@@ -178,11 +152,7 @@ fun HomeScreen(
                         ) {
                             HomeContent(
                                 user = state.user,
-                                onEvent = onEvent,
-                                onLinkDevice = onLinkDevice,
-                                onStartLiveConversation =
-                                    onStartLiveConversation,
-                                onOpenSettings = onOpenSettings,
+                                conversationStore = conversationStore,
                                 onOpenHistory = onOpenHistory,
                                 onOpenConversation =
                                     onOpenConversation
@@ -207,22 +177,15 @@ fun HomeScreen(
 @Composable
 private fun HomeContent(
     user: PasskeyUser,
-    onEvent: (HomeMachine.Event) -> Unit,
-    onLinkDevice: (String) -> Unit,
-    onStartLiveConversation: () -> Unit,
-    onOpenSettings: () -> Unit,
+    conversationStore: ConversationStore?,
     onOpenHistory: (String) -> Unit,
     onOpenConversation: (String, ConversationRecord) -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val historyMachine = remember(user.id, scope) {
+    val historyMachine = remember(user.id, scope, conversationStore) {
         ConversationHistoryMachine(
             userId = user.id,
-            actors = liveConversationHistoryActors(
-                context = context,
-                userId = user.id
-            ),
+            actors = liveConversationHistoryActors(user.id, conversationStore),
             scope = scope
         )
     }
@@ -311,9 +274,6 @@ private fun HomeContent(
                     }
             }
         }
-        TextButton(onClick = { onEvent(HomeMachine.Event.SignOutRequested) }) {
-            Text("Sign out")
-        }
     }
 }
 
@@ -329,10 +289,7 @@ private fun HomeScreenSignedInPreview() {
     AgentPleaseTheme {
         HomeScreen(
             state = HomeMachine.State.SignedIn(previewUser),
-            onEvent = {},
-            onLinkDevice = {},
-            onStartLiveConversation = {},
-            onOpenSettings = {}
+            onStartLiveConversation = {}
         )
     }
 }
@@ -346,10 +303,7 @@ private fun HomeScreenFailedPreview() {
                 previewUser,
                 "The session could not be ended."
             ),
-            onEvent = {},
-            onLinkDevice = {},
-            onStartLiveConversation = {},
-            onOpenSettings = {}
+            onStartLiveConversation = {}
         )
     }
 }

@@ -4,7 +4,7 @@ import type {
   ConversationArchiveStore,
   ConversationRecord,
   ConversationStorageActor
-} from './ConversationStorageMachine.js';
+} from '#lib/ConversationStorageMachine.js';
 import { conversationHandoffMachine } from './ConversationHandoffMachine.js';
 
 function storageActor(

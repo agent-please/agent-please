@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createActor, fromPromise, waitFor } from 'xstate';
+import { artifactSavingMachine } from '../routes/(app)/live/_components/ArtifactSavingMachine.js';
+import type { LiveToolResponse } from './LiveConversationMachine.js';
 import {
   conversationFolderName,
   conversationStorageMachine,
@@ -417,11 +419,56 @@ describe('conversation storage machine', () => {
       kind: 'workingDirectory',
       name: 'Projects'
     });
+
     expect(environment.savedHandle).toBe(root);
     expect(await managedStore.exportAll()).toEqual([]);
     const directoryStore = createDirectoryConversationStore(root);
     expect(await directoryStore.exportAll()).toHaveLength(1);
     actor.stop();
+  });
+
+  test('waits for consent before choosing a folder, then saves an artifact that survives transcript updates', async () => {
+      const root = new FakeDirectory('Projects');
+      let pickerCalls = 0;
+      const storage = createActor(conversationStorageMachine.provide({
+        actors: {
+          pickWorkingDirectory: fromPromise<DirectoryHandleLike, Record<string, never>>(async () => {
+            pickerCalls += 1;
+            return root;
+          })
+        }
+      }), { input: {
+        environment: memoryEnvironment({ kind: 'managed' }, null),
+        managedStore: memoryManagedStore()
+      } }).start();
+      await waitFor(storage, (snapshot) => snapshot.matches('managed'));
+      const responses: LiveToolResponse[] = [];
+      const artifact = createActor(artifactSavingMachine, {
+        input: { storage, respond: (response) => responses.push(response) }
+      }).start();
+      const conversation = record('conversation', 'user', 'Project', 1, 1, []);
+      const call = { name: 'save_artifact', callId: 'artifact-1', arguments: { filename: 'summary.md', content: '# Summary' } };
+      artifact.send({ type: 'requested', call, record: conversation });
+      expect(artifact.getSnapshot().matches('awaitingFolder')).toBe(true);
+      expect(pickerCalls).toBe(0);
+      artifact.send({ type: 'declined' });
+      expect(responses[0]?.response.status).toBe('cancelled');
+      artifact.send({ type: 'requested', call: { ...call, arguments: { ...call.arguments, filename: '../metadata.json' } }, record: conversation });
+      expect(responses[1]?.response.status).toBe('error');
+      expect(pickerCalls).toBe(0);
+      artifact.send({ type: 'requested', call, record: conversation });
+      artifact.send({ type: 'chooseFolder' });
+      await waitFor(artifact, (snapshot) => snapshot.matches('idle'));
+      expect(pickerCalls).toBe(1);
+      expect(responses[2]?.response).toEqual({ status: 'ok', filename: 'summary.md' });
+      await storage.getSnapshot().context.activeStore?.replaceAll([{ ...conversation, updatedAt: 2, title: 'Updated title' }]);
+      const app = await root.getDirectoryHandle('AgentPlease');
+      const conversations = await app.getDirectoryHandle('conversations');
+      const directory = await conversations.getDirectoryHandle(conversationFolderName(1, 'Project'));
+      const artifacts = await directory.getDirectoryHandle('artifacts');
+      expect(await (await (await artifacts.getFileHandle('summary.md')).getFile()).text()).toBe('# Summary');
+      artifact.stop();
+      storage.stop();
   });
 
   test('restores a working directory and requires permission before use', async () => {

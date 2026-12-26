@@ -6,12 +6,12 @@
     liveConversationContextKey,
     liveConversationID,
     type LiveConversationCoordinatorController
-  } from '../../_components/LiveConversationMachine.js';
+  } from '#lib/LiveConversationMachine.js';
   import { conversationHistoryMachine } from './ConversationHistoryMachine.js';
   import {
     conversationStorageContextKey,
     type ConversationStorageController
-  } from '../../_components/ConversationStorageMachine.js';
+  } from '#lib/ConversationStorageMachine.js';
 
   let { data }: PageProps = $props();
 
