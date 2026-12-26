@@ -304,7 +304,7 @@ struct LiveTransportTests {
         let searchToolSpec = tools?.dropFirst().first?["toolSpec"]
             as? [String: Any]
 
-        #expect(tools?.count == 3)
+        #expect(tools?.count == 4)
         #expect(toolSpec?["name"] as? String == "submit_feedback")
         #expect(searchToolSpec?["name"] as? String == "web_search")
 
@@ -327,9 +327,12 @@ struct LiveTransportTests {
             "description",
         ])
 
-        let artifactToolSpec = try #require(tools?.last?["toolSpec"] as? [String: Any])
+        let artifactToolSpec = try #require(tools?.dropFirst(2).first?["toolSpec"] as? [String: Any])
         #expect(artifactToolSpec["name"] as? String == "save_artifact")
         let artifactInput = try #require(artifactToolSpec["inputSchema"] as? [String: String])
+        let updateToolSpec = try #require(tools?.last?["toolSpec"] as? [String: Any])
+        #expect(updateToolSpec["name"] as? String == "update_artifact")
+        #expect(updateToolSpec["inputSchema"] as? [String: String] == artifactInput)
         let artifactJSON = try #require(artifactInput["json"])
         let artifactSchema = try #require(
             JSONSerialization.jsonObject(with: Data(artifactJSON.utf8)) as? [String: Any]

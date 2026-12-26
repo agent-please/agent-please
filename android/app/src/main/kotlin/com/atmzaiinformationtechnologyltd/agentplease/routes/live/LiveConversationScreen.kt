@@ -122,7 +122,7 @@ fun rememberLiveConversationCoordinator(
         scope,
         permissionGateway
     ) {
-        LiveConversationCoordinator(scope) { machineUserId, initialContext ->
+        LiveConversationCoordinator(scope) { machineUserId, savedConversation ->
             LiveConversationMachine(
                 userId = machineUserId,
                 actors = liveConversationActors(
@@ -136,7 +136,7 @@ fun rememberLiveConversationCoordinator(
                     conversationStore = { storageMachine.state.value.activeStore ?: managedConversationStore }
                 ),
                 scope = scope,
-                initialContext = initialContext,
+                savedConversation = savedConversation,
                 storageMachine = storageMachine
             )
         }
@@ -148,12 +148,20 @@ fun ArtifactWorkingFolderDialog(
     reconnect: Boolean,
     filename: String,
     onChoose: () -> Unit,
-    onDecline: () -> Unit
+    onDecline: () -> Unit,
+    operation: ConversationStorageMachine.ArtifactOperation = ConversationStorageMachine.ArtifactOperation.Create
 ) {
     AlertDialog(
         onDismissRequest = onDecline,
         title = { Text(if (reconnect) "Reconnect your working folder" else "Choose a working folder") },
-        text = { Text("To save $filename, give Agent Please access to a working folder. The file will go in this conversation’s artifacts folder.") },
+        text = {
+            Text(when (operation) {
+                ConversationStorageMachine.ArtifactOperation.Create ->
+                    "To save $filename, give Agent Please access to a working folder. The file will go in this conversation’s artifacts folder."
+                ConversationStorageMachine.ArtifactOperation.Update ->
+                    "Choose the working folder that already contains $filename in this conversation’s artifacts. No new artifact will be created."
+            })
+        },
         confirmButton = {
             TextButton(onClick = onChoose) { Text(if (reconnect) "Reconnect" else "Choose folder") }
         },
@@ -655,7 +663,7 @@ fun LiveConversationScreen(
                         is LiveConversationMachine.State.Listening ->
                             ActiveConversationPresentation(
                                 conversation = state.conversation,
-                                status = "Listening",
+                                status = if (state.conversation.microphoneMuted) "Microphone muted" else "Listening",
                                 isSpeaking = false,
                                 showProgress = false
                             )
@@ -952,6 +960,10 @@ private fun TranscriptList(
                     ?.results
                     .orEmpty()
             itemsIndexed(conversation.transcript) { index, entry ->
+                if (entry.role == LiveConversationMachine.TranscriptRole.Tool) {
+                    ToolActivityRow(entry.text)
+                    return@itemsIndexed
+                }
                 val isUser =
                     entry.role ==
                             LiveConversationMachine.TranscriptRole.User
@@ -1176,6 +1188,16 @@ private val previewSession = LiveSessionResponse(
     )
 )
 
+@Composable
+private fun ToolActivityRow(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
 private val previewConversation =
     LiveConversationMachine.State.Conversation(
         session = previewSession,
@@ -1187,6 +1209,10 @@ private val previewConversation =
             LiveConversationMachine.TranscriptEntry(
                 LiveConversationMachine.TranscriptRole.Assistant,
                 "I can help you plan, write, and build."
+            ),
+            LiveConversationMachine.TranscriptEntry(
+                LiveConversationMachine.TranscriptRole.Tool,
+                "Save artifact — Succeeded"
             )
         )
     )
@@ -1470,7 +1496,7 @@ fun ConversationDetailRoute(
     userId: String,
     conversationId: String,
     onBack: () -> Unit,
-    onContinue: (String, String) -> Unit,
+    onContinue: (ConversationRecord) -> Unit,
     modifier: Modifier = Modifier,
     conversationStore: ConversationStore? = null
 ) {
@@ -1529,10 +1555,7 @@ fun ConversationDetailRoute(
                         onBack()
                     },
                     onContinue = {
-                        onContinue(
-                            conversation.id,
-                            conversation.contextText
-                        )
+                        onContinue(conversation)
                     },
                     onBack = onBack,
                     modifier = modifier
@@ -1581,6 +1604,10 @@ fun ConversationDetailScreen(
                     Arrangement.spacedBy(12.dp)
             ) {
                 items(conversation.messages) { message ->
+                    if (message.role == "tool") {
+                        ToolActivityRow(message.text)
+                        return@items
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1651,7 +1678,8 @@ private val previewConversationRecord = ConversationRecord(
         ConversationMessage(
             role = "assistant",
             text = "Here is a plan."
-        )
+        ),
+        ConversationMessage(role = "tool", text = "Save artifact — Succeeded")
     )
 )
 

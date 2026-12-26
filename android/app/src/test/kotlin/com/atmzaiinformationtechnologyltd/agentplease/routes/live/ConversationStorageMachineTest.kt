@@ -177,6 +177,7 @@ class ConversationStorageMachineTest {
         val target = MemoryStore()
         val migration = CompletableDeferred<Unit>()
         val responses = mutableListOf<LiveToolResponse>()
+        val operations = mutableListOf<ConversationStorageMachine.ArtifactOperation>()
         val machine = ConversationStorageMachine(this, ConversationStorageMachine.Actors(
             loadLocation = { null },
             saveLocation = { migration.await() },
@@ -187,7 +188,8 @@ class ConversationStorageMachineTest {
             createDirectoryStore = { target },
             readWorkingDirectoryName = { "Project" },
             requestPermission = { true },
-            writeArtifact = { store, record, filename, content ->
+            writeArtifact = { store, record, filename, content, operation ->
+                operations.add(operation)
                 assertEquals(target, store)
                 assertEquals(conversation("one"), record)
                 assertEquals("notes.md", filename)
@@ -212,6 +214,14 @@ class ConversationStorageMachineTest {
         assertEquals(LiveToolResponse("save_artifact", "call-1", "content-1",
             """{"status":"saved","path":"artifacts/notes.md"}"""), responses.single())
         assertEquals(ConversationStorageMachine.ArtifactState.Idle, machine.state.value.artifact)
+        machine.send(ConversationStorageMachine.Event.ArtifactRequested(
+            LiveToolCall("update_artifact", "call-2", argumentsJson = """{"filename":"notes.md","content":"✓\n"}"""),
+            conversation("one"), { responses.add(it) }
+        ))
+        advanceUntilIdle()
+        assertEquals(listOf(ConversationStorageMachine.ArtifactOperation.Create, ConversationStorageMachine.ArtifactOperation.Update), operations)
+        assertEquals(LiveToolResponse("update_artifact", "call-2", responseJson =
+            """{"status":"updated","path":"artifacts/notes.md"}"""), responses.last())
     }
 
     @Test
@@ -221,10 +231,10 @@ class ConversationStorageMachineTest {
             saveWorkingDirectory = {}, clearWorkingDirectory = {}, createManagedStore = { MemoryStore() },
             createDirectoryStore = { error("No directory should be opened") },
             readWorkingDirectoryName = { null }, requestPermission = { error("No permission should be requested") },
-            writeArtifact = { _, _, _, _ -> error("Invalid calls must not write") }
+            writeArtifact = { _, _, _, _, _ -> error("Invalid calls must not write") }
         ), ConversationStorageMachine.State.Managed)
         val responses = mutableListOf<LiveToolResponse>()
-        for (arguments in listOf(
+        for (tool in listOf("save_artifact", "update_artifact")) for (arguments in listOf(
             """{"filename":"../escape.md","content":"x"}""",
             """{"filename":"nested\\file.md","content":"x"}""",
             """{"filename":"/escape.md","content":"x"}""",
@@ -232,10 +242,10 @@ class ConversationStorageMachineTest {
             """{"filename":"file.md","content":42}"""
         )) {
             machine.send(ConversationStorageMachine.Event.ArtifactRequested(
-                LiveToolCall("save_artifact", arguments, argumentsJson = arguments), conversation("one"), { responses.add(it) }
+                LiveToolCall(tool, arguments, argumentsJson = arguments), conversation("one"), { responses.add(it) }
             ))
         }
-        assertEquals(5, responses.size)
+        assertEquals(10, responses.size)
         assertTrue(responses.all { it.responseJson.contains(""""status":"error"""") })
         assertEquals(ConversationStorageMachine.ArtifactState.Idle, machine.state.value.artifact)
     }
@@ -250,13 +260,16 @@ class ConversationStorageMachineTest {
             saveWorkingDirectory = { error("A stale picker must not select a folder") }, clearWorkingDirectory = {},
             createManagedStore = { MemoryStore() }, createDirectoryStore = { target },
             readWorkingDirectoryName = { "Project" }, requestPermission = { true },
-            writeArtifact = { _, _, _, _ -> throw SecurityException("Revoked") }
+            writeArtifact = { _, _, _, _, operation ->
+                assertEquals(ConversationStorageMachine.ArtifactOperation.Update, operation)
+                throw SecurityException("Revoked")
+            }
         ))
         machine.send(ConversationStorageMachine.Event.Appeared)
         advanceUntilIdle()
         for (identifier in listOf("decline", "end")) {
             machine.send(ConversationStorageMachine.Event.ArtifactRequested(
-                LiveToolCall("save_artifact", identifier, argumentsJson = """{"filename":"notes.md","content":""}"""),
+                LiveToolCall("update_artifact", identifier, argumentsJson = """{"filename":"notes.md","content":""}"""),
                 conversation(identifier), { responses.add(it) }
             ))
             advanceUntilIdle()
@@ -271,7 +284,7 @@ class ConversationStorageMachineTest {
             assertEquals(ConversationStorageMachine.ArtifactState.Idle, machine.state.value.artifact)
         }
         advanceUntilIdle()
-        assertEquals(LiveToolResponse("save_artifact", "decline", responseJson = """{"status":"cancelled"}"""), responses.single())
+        assertEquals(LiveToolResponse("update_artifact", "decline", responseJson = """{"status":"cancelled"}"""), responses.single())
     }
 
     @Test

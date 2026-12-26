@@ -305,12 +305,19 @@ test('an artifact request asks for folder access and Not now returns cancellatio
     }));
   });
   await expect(page.getByRole('region', { name: 'Working folder access' })).toContainText('summary.md');
+  await expect(page.getByText('save artifact — started')).toBeVisible();
   await page.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByRole('region', { name: 'Working folder access' })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__agentPleaseTestSocket').sent.some((message: string) => {
     const payload = JSON.parse(message);
     return payload.callId === 'artifact-1' && payload.response?.status === 'cancelled';
   }))).toBe(true);
+  await expect(page.getByText('save artifact — cancelled')).toBeVisible();
+  await page.getByRole('button', { name: 'End', exact: true }).click();
+  await page.goto('/conversations');
+  await page.locator('a[href^="/conversations/"]').click();
+  await expect(page.getByText('save artifact — started')).toBeVisible();
+  await expect(page.getByText('save artifact — cancelled')).toBeVisible();
 });
 
 test('voice feedback opens a confirmation form and submits', async ({

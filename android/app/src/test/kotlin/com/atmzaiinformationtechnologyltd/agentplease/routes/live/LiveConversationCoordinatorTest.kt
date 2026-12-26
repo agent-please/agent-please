@@ -21,6 +21,28 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveConversationCoordinatorTest {
+    private fun savedConversation(identifier: String) = ConversationRecord(
+        id = identifier, userId = "user", provider = "vertex-gemini",
+        createdAt = 100, updatedAt = 200,
+        messages = listOf(ConversationMessage("user", "Earlier context"))
+    )
+
+    @Test
+    fun continuingFromHistoryKeepsTheSavedIdentifierAndTranscript() = runTest {
+        val saved = savedConversation("original")
+        val coordinator = LiveConversationCoordinator(backgroundScope) { user, conversation ->
+            LiveConversationMachine(userId = user, savedConversation = conversation, actors = noopActors, scope = backgroundScope)
+        }
+        val machine = requireNotNull(coordinator.send(LiveConversationCoordinator.Event.Continue("user", saved))).machine
+        machine.send(LiveConversationMachine.Event.MicrophonePermissionResult(true))
+        val request = machine.state.value as LiveConversationMachine.State.CreatingSession
+        assertTrue(request.context.orEmpty().contains("Earlier context"))
+        machine.send(LiveConversationMachine.Event.SessionCreated(session()))
+        val active = machine.state.value as LiveConversationMachine.State.Connecting
+        assertEquals(saved.id, active.conversation.conversationId)
+        assertEquals(saved.createdAt, active.conversation.startedAt)
+        assertEquals(listOf("Earlier context"), active.conversation.transcript.map { it.text })
+    }
     private val noopActors = LiveConversationMachine.Actors(
         requestMicrophonePermission = { awaitCancellation() },
         createSession = { _, _, _ -> awaitCancellation() },
@@ -132,8 +154,7 @@ class LiveConversationCoordinatorTest {
         val presentation = coordinator.send(
             LiveConversationCoordinator.Event.Continue(
                 userId = "user",
-                conversationID = "new",
-                context = "Earlier context"
+                conversation = savedConversation("new")
             )
         )
         assertEquals(
@@ -161,8 +182,7 @@ class LiveConversationCoordinatorTest {
         val presentation = coordinator.send(
             LiveConversationCoordinator.Event.Continue(
                 userId = "user",
-                conversationID = "conversation",
-                context = "Earlier context"
+                conversation = savedConversation("conversation")
             )
         )
         advanceUntilIdle()

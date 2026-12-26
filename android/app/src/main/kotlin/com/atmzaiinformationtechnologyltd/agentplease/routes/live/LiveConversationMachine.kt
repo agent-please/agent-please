@@ -130,12 +130,29 @@ data class LiveToolResponse(
     val responseJson: String
 )
 
+data class LiveToolIdentifier(val name: String, val callId: String, val contentId: String?) {
+    val activityLabel: String
+        get() = when (name) {
+            FeedbackMachine.TOOL_NAME -> "Submit feedback"
+            SearchMachine.TOOL_NAME -> "Search the web"
+            ConversationStorageMachine.ARTIFACT_TOOL_NAME -> "Save artifact"
+            ConversationStorageMachine.UPDATE_ARTIFACT_TOOL_NAME -> "Update artifact"
+            "list_files" -> "List files"
+            "read_file" -> "Read file"
+            "write_file" -> "Write file"
+            "create_directory" -> "Create directory"
+            "delete_path" -> "Delete path"
+            else -> "Tool call"
+        }
+}
+
 class LiveConversationMachine(
     private val userId: String = "anonymous",
     initialState: State = State.Idle,
     private val actors: Actors,
     private val scope: CoroutineScope,
     initialContext: String? = null,
+    private val savedConversation: ConversationRecord? = null,
     private val storageMachine: ConversationStorageMachine? = null
 ) {
     interface Transport {
@@ -181,7 +198,15 @@ class LiveConversationMachine(
 
     enum class TranscriptRole {
         User,
-        Assistant
+        Assistant,
+        Tool
+    }
+
+    enum class ToolActivityStatus(val label: String) {
+        Started("Started"),
+        Succeeded("Succeeded"),
+        Failed("Failed"),
+        Cancelled("Cancelled")
     }
 
     sealed interface State {
@@ -232,7 +257,8 @@ class LiveConversationMachine(
             val conversationId: String? = null,
             val startedAt: Long? = null,
             val context: String? = null,
-            val microphoneMuted: Boolean = false
+            val microphoneMuted: Boolean = false,
+            val toolActivities: Map<LiveToolIdentifier, ToolActivityStatus> = emptyMap()
         )
     }
 
@@ -259,6 +285,8 @@ class LiveConversationMachine(
         data class TransportMessage(
             val payload: ByteArray
         ) : Event
+        data class ToolCallReceived(val call: LiveToolCall) : Event
+        data class ToolResponseReceived(val response: LiveToolResponse) : Event
         data class TransportClosed(
             val reason: String?
         ) : Event
@@ -304,6 +332,7 @@ class LiveConversationMachine(
         data class EmitToolCall(
             val call: LiveToolCall
         ) : Effect
+        data class SendToolResponse(val response: LiveToolResponse) : Effect
         data object Interrupt : Effect
         data object End : Effect
         data object StopConversation : Effect
@@ -314,7 +343,8 @@ class LiveConversationMachine(
 
     data class Transition(
         val state: State,
-        val effect: Effect? = null
+        val effect: Effect? = null,
+        val finalConversation: State.Conversation? = null
     )
 
     data class Actors(
@@ -333,7 +363,8 @@ class LiveConversationMachine(
         val flushPlayback: () -> Unit,
         val saveConversation: suspend (ConversationRecord) -> Unit,
         val startBackgroundAudio: () -> Unit = {},
-        val stopBackgroundAudio: () -> Unit = {}
+        val stopBackgroundAudio: () -> Unit = {},
+        val recordDiagnostic: (String) -> Unit = {}
     )
 
     private val _state = MutableStateFlow(initialState)
@@ -350,8 +381,19 @@ class LiveConversationMachine(
     private var pendingTranscript: List<TranscriptEntry> = emptyList()
     private val playbackChannel =
         Channel<ByteArray>(Channel.UNLIMITED)
+    private val conversationWrites = Channel<ConversationRecord>(Channel.UNLIMITED)
 
     init {
+        scope.launch {
+            for (conversation in conversationWrites) {
+                try {
+                    actors.saveConversation(conversation)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                }
+            }
+        }
         scope.launch {
             for (pcm16 in playbackChannel) {
                 try {
@@ -372,13 +414,22 @@ class LiveConversationMachine(
     fun sendToolResponse(
         response: LiveToolResponse
     ) {
-        transport?.sendToolResponse(response)
+        send(Event.ToolResponseReceived(response))
     }
 
     fun send(event: Event) {
         if (event == Event.StartRequested) {
             val previous = (_state.value as? State.Ended)?.conversation
-            pendingTranscript = previous?.transcript.orEmpty()
+            pendingTranscript = previous?.transcript ?: savedConversation?.messages.orEmpty().map {
+                TranscriptEntry(
+                    when (it.role) {
+                        "user" -> TranscriptRole.User
+                        "tool" -> TranscriptRole.Tool
+                        else -> TranscriptRole.Assistant
+                    },
+                    it.text
+                )
+            }
             pendingContext = if (pendingTranscript.isNotEmpty() && previous != null) {
                 ConversationRecord(
                     id = previous.conversationId ?: previous.session.sessionId,
@@ -388,11 +439,12 @@ class LiveConversationMachine(
                     updatedAt = previous.startedAt ?: 0,
                     messages = pendingTranscript.map { ConversationMessage(it.role.name.lowercase(), it.text) }
                 ).contextText
-            } else initialContext
+            } else savedConversation?.contextText ?: initialContext
             pendingConversationId =
                 previous?.let { it.conversationId ?: it.session.sessionId }
+                    ?: savedConversation?.id
                     ?: java.util.UUID.randomUUID().toString()
-            pendingStartedAt = previous?.startedAt ?: System.currentTimeMillis()
+            pendingStartedAt = previous?.startedAt ?: savedConversation?.createdAt ?: System.currentTimeMillis()
             initialContext = null
         }
         var transition = transition(_state.value, event)
@@ -418,18 +470,35 @@ class LiveConversationMachine(
                 )
             )
         }
-        val previousConversation = _state.value.conversationOrNull
+        val previousState = _state.value
+        val previousConversation = previousState.conversationOrNull
         _state.value = transition.state
-        if (previousConversation != null && transition.state !is State.Active) {
+        when (event) {
+            is Event.SessionCreated -> actors.recordDiagnostic("Session created; provider=${event.session.provider.value}")
+            Event.TransportOpened -> actors.recordDiagnostic("Transport opened")
+            is Event.TransportClosed -> actors.recordDiagnostic("Transport closed")
+            is Event.TransportFailed -> actors.recordDiagnostic("Transport failed; HTTP status=${event.statusCode ?: "none"}")
+            Event.MicrophoneMuteToggled -> (transition.state as? State.Active)?.let {
+                actors.recordDiagnostic("Microphone muted=${it.conversation.microphoneMuted}")
+            }
+            else -> Unit
+        }
+        if (previousState::class != transition.state::class) {
+            actors.recordDiagnostic("State ${previousState::class.simpleName} -> ${transition.state::class.simpleName}")
+        }
+        if (previousState is State.Active && previousConversation != null &&
+            (transition.state !is State.Active || transition.effect is Effect.CreateSession)
+        ) {
             storageMachine?.send(ConversationStorageMachine.Event.ArtifactConversationEnded(
                 previousConversation.conversationId ?: previousConversation.session.sessionId
             ))
         }
-        transition.effect?.let(::run)
-        val currentConversation = _state.value.conversationOrNull
-        val isTerminal =
-            _state.value is State.Ended ||
-                _state.value is State.Failed
+        val currentConversation = transition.finalConversation ?: transition.state.conversationOrNull
+            ?: (transition.state as? State.CreatingSession)?.let { creating ->
+                previousConversation?.copy(transcript = creating.transcript)
+            }
+        val isTerminal = transition.state is State.Ended || transition.state is State.Failed ||
+            transition.finalConversation != null
         if (currentConversation != null &&
             currentConversation.transcript.isNotEmpty() &&
             (currentConversation.transcript !=
@@ -455,6 +524,7 @@ class LiveConversationMachine(
                 )
             )
         }
+        transition.effect?.let(::run)
     }
 
     private val State.conversationOrNull: State.Conversation?
@@ -467,6 +537,7 @@ class LiveConversationMachine(
             }
 
     fun dispose() {
+        if (_state.value is State.Active) send(Event.EndRequested)
         val conversation = _state.value.conversationOrNull
         if (conversation != null) {
             storageMachine?.send(ConversationStorageMachine.Event.ArtifactConversationEnded(
@@ -476,6 +547,7 @@ class LiveConversationMachine(
         stopTransport()
         stopMicrophone()
         playbackChannel.close()
+        conversationWrites.close()
         actors.stopAudio()
         actors.stopBackgroundAudio()
     }
@@ -555,7 +627,7 @@ class LiveConversationMachine(
                                         )
                                     )
                                 is TransportEvent.ToolCall ->
-                                    run(Effect.EmitToolCall(event.call))
+                                    send(Event.ToolCallReceived(event.call))
                                 is TransportEvent.Closed ->
                                     send(
                                         Event.TransportClosed(
@@ -608,8 +680,10 @@ class LiveConversationMachine(
                 }
             }
             is Effect.EmitToolCall -> {
+                actors.recordDiagnostic("Tool dispatched: ${effect.call.name}")
                 val conversation = (_state.value as? State.Active)?.conversation
-                if (effect.call.name == ConversationStorageMachine.ARTIFACT_TOOL_NAME &&
+                if ((effect.call.name == ConversationStorageMachine.ARTIFACT_TOOL_NAME ||
+                        effect.call.name == ConversationStorageMachine.UPDATE_ARTIFACT_TOOL_NAME) &&
                     storageMachine != null && conversation != null
                 ) {
                     val now = System.currentTimeMillis()
@@ -633,8 +707,21 @@ class LiveConversationMachine(
                         }
                     ))
                 } else {
-                    onToolCall?.invoke(effect.call)
+                    val handler = onToolCall
+                    if (handler != null) {
+                        handler(effect.call)
+                    } else {
+                        val call = effect.call
+                        sendToolResponse(LiveToolResponse(
+                            call.name, call.callId, call.contentId,
+                            """{"status":"error","error":"This tool is not available right now."}"""
+                        ))
+                    }
                 }
+            }
+            is Effect.SendToolResponse -> {
+                actors.recordDiagnostic("Sending tool result: ${effect.response.name}")
+                transport?.sendToolResponse(effect.response)
             }
             is Effect.PlayAudio ->
                 playbackChannel.trySend(effect.pcm16)
@@ -676,17 +763,7 @@ class LiveConversationMachine(
                 actors.stopAudio()
                 actors.stopBackgroundAudio()
             }
-            is Effect.SaveConversation ->
-                scope.launch {
-                    try {
-                        actors.saveConversation(
-                            effect.conversation
-                        )
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Throwable) {
-                    }
-                }
+            is Effect.SaveConversation -> conversationWrites.trySend(effect.conversation)
         }
     }
 
@@ -720,8 +797,8 @@ class LiveConversationMachine(
                 else -> this
             }
 
-        fun transition(from: State, on: Event): Transition =
-            when (from) {
+        fun transition(from: State, on: Event): Transition {
+            val result = when (from) {
                 State.Idle -> when (on) {
                     Event.StartRequested ->
                         Transition(
@@ -777,6 +854,52 @@ class LiveConversationMachine(
                     else -> Transition(from)
                 }
                 is State.Active -> when (on) {
+                    is Event.ToolCallReceived -> {
+                        val call = on.call
+                        val identifier = LiveToolIdentifier(call.name, call.callId, call.contentId)
+                        val conversation = from.conversation
+                        if (from is State.Reconnecting || identifier in conversation.toolActivities) {
+                            Transition(from)
+                        } else {
+                            Transition(
+                                from.withConversation(conversation.copy(
+                                    transcript = conversation.transcript + TranscriptEntry(
+                                        TranscriptRole.Tool,
+                                        "${identifier.activityLabel} — ${ToolActivityStatus.Started.label}"
+                                    ),
+                                    toolActivities = conversation.toolActivities + (identifier to ToolActivityStatus.Started)
+                                )),
+                                Effect.EmitToolCall(call)
+                            )
+                        }
+                    }
+                    is Event.ToolResponseReceived -> {
+                        val response = on.response
+                        val identifier = LiveToolIdentifier(response.name, response.callId, response.contentId)
+                        val conversation = from.conversation
+                        if (conversation.toolActivities[identifier] != ToolActivityStatus.Started) {
+                            Transition(from)
+                        } else {
+                            val status = runCatching {
+                                Json.parseToJsonElement(response.responseJson).jsonObject["status"]
+                                    ?.jsonPrimitive?.contentOrNull
+                            }.getOrNull()
+                            val outcome = when (status) {
+                                "ok", "saved", "updated", "submitted", "success" -> ToolActivityStatus.Succeeded
+                                "cancelled", "canceled" -> ToolActivityStatus.Cancelled
+                                else -> ToolActivityStatus.Failed
+                            }
+                            Transition(
+                                from.withConversation(conversation.copy(
+                                    transcript = conversation.transcript + TranscriptEntry(
+                                        TranscriptRole.Tool, "${identifier.activityLabel} — ${outcome.label}"
+                                    ),
+                                    toolActivities = conversation.toolActivities + (identifier to outcome)
+                                )),
+                                Effect.SendToolResponse(response)
+                            )
+                        }
+                    }
                     is Event.FolderShared -> Transition(
                         from,
                         Effect.SendText(
@@ -1022,9 +1145,7 @@ class LiveConversationMachine(
                                                 root["callId"]
                                                     ?.jsonPrimitive
                                                     ?.contentOrNull
-                                            val arguments =
-                                                root["arguments"]
-                                                    ?.jsonObject
+                                            val arguments = root["arguments"]
                                             if (name != null &&
                                                 callId != null
                                             ) {
@@ -1142,13 +1263,7 @@ class LiveConversationMachine(
                                     }
                                 }
                                 when {
-                                    toolCall != null ->
-                                        Transition(
-                                            from,
-                                            Effect.EmitToolCall(
-                                                requireNotNull(toolCall)
-                                            )
-                                        )
+                                    toolCall != null -> transition(from, Event.ToolCallReceived(toolCall))
                                     audio != null ->
                                         Transition(
                                             State.Speaking(
@@ -1642,6 +1757,32 @@ class LiveConversationMachine(
                     else -> Transition(from)
                 }
             }
+            if (from !is State.Active) return result
+            val replacingTransport = result.effect is Effect.CreateSession
+            val ended = result.state is State.Ended || result.state is State.Failed || result.state == State.SignedOut
+            if (!replacingTransport && !ended) return result
+            val conversation = from.conversation
+            val cancellations = conversation.toolActivities.mapNotNull { (identifier, status) ->
+                if (status == ToolActivityStatus.Started) {
+                    TranscriptEntry(TranscriptRole.Tool, "${identifier.activityLabel} — ${ToolActivityStatus.Cancelled.label}")
+                } else null
+            }
+            val updatedConversation = conversation.copy(
+                transcript = conversation.transcript + cancellations,
+                toolActivities = emptyMap()
+            )
+            val next = when (val state = result.state) {
+                is State.Ended -> state.copy(conversation = updatedConversation)
+                is State.Failed -> state.copy(conversation = updatedConversation)
+                is State.CreatingSession -> state.copy(transcript = updatedConversation.transcript)
+                is State.Reconnecting -> state.copy(conversation = updatedConversation)
+                else -> state
+            }
+            return result.copy(
+                state = next,
+                finalConversation = updatedConversation.takeIf { next == State.SignedOut }
+            )
+        }
     }
 }
 
@@ -1696,6 +1837,15 @@ private val awsPromptStartJson =
                 "toolSpec": {
                   "name": "${ConversationStorageMachine.ARTIFACT_TOOL_NAME}",
                   "description": "Save text as an artifact for this conversation when the user asks for a file. The filename must not include a path. Wait for the save result before reporting success.",
+                  "inputSchema": {
+                    "json": "{\"type\":\"object\",\"properties\":{\"filename\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"filename\",\"content\"]}"
+                  }
+                }
+              },
+              {
+                "toolSpec": {
+                  "name": "${ConversationStorageMachine.UPDATE_ARTIFACT_TOOL_NAME}",
+                  "description": "Replace the complete UTF-8 text of an existing artifact in this conversation. Use the exact filename, not a path. Wait for the result before reporting success.",
                   "inputSchema": {
                     "json": "{\"type\":\"object\",\"properties\":{\"filename\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"filename\",\"content\"]}"
                   }
@@ -1791,6 +1941,11 @@ fun liveConversationActors(
     var webRtcAudioPlayoutInterrupted = false
 
     return LiveConversationMachine.Actors(
+        recordDiagnostic = { message ->
+            if (com.atmzaiinformationtechnologyltd.agentplease.BuildConfig.DEBUG) {
+                android.util.Log.d("AgentPleaseLive", message)
+            }
+        },
         requestMicrophonePermission = permissionGateway::request,
         createSession = { excludedProviders, sdpOffer, sessionContext ->
             val offer = if (sdpOffer != null) {
@@ -4110,7 +4265,7 @@ data class ConversationRecord(
         get() {
             val source = storedTitle?.takeIf { it.isNotBlank() && it != "Conversation" } ?:
                 messages.firstOrNull { it.role == "user" }?.text
-                    ?: messages.firstOrNull()?.text
+                    ?: messages.firstOrNull { it.role != "tool" }?.text
                     ?: "Conversation"
             return source.take(60)
         }
@@ -4120,7 +4275,7 @@ data class ConversationRecord(
 
     val contextText: String
         get() {
-            val text = messages.takeLast(20).joinToString("\n") {
+            val text = messages.filter { it.role != "tool" }.takeLast(20).joinToString("\n") {
                 val speaker =
                     when (it.role) {
                         "user" -> "You"
@@ -4272,12 +4427,36 @@ class DirectoryConversationStore(
         }
     }
 
-    internal suspend fun writeArtifact(conversation: ConversationRecord, filename: String, content: String): String {
+    internal suspend fun writeArtifact(
+        conversation: ConversationRecord,
+        filename: String,
+        content: String,
+        operation: ConversationStorageMachine.ArtifactOperation = ConversationStorageMachine.ArtifactOperation.Create
+    ): String {
         val writeContext = currentCoroutineContext()
         return synchronized(lock) {
             writeContext.ensureActive()
+            require(filename.isNotBlank() && filename != "." && filename != ".." &&
+                filename.none { it == '/' || it == '\\' || it == ':' || it.isISOControl() }) {
+                "Provide a filename without a path."
+            }
             if (!root.canRead() || !root.canWrite()) {
-                throw SecurityException("Reconnect the working folder to save the artifact.")
+                throw SecurityException("Reconnect the working folder to write the artifact.")
+            }
+            if (operation == ConversationStorageMachine.ArtifactOperation.Update) {
+                val conversationDirectory = root.findFile("AgentPlease")?.findFile("conversations")
+                    ?.listFiles()?.firstOrNull { entry ->
+                        val metadata = entry.findFile(".agent-please")?.findFile("metadata.json")
+                        val stored = metadata?.let(::readText)?.let {
+                            json.decodeFromString<StoredConversationMetadata>(it)
+                        }
+                        stored?.id == conversation.id && stored.userId == conversation.userId
+                    }
+                val artifactFile = conversationDirectory?.findFile("artifacts")?.findFile(filename)
+                check(artifactFile?.isFile == true) { "No artifact named '$filename' exists in this conversation." }
+                writeContext.ensureActive()
+                writeText(artifactFile, content)
+                return@synchronized "artifacts/$filename"
             }
             val conversationDirectory = writeConversation(conversationsDirectory(), conversation,
                 preserveExisting = true)
@@ -4691,7 +4870,7 @@ fun liveConversationHistoryActors(
 
 class LiveConversationCoordinator(
     private val scope: CoroutineScope,
-    private val makeMachine: (String, String?) -> LiveConversationMachine
+    private val makeMachine: (String, ConversationRecord?) -> LiveConversationMachine
 ) {
     sealed interface State {
         data object Idle : State
@@ -4711,8 +4890,7 @@ class LiveConversationCoordinator(
         ) : Event
         data class Continue(
             val userId: String,
-            val conversationID: String,
-            val context: String
+            val conversation: ConversationRecord
         ) : Event
         data class MachineStateChanged(
             val machine: LiveConversationMachine,
@@ -4823,7 +5001,7 @@ class LiveConversationCoordinator(
                     }
                     is Event.Continue -> {
                         val machine =
-                            makeMachine(on.userId, on.context)
+                            makeMachine(on.userId, on.conversation)
                         Transition(
                             state = State.Ongoing(
                                 machine,
@@ -4834,7 +5012,7 @@ class LiveConversationCoordinator(
                                 machine,
                                 Destination.Continuation(
                                     on.userId,
-                                    on.context
+                                    on.conversation.contextText
                                 )
                             )
                         )
@@ -4861,7 +5039,7 @@ class LiveConversationCoordinator(
                             )
                         )
                     is Event.Continue ->
-                        if (from.conversationID == on.conversationID) {
+                        if (from.conversationID == on.conversation.id) {
                             Transition(
                                 state = from,
                                 presentation = Presentation(
@@ -4871,7 +5049,7 @@ class LiveConversationCoordinator(
                             )
                         } else {
                             val machine =
-                                makeMachine(on.userId, on.context)
+                                makeMachine(on.userId, on.conversation)
                             Transition(
                                 state = State.Ongoing(
                                     machine,
@@ -4887,7 +5065,7 @@ class LiveConversationCoordinator(
                                     machine,
                                     Destination.Continuation(
                                         on.userId,
-                                        on.context
+                                        on.conversation.contextText
                                     )
                                 )
                             )
@@ -4935,7 +5113,7 @@ class LiveConversationCoordinator(
                     }
                     is Event.Continue -> {
                         val machine =
-                            makeMachine(on.userId, on.context)
+                            makeMachine(on.userId, on.conversation)
                         Transition(
                             state = State.Ongoing(
                                 machine,
@@ -4946,7 +5124,7 @@ class LiveConversationCoordinator(
                                 machine,
                                 Destination.Continuation(
                                     on.userId,
-                                    on.context
+                                    on.conversation.contextText
                                 )
                             )
                         )

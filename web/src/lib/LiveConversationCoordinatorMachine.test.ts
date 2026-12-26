@@ -108,8 +108,10 @@ describe('live conversation coordinator', () => {
 
     coordinator.send({
       type: 'continue',
-      conversationID: 'vertex-gemini-session',
-      context: 'Earlier context'
+      conversation: {
+        id: 'vertex-gemini-session', userId: 'user-id', title: 'Earlier context', provider: 'vertex-gemini',
+        createdAt: 1, updatedAt: 2, messageCount: 0, messages: []
+      }
     });
 
     expect(
@@ -154,8 +156,11 @@ describe('live conversation coordinator', () => {
 
     coordinator.send({
       type: 'continue',
-      conversationID: 'different-conversation',
-      context: 'Earlier context'
+      conversation: {
+        id: 'different-conversation', userId: 'user-id', title: 'Earlier context', provider: 'vertex-gemini',
+        createdAt: 1, updatedAt: 2, messageCount: 1,
+        messages: [{ id: 'earlier', role: 'user', text: 'Earlier context', timestamp: 1 }]
+      }
     });
 
     await waitFor(coordinator, (state) =>
@@ -165,6 +170,10 @@ describe('live conversation coordinator', () => {
     expect(previous.getSnapshot().matches('ended')).toBe(true);
     expect(
       coordinator.getSnapshot().context.liveSnapshot?.context.pendingContext
-    ).toBe('Earlier context');
+    ).toContain('Earlier context');
+    const resumed = coordinator.getSnapshot().context.liveSnapshot?.context;
+    expect(resumed?.transcripts.map(({ text }) => text)).toEqual(['Earlier context']);
+    expect(resumed?.conversationIdentifier).toBe('different-conversation');
+    expect(resumed?.conversationStartedAt).toBe(1);
   });
 });

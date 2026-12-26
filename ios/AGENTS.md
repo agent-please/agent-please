@@ -33,11 +33,17 @@ and reopens the destination. The picker UI test alone does not verify file I/O.
 
 `save_artifact` accepts a single `filename` and text `content`. It writes only
 under the active conversation's `artifacts/` directory in a working folder and
-does not overwrite files. If no working folder is available, the tool call
+does not overwrite files. `update_artifact` takes the same arguments and replaces
+only an existing regular file in that conversation's artifacts folder; it never
+creates a file or follows symlinks. If no working folder is available, a save
 prompts to choose or reconnect one, or decline. The same storage machine resumes
 the write after migration or reconnection and routes subsequent transcript saves
 to the active store. The offline `--artifact-ui-test` UI fixture sends
 a provider tool frame without consuming live-provider credits.
+
+Tool calls and observed outcomes appear inline in Live and History, including
+resumed conversations. They persist as transcript records with `role: "tool"`
+and summary text only; never include tool arguments or response bodies.
 
 ## State machines
 

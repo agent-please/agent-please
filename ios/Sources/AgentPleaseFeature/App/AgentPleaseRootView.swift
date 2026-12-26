@@ -13,7 +13,8 @@ public struct AgentPleaseRootView: View {
         authMachine: AuthMachine = AuthMachine(),
         homeMachine: HomeMachine? = nil,
         appUpdateMachine: AppUpdateMachine? = nil,
-        conversationStorage: ConversationStorageController? = nil
+        conversationStorage: ConversationStorageController? = nil,
+        liveConversationActors: LiveConversationMachine.Actors? = nil
     ) {
         let storage = conversationStorage ?? ConversationStorageController(actors: .init(
             environment: PlatformConversationStorageEnvironment(),
@@ -27,7 +28,9 @@ public struct AgentPleaseRootView: View {
         ))
         _storageController = State(initialValue: storage)
         _liveConversationCoordinator = State(initialValue: LiveConversationCoordinator { userID, context in
-            LiveConversationMachine(userID: userID, initialContext: context, conversationStorage: storage)
+            LiveConversationMachine(
+                userID: userID, savedConversation: context, actors: liveConversationActors, conversationStorage: storage
+            )
         })
         _authMachine = State(initialValue: authMachine)
         _appUpdateMachine = State(
@@ -135,8 +138,7 @@ public struct AgentPleaseRootView: View {
             presentation = liveConversationCoordinator.send(
                 .continuationRequested(
                     userID: userID,
-                    conversationID: conversation.id,
-                    context: conversation.contextText
+                    conversation: conversation
                 )
             )
         case .none:

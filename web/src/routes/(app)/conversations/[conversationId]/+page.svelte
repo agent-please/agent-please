@@ -5,14 +5,11 @@
   import { getContext, untrack } from 'svelte';
   import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
   import {
-    conversationContextText,
     liveConversationContextKey,
     unlockSharedAudioContext,
     type LiveConversationCoordinatorController
   } from '#lib/LiveConversationMachine.js';
   import {
-    continuationContextStorageKey,
-    continuationConversationIDStorageKey,
     conversationHistoryMachine
   } from '../ConversationHistoryMachine.js';
   import {
@@ -42,21 +39,12 @@
   >(liveConversationContextKey);
 
   function continueConversation() {
-    if (!conversation) return;
+    if (!conversation || !liveConversation) return;
     unlockSharedAudioContext();
-    liveConversation?.actor.send({
+    liveConversation.actor.send({
       type: 'continue',
-      conversationID: conversation.id,
-      context: conversationContextText(conversation)
+      conversation
     });
-    sessionStorage.setItem(
-      continuationContextStorageKey,
-      conversationContextText(conversation)
-    );
-    sessionStorage.setItem(
-      continuationConversationIDStorageKey,
-      conversation.id
-    );
     void goto('/live');
   }
 </script>
@@ -86,9 +74,9 @@
 
     <ol class="transcript">
       {#each conversation.messages as message (message.id)}
-        <li class:user={message.role === 'user'}>
+        <li class:user={message.role === 'user'} class:activity={message.role === 'tool'}>
           <span class="message-role">
-            {message.role === 'user' ? 'You' : 'Agent P'}
+            {message.role === 'user' ? 'You' : message.role === 'tool' ? 'Tool activity' : 'Agent P'}
           </span>
           <span>{message.text}</span>
         </li>
@@ -190,6 +178,13 @@
 
   .transcript li.user {
     border: 1px solid var(--border-color);
+  }
+
+  .transcript li.activity {
+    background: transparent;
+    color: var(--muted-text-color);
+    font-size: 0.875rem;
+    padding-block: 0.25rem;
   }
 
   .message-role {

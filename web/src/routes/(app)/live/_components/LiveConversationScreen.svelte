@@ -34,7 +34,6 @@
   type LiveConversationScreenProps = {
     userId: string;
     initialContext?: string;
-    continuationConversationID?: string;
     initialSnapshot?: SnapshotFrom<typeof liveConversationMachine>;
     interactive?: boolean;
     ports?: LiveConversationPorts;
@@ -44,7 +43,6 @@
   let {
     userId,
     initialContext = '',
-    continuationConversationID = '',
     initialSnapshot,
     interactive = true,
     ports = browserLiveConversationPorts,
@@ -61,8 +59,8 @@
         send({ type: 'folder.shared', shareIdentifier });
       },
       onToolResponse: (response) => {
-        $snapshot.context.conversationActor?.send({
-          type: 'sendToolResponse',
+        send({
+          type: 'tool.responseSubmitted',
           response
         });
       }
@@ -139,20 +137,7 @@
       return;
     }
     if (providedConversation) {
-      const coordinatorSnapshot = get(
-        providedConversation.snapshot
-      );
-      if (coordinatorSnapshot.context.actor) {
-        providedConversation.actor.send({ type: 'open' });
-      } else if (continuationConversationID) {
-        providedConversation.actor.send({
-          type: 'continue',
-          conversationID: continuationConversationID,
-          context: startContext
-        });
-      } else {
-        providedConversation.actor.send({ type: 'open' });
-      }
+      providedConversation.actor.send({ type: 'open' });
     } else {
       fallbackActor.send({
         type: 'conversation.start',
@@ -169,8 +154,8 @@
     input: untrack(() => ({
       userId,
       onToolResponse: (response) => {
-        $snapshot.context.conversationActor?.send({
-          type: 'sendToolResponse',
+        send({
+          type: 'tool.responseSubmitted',
           response
         });
       }
@@ -217,7 +202,7 @@
           }
         }
       });
-    } else if (call.name === 'save_artifact') {
+    } else if (call.name === 'save_artifact' || call.name === 'update_artifact') {
       sendArtifact({ type: 'requested', call, record: conversationRecordFromContext($snapshot.context, $snapshot.context.transcripts) });
     } else if (isFileToolName(call.name)) {
       folderSharing.send({
@@ -230,8 +215,8 @@
         }
       });
     } else {
-      $snapshot.context.conversationActor?.send({
-        type: 'sendToolResponse',
+      send({
+        type: 'tool.responseSubmitted',
         response: {
           name: call.name,
           callId: call.callId,
@@ -311,7 +296,7 @@
             : $snapshot.matches('connecting')
               ? 'Connecting…'
               : $snapshot.matches('listening')
-                ? 'Listening'
+                ? ($snapshot.context.muted ? 'Microphone muted' : 'Listening')
                 : $snapshot.matches('thinking')
                   ? 'Agent P is thinking…'
                   : $snapshot.matches('speaking')
@@ -361,9 +346,9 @@
         bind:this={transcriptElement}
       >
         {#each $snapshot.context.transcripts as entry (entry.id)}
-          <li class:user={entry.role === 'user'} class:assistant={entry.role === 'assistant'}>
+          <li class:user={entry.role === 'user'} class:assistant={entry.role === 'assistant'} class:activity={entry.role === 'tool'}>
             <span class="transcript-role">
-              {entry.role === 'user' ? 'You' : 'Agent P'}
+              {entry.role === 'user' ? 'You' : entry.role === 'tool' ? 'Tool activity' : 'Agent P'}
             </span>
             <span class="transcript-text">{entry.text}</span>
           </li>
@@ -608,6 +593,13 @@
 
   .transcript li.user {
     border: 1px solid var(--border-color);
+  }
+
+  .transcript li.activity {
+    background: transparent;
+    color: var(--muted-text-color);
+    font-size: 0.875rem;
+    padding-block: 0.25rem;
   }
 
   .transcript-role {

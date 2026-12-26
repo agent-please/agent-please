@@ -323,6 +323,9 @@ describe('AWS websocket transport', () => {
           },
           {
             toolSpec: { name: 'save_artifact' }
+          },
+          {
+            toolSpec: { name: 'update_artifact' }
           }
         ]
       }

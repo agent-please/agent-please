@@ -26,6 +26,7 @@ export const artifactSavingMachine = setup({
         record: ConversationRecord;
         filename: string;
         content: string;
+        call: LiveToolCall;
       };
       signal: AbortSignal;
     }) => {
@@ -38,7 +39,7 @@ export const artifactSavingMachine = setup({
         throw new Error(snapshot.context.errorMessage ?? 'No working folder was selected.');
       }
       signal.throwIfAborted();
-      await store.saveArtifact(input.record, input.filename, input.content);
+      await store.saveArtifact(input.record, input.filename, input.content, input.call.name === 'update_artifact');
     })
   }
 }).createMachine({

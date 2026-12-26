@@ -3,6 +3,10 @@ import Foundation
 import SwiftUI
 
 struct ContentView: View {
+    #if DEBUG
+    @State private var artifactFrames = ArtifactTestFrames()
+    #endif
+
     var body: some View {
         #if DEBUG
         if ProcessInfo.processInfo.environment[
@@ -14,7 +18,8 @@ struct ContentView: View {
         } else if ProcessInfo.processInfo.environment["AGENT_PLEASE_STORAGE_TEST"] == "1"
                     || ProcessInfo.processInfo.arguments.contains("--artifact-ui-test") {
             let user = PasskeyUser(
-                id: "storage-test", name: "Storage Test", displayName: "Storage Test"
+                id: ProcessInfo.processInfo.environment["AGENT_PLEASE_ARTIFACT_TEST_USER"] ?? "storage-test",
+                name: "Storage Test", displayName: "Storage Test"
             )
             let artifactTest = ProcessInfo.processInfo.arguments.contains("--artifact-ui-test")
             let storage = ConversationStorageController(actors: .init(
@@ -24,14 +29,6 @@ struct ContentView: View {
                 createDirectoryStore: { DirectoryConversationStore(rootURL: $0) },
                 requestPermission: { _ in false }
             ))
-            let conversation = LiveConversationMachine.Session(
-                id: "artifact-test", provider: .vertexGemini,
-                transport: .relayWebSocket(URL(string: "wss://example.invalid")!),
-                conversationID: "artifact-test"
-            )
-            let liveMachine = LiveConversationMachine(
-                userID: user.id, state: .listening(conversation), actors: .init(), conversationStorage: storage
-            )
             AgentPleaseRootView(
                 authMachine: AuthMachine(state: .authenticated(user)),
                 homeMachine: HomeMachine(
@@ -43,15 +40,28 @@ struct ContentView: View {
                     state: .upToDate,
                     actors: .init(checkForUpdate: { 0 }, openAppStore: {})
                 ),
-                conversationStorage: artifactTest ? storage : nil
+                conversationStorage: artifactTest ? storage : nil,
+                liveConversationActors: artifactTest ? .init(
+                    createSession: { _, _, _ in
+                        .init(id: UUID().uuidString, provider: .vertexGemini,
+                              transport: .relayWebSocket(URL(string: "wss://example.invalid")!))
+                    },
+                    connect: { [artifactFrames] _, _ in
+                        await artifactFrames.connection()
+                    },
+                    nextFrame: { try await $0.nextFrame() }
+                ) : nil
             )
             .safeAreaInset(edge: .top) {
                 if artifactTest {
                     Button("Request test artifact") {
-                        liveMachine.send(.transportFrame(sessionID: conversation.id, .data(Data(
-                            #"{"type":"tool_call","name":"save_artifact","callId":"artifact-test","arguments":{"filename":"notes.md","content":"Test artifact"}}"#.utf8
-                        ))))
+                        Task {
+                            await artifactFrames.yield(.data(Data(
+                                #"{"type":"tool_call","name":"save_artifact","callId":"\#(UUID())","arguments":{"filename":"notes.md","content":"Test artifact"}}"#.utf8
+                            )))
+                        }
                     }
+
                 }
             }
         } else {
@@ -66,3 +76,36 @@ struct ContentView: View {
 #Preview {
     ContentView()
 }
+
+#if DEBUG
+private actor ArtifactTestFrames {
+    private var continuation: AsyncStream<LiveConversationMachine.TransportFrame>.Continuation?
+
+    func connection() -> LiveConversationMachine.ConnectionResource {
+        let frames = AsyncStream<LiveConversationMachine.TransportFrame>.makeStream()
+        continuation = frames.continuation
+        let iterator = Iterator(frames.stream.makeAsyncIterator())
+        return .init(nextFrame: { await iterator.next() }, sendAudio: { _ in }, sendText: { _ in },
+                     interrupt: {}, end: { frames.continuation.finish() }, close: { frames.continuation.finish() })
+    }
+
+    func yield(_ frame: LiveConversationMachine.TransportFrame) {
+        continuation?.yield(frame)
+    }
+
+    private actor Iterator {
+        private var iterator: AsyncStream<LiveConversationMachine.TransportFrame>.Iterator
+
+        init(_ iterator: AsyncStream<LiveConversationMachine.TransportFrame>.Iterator) {
+            self.iterator = iterator
+        }
+
+        func next() async -> LiveConversationMachine.TransportFrame? {
+            var current = iterator
+            let frame = await current.next(isolation: self)
+            iterator = current
+            return frame
+        }
+    }
+}
+#endif

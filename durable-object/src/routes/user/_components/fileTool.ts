@@ -1,5 +1,17 @@
 export const FILE_TOOL_DECLARATIONS = [
   {
+    name: 'update_artifact',
+    description: 'Replace the complete UTF-8 content of an existing artifact in the current conversation’s working folder. Use only when the user requests a change. Use the exact filename, not a path. Report success only after this tool succeeds.',
+    parameters: {
+      type: 'object',
+      properties: {
+        filename: { type: 'string', description: 'The existing artifact filename.' },
+        content: { type: 'string', description: 'The complete replacement UTF-8 content.' }
+      },
+      required: ['filename', 'content']
+    }
+  },
+  {
     name: 'save_artifact',
     description: 'Save a UTF-8 artifact in the current conversation’s working folder. Call only when the user requested a file. If the folder has not been configured, the app will ask the user for access. Do not claim the file was saved unless this tool succeeds.',
     parameters: {

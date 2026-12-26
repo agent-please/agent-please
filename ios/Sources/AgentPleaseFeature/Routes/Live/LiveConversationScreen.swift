@@ -819,7 +819,7 @@ public struct LiveConversationScreen: View {
         case .connecting:
             "Connecting…"
         case .listening:
-            "Listening"
+            machine.isMicrophoneMuted ? "Microphone muted" : "Listening"
         case .thinking:
             "Agent P is thinking…"
         case .speaking:
@@ -868,6 +868,8 @@ public struct LiveConversationScreen: View {
             "Agent P"
         case .system:
             "System"
+        case .tool:
+            "Tool activity"
         }
     }
 
@@ -908,6 +910,7 @@ private let previewSession = LiveConversationMachine.Session(
             role: .assistant,
             text: "You have a clear afternoon after two."
         ),
+        .init(role: .tool, text: "Started searching the web"),
     ]
 )
 
@@ -1213,6 +1216,8 @@ public struct ConversationDetailScreen: View {
             "Agent P"
         case .system:
             "System"
+        case .tool:
+            "Tool activity"
         }
     }
 }
@@ -1312,6 +1317,7 @@ private let previewSavedConversation = SavedConversation(
             role: .assistant,
             text: "Here is a plan."
         ),
+        .init(role: .tool, text: "Succeeded: saving an artifact"),
     ]
 )
 

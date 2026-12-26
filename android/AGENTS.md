@@ -151,6 +151,11 @@ overwrites an existing file. When the folder is missing or its grant is lost,
 the storage machine prompts after the tool call and resumes only after Android's
 [directory picker](https://developer.android.com/training/data-storage/shared/documents-files#grant-access-directory)
 and storage migration succeed. Closing the conversation discards the pending save.
+`update_artifact` uses the same filename and UTF-8 content contract, but only
+replaces an existing file in that conversation's artifacts folder. Live tool
+starts and observed outcomes appear inline and persist as `{role:"tool",text}`
+records. The text uses fixed action and outcome labels, not arguments or tool
+results, and is excluded from the model's continuation context.
 
 Java 25 is declared in the root `mise.toml`. The Android SDK is discovered from
 `ANDROID_HOME`, `~/Library/Android/sdk` (macOS), or `~/Android/Sdk` (Linux).
@@ -196,6 +201,11 @@ considering work complete, and fix every Kotlin, lint, and generated-code
 warning at its source rather than suppressing it.
 
 ## Emulator validation
+
+For a stalled voice session, filter Android Studio Logcat by `AgentPleaseLive`
+on the debug build. It records provider selection, transport and state changes,
+mute toggles, and tool dispatch and response attempts without recording audio,
+transcript text, tool arguments, or file contents.
 
 `agent-please-android-emulator` starts the `Resizable_Experimental` AVD with
 Quick Boot enabled. Do not pass `-no-snapshot-save`, `-wipe-data`, or a different

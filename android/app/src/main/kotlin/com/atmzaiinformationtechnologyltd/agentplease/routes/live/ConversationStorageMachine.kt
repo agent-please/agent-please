@@ -94,7 +94,15 @@ class ConversationStorageMachine(
         val filename: String,
         val content: String,
         val respond: (LiveToolResponse) -> Unit
-    )
+    ) {
+        val operation: ArtifactOperation
+            get() = if (call.name == UPDATE_ARTIFACT_TOOL_NAME) ArtifactOperation.Update else ArtifactOperation.Create
+    }
+
+    enum class ArtifactOperation(val successStatus: String) {
+        Create("saved"),
+        Update("updated")
+    }
 
     sealed interface ArtifactState {
         data object Idle : ArtifactState
@@ -107,14 +115,14 @@ class ConversationStorageMachine(
     }
 
     sealed interface ArtifactOutcome {
-        data class Saved(val path: String) : ArtifactOutcome
+        data class Written(val path: String, val operation: ArtifactOperation) : ArtifactOutcome
         data object Cancelled : ArtifactOutcome
         data class Failed(val message: String) : ArtifactOutcome
         data object PermissionLost : ArtifactOutcome
 
         val responseJson: String
             get() = when (this) {
-                is Saved -> """{"status":"saved","path":${JsonPrimitive(path)}}"""
+                is Written -> """{"status":"${operation.successStatus}","path":${JsonPrimitive(path)}}"""
                 Cancelled -> """{"status":"cancelled"}"""
                 is Failed -> """{"status":"error","error":${JsonPrimitive(message)}}"""
                 PermissionLost -> error("Permission loss requires a new folder grant.")
@@ -148,8 +156,8 @@ class ConversationStorageMachine(
         val createDirectoryStore: suspend (String) -> ConversationStore,
         val readWorkingDirectoryName: suspend (String) -> String?,
         val requestPermission: suspend (String) -> Boolean,
-        val writeArtifact: suspend (ConversationStore, ConversationRecord, String, String) -> String =
-            { _, _, _, _ -> error("Artifact storage is unavailable.") }
+        val writeArtifact: suspend (ConversationStore, ConversationRecord, String, String, ArtifactOperation) -> String =
+            { _, _, _, _, _ -> error("Artifact storage is unavailable.") }
     )
 
     private val _state = MutableStateFlow(
@@ -172,16 +180,17 @@ class ConversationStorageMachine(
             is Effect.WriteArtifact -> {
                 artifactJob = scope.launch {
                     val outcome = try {
-                        ArtifactOutcome.Saved(actors.writeArtifact(
-                            effect.store, effect.request.conversation,
-                            effect.request.filename, effect.request.content
-                        ))
+                        val request = effect.request
+                        ArtifactOutcome.Written(
+                            actors.writeArtifact(effect.store, request.conversation, request.filename, request.content, request.operation),
+                            request.operation
+                        )
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: SecurityException) {
                         ArtifactOutcome.PermissionLost
                     } catch (error: Exception) {
-                        ArtifactOutcome.Failed(error.message ?: "Could not save the artifact.")
+                        ArtifactOutcome.Failed(error.message ?: "Could not write the artifact.")
                     }
                     artifactJob = null
                     send(Event.ArtifactCompleted(effect.request, outcome))
@@ -363,6 +372,7 @@ class ConversationStorageMachine(
 
     companion object {
         const val ARTIFACT_TOOL_NAME = "save_artifact"
+        const val UPDATE_ARTIFACT_TOOL_NAME = "update_artifact"
 
         fun transition(snapshot: Snapshot, event: Event): Transition {
             var next = snapshot
@@ -533,7 +543,7 @@ class ConversationStorageMachine(
                             ArtifactOutcome.Failed("Provide a filename without a path and text content."))
                     } else if (next.artifact != ArtifactState.Idle) {
                         effect = Effect.ResolveArtifactCall(event.call, event.respond,
-                            ArtifactOutcome.Failed("Another artifact save is already in progress."))
+                            ArtifactOutcome.Failed("Another artifact operation is already in progress."))
                     } else {
                         next = next.copy(artifact = ArtifactState.WaitingForStorage(
                             ArtifactRequest(event.call, event.conversation, filename, content, event.respond)
@@ -711,10 +721,10 @@ fun liveConversationStorageActors(
                 }
             }
         },
-        writeArtifact = { store, conversation, filename, content ->
+        writeArtifact = { store, conversation, filename, content, operation ->
             withContext(Dispatchers.IO) {
                 checkNotNull(store as? DirectoryConversationStore) { "The working folder is unavailable." }
-                    .writeArtifact(conversation, filename, content)
+                    .writeArtifact(conversation, filename, content, operation)
             }
         }
     )

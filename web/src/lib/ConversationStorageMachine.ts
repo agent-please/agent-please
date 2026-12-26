@@ -6,7 +6,7 @@ import {
   type SnapshotFrom
 } from 'xstate';
 
-export type ConversationRole = 'user' | 'assistant';
+export type ConversationRole = 'user' | 'assistant' | 'tool';
 
 export interface ConversationMessage {
   id: string;
@@ -43,7 +43,7 @@ export interface ConversationStore {
 export interface ConversationArchiveStore extends ConversationStore {
   exportAll(): Promise<ConversationRecord[]>;
   replaceAll(records: ConversationRecord[]): Promise<void>;
-  saveArtifact?(record: ConversationRecord, filename: string, content: string): Promise<void>;
+  saveArtifact?(record: ConversationRecord, filename: string, content: string, updateExisting?: boolean): Promise<void>;
 }
 
 export type StorageLocation =
@@ -500,7 +500,7 @@ export function createDirectoryConversationStore(
           const parsed = JSON.parse(line) as Partial<ConversationMessage>;
           if (
             typeof parsed.id === 'string' &&
-            (parsed.role === 'user' || parsed.role === 'assistant') &&
+            (parsed.role === 'user' || parsed.role === 'assistant' || parsed.role === 'tool') &&
             typeof parsed.text === 'string' &&
             typeof parsed.timestamp === 'number'
           ) {
@@ -629,21 +629,22 @@ export function createDirectoryConversationStore(
   };
 
   return {
-    async saveArtifact(record, filename, content) {
+    async saveArtifact(record, filename, content, updateExisting = false) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/.test(filename) || filename.endsWith('.') || filename.endsWith(' ')) {
         throw new Error('Choose a single valid filename.');
       }
       let directory = await findConversationDirectory(record.userId, record.id);
       if (!directory) {
+        if (updateExisting) throw new Error('The conversation has no saved artifacts.');
         directory = await createConversationDirectory(record);
         await writeMetadata(directory, record);
         await writeMessages(directory, record.messages);
       }
-      const artifacts = await directory.getDirectoryHandle('artifacts', { create: true });
-      if ((await entries(artifacts)).some((entry) => entry.name.toLowerCase() === filename.toLowerCase())) {
+      const artifacts = await directory.getDirectoryHandle('artifacts', { create: !updateExisting });
+      if (!updateExisting && (await entries(artifacts)).some((entry) => entry.name.toLowerCase() === filename.toLowerCase())) {
         throw new Error('An artifact with that name already exists.');
       }
-      const file = await artifacts.getFileHandle(filename, { create: true });
+      const file = await artifacts.getFileHandle(filename, { create: !updateExisting });
       await writeText(file, content);
     },
     async list(userId) {

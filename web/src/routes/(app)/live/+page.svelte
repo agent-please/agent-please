@@ -1,24 +1,9 @@
 <script lang="ts">
-  import { browser } from '$app/env';
   import LiveConversationScreen from './_components/LiveConversationScreen.svelte';
-  import {
-    continuationContextStorageKey,
-    continuationConversationIDStorageKey
-  } from '../conversations/ConversationHistoryMachine.js';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
-  const initialContext = browser
-    ? sessionStorage.getItem(continuationContextStorageKey) ?? ''
-    : '';
-  const continuationConversationID = browser
-    ? sessionStorage.getItem(continuationConversationIDStorageKey) ?? ''
-    : '';
-  if (browser) {
-    sessionStorage.removeItem(continuationContextStorageKey);
-    sessionStorage.removeItem(continuationConversationIDStorageKey);
-  }
 </script>
 
 <svelte:head>
@@ -27,17 +12,9 @@
 
 <div class="live-layout">
   <h1 class="visually-hidden">Live conversation</h1>
-  {#if initialContext}
-    <p class="context-note">
-      Continuing from an earlier conversation. The previous transcript is
-      included as context for this session.
-    </p>
-  {/if}
   <section class="live-card" aria-label="Live conversation">
     <LiveConversationScreen
       userId={data.user.id}
-      {initialContext}
-      {continuationConversationID}
     />
   </section>
 </div>
@@ -61,17 +38,6 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
-  }
-
-  .context-note {
-    flex-shrink: 0;
-    margin: 0;
-    padding: 0.875rem 1rem;
-    border: 1px solid var(--border-color);
-    border-radius: 0.75rem;
-    background: var(--card-background);
-    color: var(--muted-text-color);
-    line-height: 1.5;
   }
 
   .live-card {

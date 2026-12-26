@@ -252,11 +252,23 @@ struct ConversationStorageMachineTests {
         let updated = SavedConversation(
             id: original.id, userID: original.userID, provider: original.provider,
             createdAt: original.createdAt, updatedAt: original.updatedAt.addingTimeInterval(1),
-            messages: [.init(role: .user, text: "A changed title")]
+            messages: [.init(role: .user, text: "A changed title"), .init(role: .tool, text: "Succeeded: saving an artifact")]
         )
         try await machine.persist(updated)
-        #expect(try await target.load(userID: original.userID, conversationID: original.id)?.title == "A changed title")
+        let reopened = DirectoryConversationStore(appOwnedDirectory: root)
+        let restored = try await reopened.load(userID: original.userID, conversationID: original.id)
+        #expect(restored?.title == "A changed title")
+        #expect(restored?.messages.map(\.role) == [.user, .tool])
+        #expect(restored?.messages.last?.text == "Succeeded: saving an artifact")
         #expect(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) == "# Notes")
+
+        await machine.sendAndSettle(.artifactRequested(.init(
+            sessionIdentifier: "session", call: .init(name: "update_artifact", callId: "revision",
+                arguments: ["filename": "notes.md", "content": "New"]), conversation: updated,
+            respond: { result in response.withLock { $0 = result } }
+        )))
+        #expect(response.withLock { $0 }?.responseJSON.contains(#""status":"updated""#) == true)
+        #expect(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) == "New")
         #expect(await source.exportAll().isEmpty)
     }
 
@@ -356,10 +368,23 @@ struct ConversationStorageMachineTests {
             }
         }
         #expect(try String(contentsOf: artifactURL, encoding: .utf8) == "original")
+        for (filename, conversation) in [("absent.md", original), ("notes.md", conversation("different"))] {
+            await #expect(throws: DirectoryConversationStore.ArtifactError.missingArtifact) {
+                try await store.saveArtifact(filename: filename, content: "overwrite", conversation: conversation, operation: .update)
+            }
+        }
+        await #expect(throws: DirectoryConversationStore.ArtifactError.unsafeArtifact) {
+            try await store.saveArtifact(filename: "link.txt", content: "overwrite", conversation: original, operation: .update)
+        }
+        #expect(!FileManager.default.fileExists(atPath: artifacts.appendingPathComponent("absent.md").path))
+        #expect(try String(contentsOf: artifactURL, encoding: .utf8) == "original")
         try FileManager.default.removeItem(at: artifacts)
         try FileManager.default.createSymbolicLink(at: artifacts, withDestinationURL: outside)
         await #expect(throws: DirectoryConversationStore.ArtifactError.unsafeDirectory) {
             try await store.saveArtifact(filename: "escaped.txt", content: "overwrite", conversation: original)
+        }
+        await #expect(throws: DirectoryConversationStore.ArtifactError.unsafeDirectory) {
+            try await store.saveArtifact(filename: "escaped.txt", content: "overwrite", conversation: original, operation: .update)
         }
         #expect(try String(contentsOf: outsideFile, encoding: .utf8) == "untouched")
     }

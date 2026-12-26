@@ -6,11 +6,6 @@ import {
 } from '#lib/LiveConversationMachine.js';
 import type { ConversationStorageActor } from '#lib/ConversationStorageMachine.js';
 
-export const continuationContextStorageKey =
-  'agent-please:continuation-context';
-export const continuationConversationIDStorageKey =
-  'agent-please:continuation-conversation-id';
-
 export type ConversationHistoryInput = {
   userId: string;
   conversationId?: string;

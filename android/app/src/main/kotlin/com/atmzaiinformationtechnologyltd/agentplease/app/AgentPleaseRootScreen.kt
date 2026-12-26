@@ -144,6 +144,7 @@ fun AgentPleaseRootRoute(
         ArtifactWorkingFolderDialog(
             reconnect = artifactPrompt.reconnect,
             filename = artifactPrompt.request.filename,
+            operation = artifactPrompt.request.operation,
             onChoose = {
                 storageMachine.send(ConversationStorageMachine.Event.ArtifactPickerRequested)
                 try {
@@ -538,13 +539,12 @@ fun AgentPleaseRootRoute(
                 conversationId = conversationId,
                 conversationStore = storageState.activeStore,
                 onBack = { navController.popBackStack() },
-                onContinue = { conversationID, context ->
+                onContinue = { conversation ->
                     presentLiveConversation(
                         liveConversationCoordinator.send(
                             LiveConversationCoordinator.Event.Continue(
                                 userId = userId,
-                                conversationID = conversationID,
-                                context = context
+                                conversation = conversation
                             )
                         )
                     )

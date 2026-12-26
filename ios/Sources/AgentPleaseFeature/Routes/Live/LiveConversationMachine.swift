@@ -823,6 +823,7 @@ public final class LiveConversationMachine {
         case user
         case assistant
         case system
+        case tool
     }
 
     public nonisolated struct Transcript: Equatable, Hashable, Sendable, Identifiable, Codable {
@@ -1334,6 +1335,7 @@ public final class LiveConversationMachine {
         public var startedAt: Date?
         public var context: String?
         public var requiresVideo: Bool
+        fileprivate var toolCalls: [ToolCallIdentity: ToolCallPhase] = [:]
 
         public init(
             id: String,
@@ -1358,6 +1360,17 @@ public final class LiveConversationMachine {
             self.context = context
             self.requiresVideo = requiresVideo
         }
+    }
+
+    fileprivate nonisolated struct ToolCallIdentity: Hashable, Sendable {
+        let name: String
+        let callIdentifier: String
+        let contentIdentifier: String?
+    }
+
+    fileprivate nonisolated enum ToolCallPhase: Sendable {
+        case started
+        case finished
     }
 
     public nonisolated struct SessionRequest: Equatable, Sendable {
@@ -1472,6 +1485,21 @@ public final class LiveConversationMachine {
                 return [:]
             }
             return arguments
+        }
+
+        fileprivate var activityName: String {
+            switch name {
+            case "save_artifact": "saving an artifact"
+            case "update_artifact": "updating an artifact"
+            case "web_search": "searching the web"
+            case "submit_feedback": "submitting feedback"
+            case "list_files": "listing shared files"
+            case "read_file": "reading a shared file"
+            case "write_file": "writing a shared file"
+            case "create_directory": "creating a shared directory"
+            case "delete_path": "deleting a shared path"
+            default: "a tool call"
+            }
         }
 
         static func serializeArguments(_ arguments: [String: Any]) -> String {
@@ -1758,6 +1786,7 @@ public final class LiveConversationMachine {
         var audioTask: Task<Void, Never>?
         var audioSendTask: Task<Void, Never>?
         var playbackTask: Task<Void, Never>?
+        var persistenceTask: Task<Void, Never>?
         var pendingSessionRequest: SessionRequest?
     }
 
@@ -1773,17 +1802,20 @@ public final class LiveConversationMachine {
     #endif
     private var context = Context()
     private var initialContext: String?
+    private let savedConversation: SavedConversation?
 
     public init(
         userID: String,
         state: State = .idle,
         initialContext: String? = nil,
+        savedConversation: SavedConversation? = nil,
         actors: Actors? = nil,
         conversationStorage: ConversationStorageController? = nil
     ) {
         self.userID = userID
         self.state = state
         self.initialContext = initialContext
+        self.savedConversation = savedConversation
         self.actors = actors ?? .live()
         self.conversationStorage = conversationStorage
     }
@@ -1797,8 +1829,9 @@ public final class LiveConversationMachine {
             } else {
                 previous = nil
             }
-            let conversationIdentifier = previous.map { $0.conversationID ?? $0.id } ?? UUID().uuidString
-            let startedAt = previous?.startedAt ?? Date()
+            let conversationIdentifier = previous.map { $0.conversationID ?? $0.id }
+                ?? savedConversation?.id ?? UUID().uuidString
+            let startedAt = previous?.startedAt ?? savedConversation?.createdAt ?? Date()
             context.pendingSessionRequest = SessionRequest(
                 context: previous.flatMap { session in
                     guard !session.transcripts.isEmpty else { return nil }
@@ -1806,10 +1839,10 @@ public final class LiveConversationMachine {
                         id: conversationIdentifier, userID: userID, provider: session.provider,
                         createdAt: startedAt, updatedAt: startedAt, messages: session.transcripts
                     ).contextText
-                } ?? initialContext,
+                } ?? savedConversation?.contextText ?? initialContext,
                 conversationID: conversationIdentifier,
                 startedAt: startedAt,
-                transcripts: previous?.transcripts ?? []
+                transcripts: previous?.transcripts ?? savedConversation?.messages ?? []
             )
             initialContext = nil
         }
@@ -1834,9 +1867,6 @@ public final class LiveConversationMachine {
         if let microphoneMode = transition.microphoneMode {
             context.microphoneMode = microphoneMode
         }
-        if let effect = transition.effect {
-            run(effect)
-        }
         let currentSession = session(in: state)
         let isTerminal: Bool
         switch state {
@@ -1853,6 +1883,9 @@ public final class LiveConversationMachine {
         }
         if let previousSession, isTerminal || currentSession?.id != previousSession.id {
             conversationStorage?.send(.artifactConversationEnded(sessionIdentifier: previousSession.id))
+        }
+        if let effect = transition.effect {
+            run(effect)
         }
         syncLiveActivity()
     }
@@ -2054,13 +2087,14 @@ public final class LiveConversationMachine {
             createdSession.requiresVideo =
                 previousSession?.requiresVideo
                 ?? reconnection.request.requiresVideo
+            createdSession.transcripts = previousSession?.transcripts ?? reconnection.request.transcripts
             return Transition(
                 state: .connecting(createdSession),
                 effect: .connect(createdSession)
             )
 
-        case let (.reconnecting(_, _), .sessionCreationFailed(failure)):
-            return Transition(state: .failed(failure, nil))
+        case let (.reconnecting(_, previousSession), .sessionCreationFailed(failure)):
+            return Transition(state: .failed(failure, previousSession))
 
         case let (.connecting(session), .connectionEstablished(sessionID))
         where session.id == sessionID:
@@ -2580,8 +2614,21 @@ public final class LiveConversationMachine {
             var updatedSession = session
             switch transportEventValue {
             case let .toolCall(call):
+                let identity = ToolCallIdentity(
+                    name: call.name, callIdentifier: call.callId, contentIdentifier: call.contentId
+                )
+                guard session.toolCalls[identity] == nil else { return Transition(state: state) }
+                updatedSession.toolCalls[identity] = .started
+                updatedSession.transcripts.append(.init(role: .tool, text: "Started \(call.activityName)"))
+                let updatedState: State = switch state {
+                case .connecting: .connecting(updatedSession)
+                case .listening: .listening(updatedSession)
+                case .thinking: .thinking(updatedSession)
+                case .speaking: .speaking(updatedSession)
+                default: state
+                }
                 return Transition(
-                    state: state,
+                    state: updatedState,
                     effect: .emitToolCall(call)
                 )
 
@@ -2606,7 +2653,7 @@ public final class LiveConversationMachine {
                 return Transition(state: .speaking(updatedSession))
 
             case let .transcript(transcript):
-                if transcript.text.isEmpty {
+                if transcript.text.isEmpty || transcript.role == .tool {
                     return Transition(state: state)
                 }
                 if let lastIndex = updatedSession.transcripts.indices.last,
@@ -2639,7 +2686,7 @@ public final class LiveConversationMachine {
                 switch transcript.role {
                 case .assistant:
                     return Transition(state: .speaking(updatedSession))
-                case .user, .system:
+                case .user, .system, .tool:
                     return Transition(state: .listening(updatedSession))
                 }
 
@@ -2656,6 +2703,12 @@ public final class LiveConversationMachine {
                 return Transition(state: .listening(updatedSession))
 
             case let .sessionEnded(reason):
+                for entry in updatedSession.toolCalls.filter({ $0.value == .started })
+                    .sorted(by: { $0.key.callIdentifier < $1.key.callIdentifier }) {
+                    let activityName = ToolCall(name: entry.key.name, callId: entry.key.callIdentifier).activityName
+                    updatedSession.transcripts.append(.init(role: .tool, text: "Cancelled: \(activityName)"))
+                    updatedSession.toolCalls[entry.key] = .finished
+                }
                 return Transition(
                     state: .ended(
                         reason: reason ?? "The live session ended.",
@@ -2773,11 +2826,34 @@ public final class LiveConversationMachine {
                 effect: .sendText(trimmed)
             )
 
-        case (.listening, let .toolResponseSubmitted(response)),
-             (.thinking, let .toolResponseSubmitted(response)),
-             (.speaking, let .toolResponseSubmitted(response)):
+        case let (.connecting(session), .toolResponseSubmitted(response)),
+             let (.listening(session), .toolResponseSubmitted(response)),
+             let (.thinking(session), .toolResponseSubmitted(response)),
+             let (.speaking(session), .toolResponseSubmitted(response)):
+            let identity = ToolCallIdentity(
+                name: response.name, callIdentifier: response.callId, contentIdentifier: response.contentId
+            )
+            guard session.toolCalls[identity] == .started else { return Transition(state: state) }
+            let payload = (try? JSONSerialization.jsonObject(with: Data(response.responseJSON.utf8))) as? [String: Any]
+            let outcome = switch payload?["status"] as? String {
+            case "ok", "saved", "updated", "submitted": "Succeeded"
+            case "cancelled": "Cancelled"
+            case "error", "failed": "Failed"
+            default: "Returned a result"
+            }
+            var updatedSession = session
+            updatedSession.toolCalls[identity] = .finished
+            let activityName = ToolCall(name: response.name, callId: response.callId).activityName
+            updatedSession.transcripts.append(.init(role: .tool, text: "\(outcome): \(activityName)"))
+            let updatedState: State = switch state {
+            case .connecting: .connecting(updatedSession)
+            case .listening: .listening(updatedSession)
+            case .thinking: .thinking(updatedSession)
+            case .speaking: .speaking(updatedSession)
+            default: state
+            }
             return Transition(
-                state: state,
+                state: updatedState,
                 effect: .sendToolResponse(response)
             )
 
@@ -2796,7 +2872,7 @@ public final class LiveConversationMachine {
              (.thinking, .endRequested),
              (.speaking, .endRequested),
              (.reconnecting(_, _), .endRequested):
-            let session: Session?
+            var session: Session?
             switch state {
             case let .connecting(value), let .listening(value),
                  let .thinking(value), let .speaking(value):
@@ -2805,6 +2881,15 @@ public final class LiveConversationMachine {
                 session = previousSession
             default:
                 session = nil
+            }
+            if var endingSession = session {
+                for entry in endingSession.toolCalls.filter({ $0.value == .started })
+                    .sorted(by: { $0.key.callIdentifier < $1.key.callIdentifier }) {
+                    let activityName = ToolCall(name: entry.key.name, callId: entry.key.callIdentifier).activityName
+                    endingSession.transcripts.append(.init(role: .tool, text: "Cancelled: \(activityName)"))
+                    endingSession.toolCalls[entry.key] = .finished
+                }
+                session = endingSession
             }
             return Transition(
                 state: .ended(reason: "Ended by you.", session),
@@ -3066,7 +3151,7 @@ public final class LiveConversationMachine {
             }
 
         case let .emitToolCall(call):
-            if call.name == ConversationStorageMachine.artifactToolName,
+            if [ConversationStorageMachine.artifactToolName, ConversationStorageMachine.updateArtifactToolName].contains(call.name),
                let session = activeSession, let conversationStorage {
                 let conversation = SavedConversation(
                     id: session.conversationID ?? session.id, userID: userID, provider: session.provider,
@@ -3140,7 +3225,9 @@ public final class LiveConversationMachine {
                 updatedAt: Date(),
                 messages: session.transcripts
             )
-            Task { [actors, conversationStorage] in
+            let previousTask = context.persistenceTask
+            context.persistenceTask = Task { [actors, conversationStorage] in
+                await previousTask?.value
                 if let conversationStorage {
                     try? await conversationStorage.persist(conversation)
                 } else {
@@ -3645,6 +3732,13 @@ public final class AWSConnectionResource: @unchecked Sendable {
                                 "toolSpec": [
                                     "name": ConversationStorageMachine.artifactToolName,
                                     "description": ConversationStorageMachine.artifactToolDescription,
+                                    "inputSchema": ["json": String(decoding: artifactToolSchema, as: UTF8.self)],
+                                ],
+                            ],
+                            [
+                                "toolSpec": [
+                                    "name": ConversationStorageMachine.updateArtifactToolName,
+                                    "description": ConversationStorageMachine.updateArtifactToolDescription,
                                     "inputSchema": ["json": String(decoding: artifactToolSchema, as: UTF8.self)],
                                 ],
                             ],
@@ -4178,7 +4272,7 @@ public nonisolated struct SavedConversation: Codable, Equatable, Hashable, Ident
     }
 
     public var contextText: String {
-        let text = messages.suffix(20).map { message in
+        let text = messages.filter { $0.role != .tool }.suffix(20).compactMap { message -> String? in
             let speaker: String
             switch message.role {
             case .user:
@@ -4187,6 +4281,8 @@ public nonisolated struct SavedConversation: Codable, Equatable, Hashable, Ident
                 speaker = "Agent P"
             case .system:
                 speaker = "System"
+            case .tool:
+                return nil
             }
             return "\(speaker): \(message.text)"
         }
@@ -4211,7 +4307,7 @@ public nonisolated struct SavedConversation: Codable, Equatable, Hashable, Ident
         self.userID = userID
         let firstUserMessage = messages.first { $0.role == .user }
         let titleSource = firstUserMessage?.text
-            ?? messages.first?.text
+            ?? messages.first { $0.role != .tool }?.text
             ?? "Conversation"
         self.title = String(titleSource.prefix(60))
         self.provider = provider
@@ -4350,6 +4446,8 @@ public actor DirectoryConversationStore: ConversationStore {
         case invalidFilename
         case unsafeDirectory
         case alreadyExists
+        case missingArtifact
+        case unsafeArtifact
 
         var errorDescription: String? {
             switch self {
@@ -4357,6 +4455,8 @@ public actor DirectoryConversationStore: ConversationStore {
             case .invalidFilename: "Provide a valid filename, not a path."
             case .unsafeDirectory: "The artifact directory is unsafe or unavailable."
             case .alreadyExists: "An artifact with that filename already exists."
+            case .missingArtifact: "No artifact with that filename exists in this conversation."
+            case .unsafeArtifact: "The artifact must be a regular file, not a link."
             }
         }
     }
@@ -4383,7 +4483,14 @@ public actor DirectoryConversationStore: ConversationStore {
             filename.rangeOfCharacter(from: .controlCharacters) == nil
     }
 
-    func saveArtifact(filename: String, content: String, conversation: SavedConversation) throws -> String {
+    enum ArtifactOperation {
+        case create
+        case update
+    }
+
+    func saveArtifact(
+        filename: String, content: String, conversation: SavedConversation, operation: ArtifactOperation = .create
+    ) throws -> String {
         guard Self.isArtifactFilename(filename) else { throw ArtifactError.invalidFilename }
         try Task.checkCancellation()
         let accessing = requiresSecurityScope && rootURL.startAccessingSecurityScopedResource()
@@ -4399,33 +4506,100 @@ public actor DirectoryConversationStore: ConversationStore {
             throw ArtifactError.unsafeDirectory
         }
         defer { close(rootDescriptor) }
-        let directory = try write(conversation, onlyIfMissing: true)
         var parentDescriptor = rootDescriptor
         var openedDescriptors: [Int32] = []
         defer { for descriptor in openedDescriptors.reversed() { close(descriptor) } }
-        let relativeDirectory = ["AgentPlease", "conversations", directory.lastPathComponent, "artifacts"]
+        let directory: URL
+        if operation == .create {
+            directory = try write(conversation, onlyIfMissing: true)
+        } else {
+            directory = try conversationsDirectory(createIfMissing: false)
+        }
+        var relativeDirectory = ["AgentPlease", "conversations"]
         for component in relativeDirectory {
-            if component == "artifacts", mkdirat(parentDescriptor, component, 0o755) != 0, errno != EEXIST {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
             let descriptor = openat(parentDescriptor, component, directoryFlags)
-            guard descriptor >= 0 else { throw ArtifactError.unsafeDirectory }
+            guard descriptor >= 0 else {
+                if operation == .update, errno == ENOENT { throw ArtifactError.missingArtifact }
+                throw ArtifactError.unsafeDirectory
+            }
             openedDescriptors.append(descriptor)
             parentDescriptor = descriptor
         }
+        let candidates = switch operation {
+        case .create: [directory.lastPathComponent]
+        case .update: try fileManager.contentsOfDirectory(atPath: directory.path).filter { !$0.hasPrefix(".") }
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var matchedDirectory: (name: String, descriptor: Int32)?
+        for candidate in candidates {
+            let descriptor = openat(parentDescriptor, candidate, directoryFlags)
+            guard descriptor >= 0 else { continue }
+            let metadataDirectory = openat(descriptor, ".agent-please", directoryFlags)
+            guard metadataDirectory >= 0 else { close(descriptor); continue }
+            let metadataDescriptor = openat(metadataDirectory, "metadata.json", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            close(metadataDirectory)
+            guard metadataDescriptor >= 0 else { close(descriptor); continue }
+            let metadataFile = FileHandle(fileDescriptor: metadataDescriptor, closeOnDealloc: true)
+            var metadataStatus = stat()
+            guard fstat(metadataDescriptor, &metadataStatus) == 0,
+                  metadataStatus.st_mode & S_IFMT == S_IFREG,
+                  let data = try? metadataFile.read(upToCount: 65_536),
+                  let metadata = try? decoder.decode(StoredConversationMetadata.self, from: data),
+                  metadata.id == conversation.id, metadata.userID == conversation.userID else {
+                close(descriptor)
+                continue
+            }
+            matchedDirectory = (candidate, descriptor)
+            break
+        }
+        guard let matchedDirectory else {
+            throw operation == .update ? ArtifactError.missingArtifact : ArtifactError.unsafeDirectory
+        }
+        openedDescriptors.append(matchedDirectory.descriptor)
+        relativeDirectory += [matchedDirectory.name, "artifacts"]
+        if operation == .create,
+           mkdirat(matchedDirectory.descriptor, "artifacts", 0o755) != 0, errno != EEXIST {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        parentDescriptor = openat(matchedDirectory.descriptor, "artifacts", directoryFlags)
+        guard parentDescriptor >= 0 else {
+            if operation == .update, errno == ENOENT { throw ArtifactError.missingArtifact }
+            throw ArtifactError.unsafeDirectory
+        }
+        openedDescriptors.append(parentDescriptor)
 
         try Task.checkCancellation()
-        let fileDescriptor = openat(parentDescriptor, filename, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        let fileFlags = O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+        let fileDescriptor = switch operation {
+        case .create: openat(parentDescriptor, filename, fileFlags | O_CREAT | O_EXCL, 0o644)
+        case .update: openat(parentDescriptor, filename, fileFlags)
+        }
         guard fileDescriptor >= 0 else {
             if errno == EEXIST { throw ArtifactError.alreadyExists }
+            if operation == .update {
+                if errno == ENOENT { throw ArtifactError.missingArtifact }
+                if errno == ELOOP || errno == EISDIR { throw ArtifactError.unsafeArtifact }
+            }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         let file = FileHandle(fileDescriptor: fileDescriptor, closeOnDealloc: true)
+        if operation == .update {
+            var fileStatus = stat()
+            guard fstat(fileDescriptor, &fileStatus) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            guard fileStatus.st_mode & S_IFMT == S_IFREG, fileStatus.st_nlink == 1 else {
+                throw ArtifactError.unsafeArtifact
+            }
+        }
         do {
-            try file.write(contentsOf: Data(content.utf8))
+            let replacement = Data(content.utf8)
+            try file.write(contentsOf: replacement)
+            if operation == .update { try file.truncate(atOffset: UInt64(replacement.count)) }
             try file.close()
         } catch {
-            unlinkat(parentDescriptor, filename, 0)
+            if operation == .create { unlinkat(parentDescriptor, filename, 0) }
             throw error
         }
         return (relativeDirectory + [filename]).joined(separator: "/")
@@ -4519,7 +4693,7 @@ public actor DirectoryConversationStore: ConversationStore {
                 messages.append(
                     LiveConversationMachine.Transcript(
                         id: UUID(uuidString: message.id) ?? UUID(),
-                        role: message.role == "user" ? .user : .assistant,
+                        role: LiveConversationMachine.TranscriptRole(rawValue: message.role) ?? .assistant,
                         text: message.text,
                         timestamp: message.timestamp
                     )
@@ -4570,11 +4744,12 @@ public actor DirectoryConversationStore: ConversationStore {
         }
     }
 
-    private func conversationsDirectory() throws -> URL {
+    private func conversationsDirectory(createIfMissing: Bool = true) throws -> URL {
         var directory = rootURL
         for component in ["AgentPlease", "conversations"] {
             directory.appendPathComponent(component, isDirectory: true)
             if !fileManager.fileExists(atPath: directory.path) {
+                guard createIfMissing else { throw ArtifactError.missingArtifact }
                 try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
             }
             let values = try directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
@@ -4601,13 +4776,11 @@ public actor DirectoryConversationStore: ConversationStore {
             let metadataDirectory = existing.appendingPathComponent(".agent-please", isDirectory: true)
             let metadataURL = metadataDirectory.appendingPathComponent("metadata.json")
             guard fileManager.fileExists(atPath: metadataURL.path) else { continue }
+            guard try [existing, metadataDirectory, metadataURL].allSatisfy({
+                try $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
+            }) else { continue }
             let metadata = try decoder.decode(StoredConversationMetadata.self, from: Data(contentsOf: metadataURL))
             if metadata.id == conversation.id && metadata.userID == conversation.userID {
-                for url in [existing, metadataDirectory, metadataURL] {
-                    guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
-                        throw ArtifactError.unsafeDirectory
-                    }
-                }
                 if onlyIfMissing { return existing }
                 directory = existing
                 break
@@ -4674,7 +4847,7 @@ public actor DirectoryConversationStore: ConversationStore {
             let data = try messageEncoder.encode(
                 StoredConversationMessage(
                     id: message.id.uuidString,
-                    role: message.role == .user ? "user" : "assistant",
+                    role: message.role.rawValue,
                     text: message.text,
                     timestamp: message.timestamp
                 )
@@ -4906,8 +5079,7 @@ public final class LiveConversationCoordinator {
         case openRequested(userID: String)
         case continuationRequested(
             userID: String,
-            conversationID: String,
-            context: String
+            conversation: SavedConversation
         )
         case machineStateChanged(
             machine: LiveConversationMachine,
@@ -4940,14 +5112,14 @@ public final class LiveConversationCoordinator {
 
     public private(set) var state: State = .idle
 
-    private let makeMachine: (String, String?) -> LiveConversationMachine
+    private let makeMachine: (String, SavedConversation?) -> LiveConversationMachine
 
     public init(
-        makeMachine: @escaping (String, String?) -> LiveConversationMachine =
-            { userID, context in
+        makeMachine: @escaping (String, SavedConversation?) -> LiveConversationMachine =
+            { userID, conversation in
                 LiveConversationMachine(
                     userID: userID,
-                    initialContext: context
+                    savedConversation: conversation
                 )
             }
     ) {
@@ -5033,10 +5205,9 @@ public final class LiveConversationCoordinator {
 
         case let (.idle, .continuationRequested(
             userID,
-            _,
-            context
+            conversation
         )):
-            let machine = makeMachine(userID, context)
+            let machine = makeMachine(userID, conversation)
             return Transition(
                 state: .ongoing(machine),
                 effects: [.observe(machine)],
@@ -5044,17 +5215,16 @@ public final class LiveConversationCoordinator {
                     machine: machine,
                     destination: .continuation(
                         userID: userID,
-                        context: context
+                        context: conversation.contextText
                     )
                 )
             )
 
         case let (.ongoing(machine), .continuationRequested(
             userID,
-            conversationID,
-            context
+            conversation
         )):
-            guard machine.currentConversationID != conversationID else {
+            guard machine.currentConversationID != conversation.id else {
                 return Transition(
                     state: .ongoing(machine),
                     effects: [],
@@ -5064,7 +5234,7 @@ public final class LiveConversationCoordinator {
                     )
                 )
             }
-            let replacement = makeMachine(userID, context)
+            let replacement = makeMachine(userID, conversation)
             return Transition(
                 state: .ongoing(replacement),
                 effects: [.end(machine), .observe(replacement)],
@@ -5072,17 +5242,16 @@ public final class LiveConversationCoordinator {
                     machine: replacement,
                     destination: .continuation(
                         userID: userID,
-                        context: context
+                        context: conversation.contextText
                     )
                 )
             )
 
         case let (.ended, .continuationRequested(
             userID,
-            _,
-            context
+            conversation
         )):
-            let machine = makeMachine(userID, context)
+            let machine = makeMachine(userID, conversation)
             return Transition(
                 state: .ongoing(machine),
                 effects: [.observe(machine)],
@@ -5090,7 +5259,7 @@ public final class LiveConversationCoordinator {
                     machine: machine,
                     destination: .continuation(
                         userID: userID,
-                        context: context
+                        context: conversation.contextText
                     )
                 )
             )

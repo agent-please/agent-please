@@ -1326,15 +1326,81 @@ class LiveConversationMachineTest {
         )
         machine.onToolCall = { error("Artifact calls must not depend on a mounted live route") }
         machine.send(LiveConversationMachine.Event.TransportMessage(
-            """{"type":"tool_call","name":"save_artifact","callId":"call-1","arguments":{"filename":"notes.md","content":"hello"}}"""
+            """{"type":"tool_call","name":"update_artifact","callId":"call-1","arguments":{"filename":"notes.md","content":"hello"}}"""
                 .encodeToByteArray()
         ))
         val prompt = storage.state.value.artifact as ConversationStorageMachine.ArtifactState.NeedsFolder
         assertEquals("local-conversation", prompt.request.conversation.id)
         assertEquals("signed-in-user", prompt.request.conversation.userId)
         assertEquals(123L, prompt.request.conversation.createdAt)
+        assertEquals(ConversationStorageMachine.ArtifactOperation.Update, prompt.request.operation)
         machine.send(LiveConversationMachine.Event.EndRequested)
         assertEquals(ConversationStorageMachine.ArtifactState.Idle, storage.state.value.artifact)
+        machine.dispose()
+    }
+
+    @Test
+    fun toolActivityPersistsOnlyObservedEventsAndNeverIncludesPayloads() = runTest {
+        val saved = mutableListOf<ConversationRecord>()
+        val dispatched = mutableListOf<String>()
+        val machine = LiveConversationMachine(
+            initialState = LiveConversationMachine.State.Listening(conversation()),
+            actors = noopActors.copy(saveConversation = { saved.add(it) }),
+            scope = this
+        )
+        machine.onToolCall = { dispatched.add(it.callId) }
+        machine.send(LiveConversationMachine.Event.TransportMessage(
+            """{"type":"transcript","role":"assistant","text":"I saved the file."}""".encodeToByteArray()
+        ))
+        for ((identifier, status) in listOf("success" to "ok", "failure" to "error", "cancel" to "cancelled", "pending" to null)) {
+            val event = LiveConversationMachine.Event.TransportMessage(
+                """{"type":"tool_call","name":"read_file","callId":"$identifier","arguments":{"path":"private-file"}}""".encodeToByteArray()
+            )
+            machine.send(event)
+            machine.send(event)
+            if (status != null) {
+                val response = LiveToolResponse("read_file", identifier, responseJson =
+                    """{"status":"$status","content":"private file contents","error":"private error"}""")
+                machine.sendToolResponse(response)
+                machine.sendToolResponse(response)
+            }
+        }
+        machine.sendToolResponse(LiveToolResponse("read_file", "unknown", responseJson = """{"status":"ok"}"""))
+        machine.send(LiveConversationMachine.Event.EndRequested)
+        machine.sendToolResponse(LiveToolResponse("read_file", "pending", responseJson = """{"status":"ok"}"""))
+        advanceUntilIdle()
+
+        assertEquals(listOf("success", "failure", "cancel", "pending"), dispatched)
+        assertEquals(listOf(ConversationMessage("assistant", "I saved the file.")), saved.first().messages)
+        assertEquals(
+            listOf("Started", "Succeeded", "Started", "Failed", "Started", "Cancelled", "Started", "Cancelled")
+                .map { ConversationMessage("tool", "Read file — $it") },
+            saved.last().messages.drop(1)
+        )
+        assertTrue(saved.none { record -> record.messages.any { "private" in it.text } })
+
+        val restored = saved.last()
+        var context: String? = null
+        val resumedMachine = LiveConversationMachine(
+            actors = noopActors.copy(
+                requestMicrophonePermission = { true },
+                createSession = { _, _, contextText ->
+                    context = contextText
+                    conversation().session
+                },
+                openTransport = { FakeLiveTransportConnection() }
+            ),
+            scope = this,
+            savedConversation = restored
+        )
+        resumedMachine.send(LiveConversationMachine.Event.StartRequested)
+        advanceUntilIdle()
+        val resumed = (resumedMachine.state.value as LiveConversationMachine.State.Active).conversation
+        assertEquals(restored.id, resumed.conversationId)
+        assertEquals(restored.messages, resumed.transcript.map { ConversationMessage(it.role.name.lowercase(), it.text) })
+        assertTrue(requireNotNull(context).contains("I saved the file."))
+        assertTrue("Read file" !in requireNotNull(context))
+        resumedMachine.dispose()
         machine.dispose()
     }
 

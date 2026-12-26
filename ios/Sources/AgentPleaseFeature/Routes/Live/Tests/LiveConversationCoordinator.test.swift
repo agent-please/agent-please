@@ -96,8 +96,11 @@ struct LiveConversationCoordinatorTests {
         let presentation = coordinator.send(
             .continuationRequested(
                 userID: "user-id",
-                conversationID: "new-conversation",
-                context: "Earlier context"
+                conversation: SavedConversation(
+                    id: "new-conversation", userID: "user-id", provider: .vertexGemini,
+                    createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 2),
+                    messages: [.init(role: .user, text: "Earlier context")]
+                )
             )
         )
 
@@ -113,7 +116,7 @@ struct LiveConversationCoordinatorTests {
             Issue.record("Expected a continuation destination")
             return
         }
-        #expect(context == "Earlier context")
+        #expect(context.contains("Earlier context"))
         guard case .ended = existing.state else {
             Issue.record("Expected the previous conversation to end")
             return
@@ -130,8 +133,11 @@ struct LiveConversationCoordinatorTests {
         let presentation = coordinator.send(
             .continuationRequested(
                 userID: "user-id",
-                conversationID: "conversation-id",
-                context: "Earlier context"
+                conversation: SavedConversation(
+                    id: "conversation-id", userID: "user-id", provider: .vertexGemini,
+                    createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 2),
+                    messages: [.init(role: .user, text: "Earlier context")]
+                )
             )
         )
 

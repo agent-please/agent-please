@@ -6,17 +6,24 @@ final class LiveStartupUITests: XCTestCase {
     func testArtifactToolPromptsContextuallyAndCanDeclineOrCancelFolderPicker() {
         let app = XCUIApplication()
         app.launchArguments.append("--artifact-ui-test")
+        app.launchEnvironment["AGENT_PLEASE_ARTIFACT_TEST_USER"] = UUID().uuidString
         app.launch()
 
+        let start = app.buttons["Start live conversation"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
         let prompt = app.staticTexts["Save conversation artifact?"]
         let request = app.buttons["Request test artifact"]
         XCTAssertTrue(request.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 10))
         XCTAssertFalse(prompt.exists)
         request.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "notes.md")).firstMatch.exists)
         app.buttons["Not now"].tap()
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Started saving an artifact"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Cancelled: saving an artifact"].waitForExistence(timeout: 5))
 
         request.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
@@ -26,6 +33,17 @@ final class LiveStartupUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+
+        app.buttons["End conversation"].tap()
+        app.buttons["Done"].tap()
+        app.tabBars.buttons["Conversations"].tap()
+        let stored = app.buttons.containing(.staticText, identifier: "Conversation").firstMatch
+        XCTAssertTrue(stored.waitForExistence(timeout: 10))
+        stored.tap()
+        XCTAssertTrue(app.staticTexts["Cancelled: saving an artifact"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Continue with context"].tap()
+        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Cancelled: saving an artifact"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testWorkingFolderPickerOpensCancelsAndReopens() {

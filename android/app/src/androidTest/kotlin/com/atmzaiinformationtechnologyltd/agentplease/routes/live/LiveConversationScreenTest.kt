@@ -66,6 +66,35 @@ class LiveConversationScreenTest {
     }
 
     @Test
+    fun historyShowsPersistedToolActivityInline() {
+        val conversation = ConversationRecord(
+            id = "fixture", userId = "test-user", provider = "vertex-gemini",
+            createdAt = 1, updatedAt = 2,
+            messages = listOf(
+                ConversationMessage("user", "Update the notes"),
+                ConversationMessage("tool", "Update artifact — Started"),
+                ConversationMessage("tool", "Update artifact — Succeeded")
+            )
+        )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = ManagedConversationStore(context)
+        store.save(conversation)
+        try {
+            val restored = store.list(conversation.userId).single { it.id == conversation.id }
+            composeTestRule.setContent {
+                AgentPleaseTheme {
+                    ConversationDetailScreen(conversation = restored, onDelete = {}, onContinue = {}, onBack = {})
+                }
+            }
+            composeTestRule.onNodeWithText("You").assertExists()
+            composeTestRule.onNodeWithText("Update artifact — Started").assertExists()
+            composeTestRule.onNodeWithText("Update artifact — Succeeded").assertExists()
+        } finally {
+            store.delete(conversation.userId, conversation.id)
+        }
+    }
+
+    @Test
     fun sharesARealFolderAndRunsFileTools() = runBlocking {
         val scope = CoroutineScope(Dispatchers.Main)
         val announcements = Channel<FolderSharingMachine.SharedFolder>(Channel.UNLIMITED)
@@ -176,7 +205,19 @@ class LiveConversationScreenTest {
             val artifact = requireNotNull(conversationDirectory.findFile("artifacts")?.findFile("notes.txt"))
             assertEquals("✓\n", context.contentResolver.openInputStream(artifact.uri)?.bufferedReader()?.use { it.readText() })
             assertEquals(conversation.messages, store.list("test-user").single().messages)
-            store.save(changedTitle)
+            val update = ConversationStorageMachine.ArtifactOperation.Update
+            assertTrue(runCatching { store.writeArtifact(conversation, "missing.txt", "no", update) }.isFailure)
+            assertTrue(runCatching { store.writeArtifact(conversation.copy(id = "other"), "notes.txt", "no", update) }.isFailure)
+            assertTrue(runCatching { store.writeArtifact(conversation.copy(userId = "other"), "notes.txt", "no", update) }.isFailure)
+            assertTrue(runCatching { store.writeArtifact(conversation, "../notes.txt", "no", update) }.isFailure)
+            assertEquals("✓\n", context.contentResolver.openInputStream(artifact.uri)?.bufferedReader()?.use { it.readText() })
+            assertEquals("artifacts/notes.txt", store.writeArtifact(changedTitle, "notes.txt", "é", update))
+            assertEquals("é", context.contentResolver.openInputStream(artifact.uri)?.bufferedReader()?.use { it.readText() })
+            assertEquals(listOf("notes.txt"), conversationDirectory.findFile("artifacts")?.listFiles()?.map { it.name })
+            val transcriptWithActivity = changedTitle.copy(messages = changedTitle.messages +
+                ConversationMessage("tool", "Update artifact — Succeeded"))
+            store.save(transcriptWithActivity)
+            assertEquals(transcriptWithActivity.messages, store.list("test-user").single().messages)
             assertTrue(artifact.exists())
         } finally {
             assertTrue(storageFixture.delete())

@@ -53,6 +53,9 @@ public actor ConversationStorageMachine {
     public nonisolated static let artifactToolName = "save_artifact"
     public nonisolated static let artifactToolDescription =
         "Save a UTF-8 artifact in the current conversation’s working folder. Call only when the user requested a file. If the folder has not been configured, the app will ask the user for access. Do not claim the file was saved unless this tool succeeds."
+    public nonisolated static let updateArtifactToolName = "update_artifact"
+    public nonisolated static let updateArtifactToolDescription =
+        "Replace the complete UTF-8 contents of an existing artifact in the current conversation only when the user requests a change. Provide its filename, not a path. Use save_artifact to create a new file."
 
     public nonisolated struct ArtifactRequest: Sendable {
         public let sessionIdentifier: String
@@ -341,7 +344,8 @@ public actor ConversationStorageMachine {
                 let result: ArtifactResult
                 do {
                     result = .saved(try await store.saveArtifact(
-                        filename: save.filename, content: save.content, conversation: save.request.conversation
+                        filename: save.filename, content: save.content, conversation: save.request.conversation,
+                        operation: save.request.call.name == Self.updateArtifactToolName ? .update : .create
                     ))
                 } catch DirectoryConversationStore.ArtifactError.permissionRequired {
                     result = .permissionRequired
@@ -356,7 +360,9 @@ public actor ConversationStorageMachine {
             }
         case let .respond(request, result):
             let payload: [String: String] = switch result {
-            case let .saved(path): ["status": "saved", "path": path]
+            case let .saved(path): [
+                "status": request.call.name == Self.updateArtifactToolName ? "updated" : "saved", "path": path
+            ]
             case .cancelled: ["status": "cancelled"]
             case let .error(message): ["status": "error", "error": message]
             case .permissionRequired: ["status": "error", "error": "Working folder access was lost."]
@@ -524,7 +530,8 @@ public actor ConversationStorageMachine {
         switch (artifactState, event) {
         case let (.idle, .artifactRequested(request)):
             let arguments = request.call.arguments
-            if let filename = arguments["filename"] as? String,
+            if [artifactToolName, updateArtifactToolName].contains(request.call.name),
+               let filename = arguments["filename"] as? String,
                let content = arguments["content"] as? String,
                DirectoryConversationStore.isArtifactFilename(filename) {
                 artifactState = .waitingForStorage(.init(request: request, filename: filename, content: content))
@@ -533,7 +540,7 @@ public actor ConversationStorageMachine {
                 artifactEffect = .respond(request, .error("Provide a valid filename (not a path) and text content."))
             }
         case let (_, .artifactRequested(request)):
-            artifactEffect = .respond(request, .error("Another artifact save is pending."))
+            artifactEffect = .respond(request, .error("Another artifact write is pending."))
         case let (.awaitingPermission(save, _), .artifactPermissionDeclined),
              let (.pickingFolder(save), .workingDirectoryPickerCancelled):
             artifactState = .idle
@@ -571,7 +578,12 @@ public actor ConversationStorageMachine {
         if case let .waitingForStorage(save) = artifactState {
             switch state {
             case .managed:
-                artifactState = .awaitingPermission(save, .choose(filename: save.filename))
+                if save.request.call.name == updateArtifactToolName {
+                    artifactState = .idle
+                    artifactEffect = .respond(save.request, .error("No working folder is configured for this artifact."))
+                } else {
+                    artifactState = .awaitingPermission(save, .choose(filename: save.filename))
+                }
             case let .permissionRequired(name):
                 artifactState = .awaitingPermission(save, .reconnect(filename: save.filename, folderName: name))
             case .workingDirectory:

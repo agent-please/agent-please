@@ -56,6 +56,43 @@ private func liveSession(
 
 @MainActor
 struct LiveConversationMachineTests {
+    @Test(arguments: [("ok", "Succeeded"), ("error", "Failed"), ("cancelled", "Cancelled")])
+    func toolActivityUsesObservedOutcomesWithoutPersistingPayloads(status: String, outcome: String) throws {
+        let session = liveSession()
+        let machine = LiveConversationMachine(userID: "user-id", state: .listening(session), actors: .init())
+        let call = relayFrame(#"{"type":"tool_call","name":"read_file","callId":"request","arguments":{"path":"secret.txt"}}"#)
+        let response = LiveConversationMachine.ToolResponse(
+            name: "read_file", callId: "request",
+            responseJSON: #"{"status":"\#(status)","result":"private contents"}"#
+        )
+        machine.send(.toolResponseSubmitted(response))
+        machine.send(.transportFrame(sessionID: "old-session", call))
+        machine.send(.transportFrame(sessionID: session.id, relayFrame(
+            #"{"type":"transcript","role":"tool","text":"Fabricated activity"}"#
+        )))
+        #expect(machine.activeSession?.transcripts.isEmpty == true)
+
+        machine.send(.transportFrame(sessionID: session.id, call))
+        machine.send(.transportFrame(sessionID: session.id, call))
+        machine.send(.toolResponseSubmitted(response))
+        machine.send(.toolResponseSubmitted(response))
+        let entries = try #require(machine.activeSession?.transcripts)
+        #expect(entries.map(\.role) == [.tool, .tool])
+        #expect(entries.map(\.text) == ["Started reading a shared file", "\(outcome): reading a shared file"])
+    }
+
+    @Test func endingAnActiveConversationCancelsPendingToolActivity() {
+        let session = liveSession()
+        let machine = LiveConversationMachine(userID: "user-id", state: .listening(session), actors: .init())
+        machine.send(.transportFrame(sessionID: session.id, relayFrame(
+            #"{"type":"tool_call","name":"web_search","callId":"search","arguments":{}}"#
+        )))
+        machine.send(.endRequested)
+        #expect(machine.activeSession?.transcripts.map(\.text) == [
+            "Started searching the web", "Cancelled: searching the web",
+        ])
+    }
+
     @Test func startRequestsMicrophonePermission() {
         let transition = LiveConversationMachine.transition(
             from: .idle,
@@ -689,11 +726,13 @@ struct LiveConversationMachineTests {
                 }
             }
         )
-        let machine = LiveConversationMachine(
-            userID: "user-id",
-            initialContext: "Earlier conversation context",
-            actors: actors
+        let recordedActivity = LiveConversationMachine.Transcript(role: .tool, text: "Succeeded: saving an artifact")
+        let saved = SavedConversation(
+            id: "saved-conversation", userID: "user-id", provider: .vertexGemini,
+            createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 2),
+            messages: [.init(role: .user, text: "Earlier conversation context"), recordedActivity]
         )
+        let machine = LiveConversationMachine(userID: saved.userID, savedConversation: saved, actors: actors)
 
         machine.send(.startRequested)
         machine.send(.permissionResolved(granted: true, message: nil))
@@ -707,10 +746,11 @@ struct LiveConversationMachineTests {
         let requests = await recorder.requests
         #expect(requests.count == 1)
         #expect(
-            requests.first?.context
-                == "Earlier conversation context"
+            requests.first?.context?.contains("Earlier conversation context") == true
         )
-        #expect(requests.first?.conversationID != nil)
-        #expect(requests.first?.startedAt != nil)
+        #expect(requests.first?.context?.contains(recordedActivity.text) == false)
+        #expect(requests.first?.conversationID == saved.id)
+        #expect(requests.first?.startedAt == saved.createdAt)
+        #expect(machine.activeSession?.transcripts == saved.messages)
     }
 }

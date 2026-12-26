@@ -142,9 +142,9 @@ test('saves, reopens, continues, and deletes a conversation locally', async ({
     .getByRole('button', { name: 'Continue conversation' })
     .click();
   await expect(page).toHaveURL(/\/live$/);
-  await expect(page.locator('.context-note')).toContainText(
-    'Continuing from an earlier conversation.'
-  );
+  const transcript = page.getByRole('list', { name: 'Conversation transcript' });
+  await expect(transcript).toContainText('Plan my week');
+  await expect(transcript).toContainText('Here is a plan.');
   await expect(
     page.getByTestId('live-conversation-state')
   ).not.toContainText('Ready when you are');
@@ -157,7 +157,17 @@ test('saves, reopens, continues, and deletes a conversation locally', async ({
     )
     .toContain('User: Plan my week');
 
+  await page.evaluate(() => {
+    Reflect.get(window, '__agentPleaseTestSocket').onmessage(new MessageEvent('message', {
+      data: JSON.stringify({ type: 'transcript', role: 'user', text: 'Add a follow-up' })
+    }));
+  });
+  await expect(transcript).toContainText('Add a follow-up');
+  await page.getByRole('button', { name: 'End', exact: true }).click();
+
   await page.goto('/conversations');
+  await expect(page.getByRole('link', { name: /Plan my week/ })).toHaveCount(1);
+  await expect(page.getByRole('link', { name: /Add a follow-up/ })).toHaveCount(0);
   page.once('dialog', (dialog) => dialog.accept());
   await page
     .getByRole('button', { name: 'Delete Plan my week' })

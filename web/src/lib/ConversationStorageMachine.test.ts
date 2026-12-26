@@ -467,6 +467,11 @@ describe('conversation storage machine', () => {
       const directory = await conversations.getDirectoryHandle(conversationFolderName(1, 'Project'));
       const artifacts = await directory.getDirectoryHandle('artifacts');
       expect(await (await (await artifacts.getFileHandle('summary.md')).getFile()).text()).toBe('# Summary');
+      const workingStore = createDirectoryConversationStore(root);
+      await expect(workingStore.saveArtifact?.(conversation, 'missing.md', 'replacement', true)).rejects.toThrow();
+      await expect(workingStore.saveArtifact?.(conversation, 'summary.md', 'overwrite')).rejects.toThrow('already exists');
+      await workingStore.saveArtifact?.(conversation, 'summary.md', 'Updated\nsummary', true);
+      expect(await (await (await artifacts.getFileHandle('summary.md')).getFile()).text()).toBe('Updated\nsummary');
       artifact.stop();
       storage.stop();
   });

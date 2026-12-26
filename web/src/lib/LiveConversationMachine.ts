@@ -123,6 +123,7 @@ export function conversationContextText(
   conversation: ConversationRecord
 ): string {
   const messages = conversation.messages
+    .filter((message) => message.role !== 'tool')
     .slice(-20)
     .map(
       (message) =>
@@ -275,6 +276,7 @@ export interface LiveConversationInput {
   userId: string;
   ports: LiveConversationPorts;
   initialContext?: string;
+  savedConversation?: ConversationRecord;
 }
 
 export interface LiveConversationContext {
@@ -299,6 +301,7 @@ export interface LiveConversationContext {
   cameraFacingMode: CameraFacingMode;
   assistantAudioStarted: boolean;
   pendingToolCall: LiveToolCall | null;
+  activeToolNames: ReadonlyMap<string, string>;
   initialContext: string | null;
   pendingContext: string | null;
   conversationStartedAt: number | null;
@@ -317,7 +320,7 @@ export function createInitialLiveConversationContext(
     sessionId: null,
     transport: null,
     error: null,
-    transcripts: [],
+    transcripts: input.savedConversation?.messages.map(({ id, role, text }) => ({ id, role, text })) ?? [],
     excludedProviders: [],
     attempt: 0,
     reconnectAttempts: 0,
@@ -328,10 +331,11 @@ export function createInitialLiveConversationContext(
     cameraFacingMode: 'environment',
     assistantAudioStarted: false,
     pendingToolCall: null,
+    activeToolNames: new Map(),
     initialContext: input.initialContext ?? null,
     pendingContext: input.initialContext ?? null,
-    conversationStartedAt: null,
-    conversationIdentifier: null
+    conversationStartedAt: input.savedConversation?.createdAt ?? null,
+    conversationIdentifier: input.savedConversation?.id ?? null
   };
 }
 
@@ -416,10 +420,10 @@ export const liveConversationMachine = setup({
               ? requestedContext
               : context.initialContext ?? undefined
         }),
-        ...(previousConversation ? {
+        ...(previousConversation || (context.sessionId === null && context.conversationIdentifier) ? {
           transcripts: context.transcripts,
-          conversationIdentifier: previousConversation.id,
-          conversationStartedAt: previousConversation.createdAt
+          conversationIdentifier: previousConversation?.id ?? context.conversationIdentifier,
+          conversationStartedAt: previousConversation?.createdAt ?? context.conversationStartedAt
         } : {}),
         conversationActor: spawn('liveConversation', {
           input: {
@@ -444,6 +448,16 @@ export const liveConversationMachine = setup({
         enqueue.stopChild(context.conversationActor);
       }
       enqueue.assign({
+        transcripts: [
+          ...context.transcripts,
+          ...Array.from(context.activeToolNames.values(), (name, index): LiveTranscriptEntry => ({
+            id: `tool-cancel-${context.transcripts.length + index}-${context.ports.now()}`,
+            role: 'tool',
+            text: `${name} — cancelled`
+          }))
+        ],
+        activeToolNames: new Map(),
+        pendingToolCall: null,
         conversationActor: null,
         pendingContext: null,
         initialContext: null,
@@ -1005,10 +1019,17 @@ export const liveConversationMachine = setup({
       actions: 'setVisualFailed'
     },
     'transport.toolCall': {
-      actions: assign({
+      guard: ({ context, event }) => !!context.conversationActor && !context.activeToolNames.has(event.call.callId),
+      actions: [assign({
         pendingToolCall: ({ event }) =>
-          event.type === 'transport.toolCall' ? event.call : null
-      })
+          event.type === 'transport.toolCall' ? event.call : null,
+        activeToolNames: ({ context, event }) => new Map(context.activeToolNames).set(event.call.callId, event.call.name.replaceAll('_', ' ')),
+        transcripts: ({ context, event }) => [...context.transcripts, {
+          id: `tool-start-${context.transcripts.length}-${context.ports.now()}`,
+          role: 'tool',
+          text: `${event.call.name.replaceAll('_', ' ')} — started`
+        }]
+      }), 'persistTranscripts']
     },
     'folder.shared': {
       actions: ({ context, event }) => {
@@ -1019,13 +1040,31 @@ export const liveConversationMachine = setup({
       }
     },
     'tool.responseSubmitted': {
-      actions: ({ context, event }) => {
+      actions: [assign({
+        transcripts: ({ context, event }) => {
+          const name = context.activeToolNames.get(event.response.callId);
+          if (!context.conversationActor || !name) return context.transcripts;
+          const status = event.response.response.status;
+          const outcome = status === 'ok' || status === 'submitted' ? 'completed'
+            : status === 'cancelled' ? 'cancelled'
+            : status === 'error' || status === 'failed' ? 'failed' : 'returned a result';
+          return [...context.transcripts, {
+            id: `tool-result-${context.transcripts.length}-${context.ports.now()}`,
+            role: 'tool',
+            text: `${name} — ${outcome}`
+          }];
+        }
+      }), assign({ activeToolNames: ({ context, event }) => {
+        const remaining = new Map(context.activeToolNames);
+        remaining.delete(event.response.callId);
+        return remaining;
+      } }), 'persistTranscripts', ({ context, event }) => {
         if (event.type !== 'tool.responseSubmitted') return;
         context.conversationActor?.send({
           type: 'sendToolResponse',
           response: event.response
         });
-      }
+      }]
     },
     'tool.callHandled': {
       actions: assign({ pendingToolCall: () => null })
@@ -2742,10 +2781,12 @@ export function createAwsWebSocketTransport(
                     }
                   }
                 },
-                {
+                ...['save_artifact', 'update_artifact'].map((name) => ({
                   toolSpec: {
-                    name: 'save_artifact',
-                    description: 'Save a UTF-8 artifact in this conversation’s working folder when the user requests a file. The app asks for folder access if needed. Report success only when the tool succeeds.',
+                    name,
+                    description: name === 'save_artifact'
+                      ? 'Create a new UTF-8 artifact in this conversation’s working folder when requested. Report success only when the tool succeeds.'
+                      : 'Replace the text of an existing artifact in this conversation when requested. Use its exact filename. Report success only when the tool succeeds.',
                     inputSchema: {
                       json: JSON.stringify({
                         type: 'object',
@@ -2754,7 +2795,7 @@ export function createAwsWebSocketTransport(
                       })
                     }
                   }
-                }
+                }))
               ],
               toolChoice: { auto: {} }
             }
@@ -3652,7 +3693,7 @@ export interface LiveConversationCoordinatorContext {
 
 export type LiveConversationCoordinatorEvent =
   | { type: 'open' }
-  | { type: 'continue'; conversationID: string; context: string }
+  | { type: 'continue'; conversation: ConversationRecord }
   | {
       type: 'live.snapshot';
       actor: ActorRefFrom<typeof liveConversationMachine>;
@@ -3719,17 +3760,17 @@ export const liveConversationCoordinatorMachine = setup({
       event.type === 'continue' &&
       context.liveSnapshot !== null &&
       liveSnapshotIsActive(context.liveSnapshot) &&
-      liveConversationID(context.liveSnapshot) === event.conversationID
+      liveConversationID(context.liveSnapshot) === event.conversation.id
   },
   actions: {
     startNew: assign(({ context, event, spawn }) => {
-      const initialContext =
-        event.type === 'continue' ? event.context : undefined;
+      const savedConversation = event.type === 'continue' ? event.conversation : undefined;
       const actor = spawn('liveConversation', {
         input: {
           userId: context.userId,
           ports: context.ports,
-          initialContext
+          savedConversation,
+          initialContext: savedConversation ? conversationContextText(savedConversation) : undefined
         }
       });
       return {

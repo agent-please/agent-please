@@ -32,7 +32,7 @@ Voice feedback uses the same live session. The agent calls the `submit_feedback`
 
 Transcripts persist through `ConversationStorageMachine`, which owns the active store. Managed storage is the default and uses the `agent-please-conversations` IndexedDB database keyed by `${userId}:${conversationId}`. The user may instead choose a working folder; the machine performs a one-time verified migration to `AgentPlease/conversations/<timestamp>-<slug>/.agent-please/` with `metadata.json` and an append-only `conversation.jsonl`, then uses that as the only active store. Permission loss requires reconnecting, never a silent fallback to managed storage. `FolderSharingMachine` owns temporary read/write folder grants for the active conversation; file tools operate directly in those folders and grants are forgotten when the conversation ends. `ConversationHandoffMachine` exports/imports a versioned `{manifest}` package for single-writer device handoff; it is not continuous sync.
 
-The home screen shows the most recent conversations, `/conversations` lists recent-first history, and `/conversations/[conversationId]` renders the saved transcript with delete and continue actions. Continuing stores the bounded recent transcript in `sessionStorage['agent-please:continuation-context']`; the live page reads and clears it, then sends it as `context` on `live.session.requested`. The server adds that context to the provider's system instructions, creating a new live session rather than resuming the old audio connection. `ConversationHistoryMachine.ts` owns list/detail/delete state; keep it separate from the live transport lifecycle.
+The home screen shows the most recent conversations, `/conversations` lists recent-first history, and `/conversations/[conversationId]` renders the saved transcript with delete and continue actions. Continue passes the saved conversation to the live coordinator so the new provider session retains the same local ID, creation time, transcript, and artifact folder. Only bounded recent context is sent on `live.session.requested`; the old audio connection is not reused. `ConversationHistoryMachine.ts` owns list/detail/delete state; keep it separate from the live transport lifecycle.
 
 ## PWA
 
@@ -83,6 +83,11 @@ The same-origin transition proxies at `src/routes/user/[userId]/transition/+serv
 ## Build and runtime
 
 Sign out is exposed in Account Settings, not on Home.
+
+The live transcript and saved history show tool activity inline. Activity is
+recorded from tool dispatch and results, not from model narration, and excludes
+arguments and file contents. `save_artifact` creates new files; `update_artifact`
+replaces the contents of an existing file in the same conversation's artifact folder.
 Device linking is also in Account Settings. A `save_artifact` call targets the
 current conversation’s `artifacts/` folder. If working storage is not available,
 ask in context before opening the directory picker. Managed storage does not
