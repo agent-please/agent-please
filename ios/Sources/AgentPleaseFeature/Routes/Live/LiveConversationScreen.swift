@@ -460,20 +460,7 @@ public struct LiveConversationScreen: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(transcripts) { transcript in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(roleLabel(transcript.role))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(
-                                            BrandTheme.secondaryText
-                                        )
-                                    Text(transcript.text)
-                                        .foregroundStyle(
-                                            BrandTheme.primaryText
-                                        )
-                                        .frame(
-                                            maxWidth: .infinity,
-                                            alignment: .leading
-                                        )
+                                TranscriptRow(transcript: transcript) {
                                     if transcript.id == lastAssistantId
                                         && !searchResults.isEmpty {
                                         Text("Sources")
@@ -517,14 +504,6 @@ public struct LiveConversationScreen: View {
                                         }
                                     }
                                 }
-                                .padding(12)
-                                .background(BrandTheme.pageBackground)
-                                .clipShape(
-                                    RoundedRectangle(
-                                        cornerRadius: 12,
-                                        style: .continuous
-                                    )
-                                )
                                 .id(transcript.id)
                             }
                         }
@@ -858,21 +837,6 @@ public struct LiveConversationScreen: View {
         }
     }
 
-    private func roleLabel(
-        _ role: LiveConversationMachine.TranscriptRole
-    ) -> String {
-        switch role {
-        case .user:
-            "You"
-        case .assistant:
-            "Agent P"
-        case .system:
-            "System"
-        case .tool:
-            "Tool activity"
-        }
-    }
-
     private func sendDraft() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
@@ -1114,6 +1078,42 @@ public struct ConversationHistoryScreen: View {
     }
 }
 
+private struct TranscriptRow<Supplement: View>: View {
+    let transcript: LiveConversationMachine.Transcript
+    @ViewBuilder let supplement: () -> Supplement
+
+    var body: some View {
+        let speaker = switch transcript.role {
+        case .user: "You"
+        case .assistant: "Agent P"
+        case .system: "System"
+        case .tool: "Tool activity"
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(speaker)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(BrandTheme.secondaryText)
+            Text(transcript.text)
+                .font(transcript.role == .tool ? .footnote : .body)
+                .foregroundStyle(transcript.role == .tool ? BrandTheme.secondaryText : BrandTheme.primaryText)
+            supplement()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(transcript.role == .tool ? 6 : 12)
+        .background {
+            if transcript.role != .tool {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(BrandTheme.cardBackground)
+                    .overlay {
+                        if transcript.role == .user {
+                            RoundedRectangle(cornerRadius: 12).strokeBorder(BrandTheme.secondaryText.opacity(0.35))
+                        }
+                    }
+            }
+        }
+    }
+}
+
 public struct ConversationDetailScreen: View {
     private let machine: ConversationHistoryMachine
     private let conversation: SavedConversation
@@ -1135,39 +1135,15 @@ public struct ConversationDetailScreen: View {
     public var body: some View {
         VStack(spacing: 16) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(conversation.messages) { message in
-                        VStack(
-                            alignment: .leading,
-                            spacing: 4
-                        ) {
-                            Text(roleLabel(message.role))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(
-                                    BrandTheme.secondaryText
-                                )
-                            Text(message.text)
-                                .foregroundStyle(
-                                    BrandTheme.primaryText
-                                )
-                                .frame(
-                                    maxWidth: .infinity,
-                                    alignment: .leading
-                                )
-                        }
-                        .padding(12)
-                        .background(BrandTheme.cardBackground)
-                        .clipShape(
-                            RoundedRectangle(
-                                cornerRadius: 12,
-                                style: .continuous
-                            )
-                        )
+                        TranscriptRow(transcript: message) { EmptyView() }
                     }
                 }
                 .padding()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
 
             HStack(spacing: 12) {
                 CompactActionButton(
@@ -1206,20 +1182,6 @@ public struct ConversationDetailScreen: View {
         }
     }
 
-    private func roleLabel(
-        _ role: LiveConversationMachine.TranscriptRole
-    ) -> String {
-        switch role {
-        case .user:
-            "You"
-        case .assistant:
-            "Agent P"
-        case .system:
-            "System"
-        case .tool:
-            "Tool activity"
-        }
-    }
 }
 
 #if os(iOS)

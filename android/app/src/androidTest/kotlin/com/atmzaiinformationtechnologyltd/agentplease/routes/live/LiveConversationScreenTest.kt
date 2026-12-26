@@ -3,6 +3,9 @@ package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -92,6 +95,26 @@ class LiveConversationScreenTest {
         } finally {
             store.delete(conversation.userId, conversation.id)
         }
+    }
+
+    @Test
+    fun longSavedConversationOpensAtItsLatestMessage() {
+        val conversation = ConversationRecord(
+            id = "long-transcript", userId = "test-user", provider = "vertex-gemini",
+            createdAt = 1, updatedAt = 2,
+            messages = listOf(ConversationMessage("user", "Long conversation")) +
+                List(40) { index -> ConversationMessage("assistant", "Saved message $index") }
+        )
+        composeTestRule.setContent {
+            AgentPleaseTheme {
+                ConversationDetailScreen(conversation = conversation, onDelete = {}, onContinue = {}, onBack = {})
+            }
+        }
+
+        composeTestRule.onNodeWithText("Saved message 39").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Saved message 0").assertIsNotDisplayed()
+        composeTestRule.onNode(hasScrollToIndexAction()).performScrollToIndex(40)
+        composeTestRule.onNodeWithText("Saved message 0").assertIsDisplayed()
     }
 
     @Test

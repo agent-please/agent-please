@@ -847,9 +847,10 @@ private fun ActiveConversationContent(
             }
         }
         TranscriptList(
-            conversation = conversation,
+            transcript = conversation.transcript,
             modifier = Modifier.weight(1f),
-            searchState = searchState
+            searchState = searchState,
+            followsLatest = true
         )
         if (supportsVisualContext) {
             VisualCaptureControls(
@@ -920,28 +921,31 @@ private fun ActiveConversationContent(
 
 @Composable
 private fun TranscriptList(
-    conversation: LiveConversationMachine.State.Conversation,
+    transcript: List<LiveConversationMachine.TranscriptEntry>,
     modifier: Modifier = Modifier,
-    searchState: SearchMachine.State = SearchMachine.State.Idle
+    searchState: SearchMachine.State = SearchMachine.State.Idle,
+    followsLatest: Boolean = false,
+    opensAtBottom: Boolean = false
 ) {
     val listState = rememberLazyListState()
     val uriHandler = LocalUriHandler.current
-    LaunchedEffect(conversation.transcript) {
-        if (conversation.transcript.isNotEmpty()) {
+    LaunchedEffect(transcript, followsLatest) {
+        if (followsLatest && transcript.isNotEmpty()) {
             listState.scrollToItem(
-                conversation.transcript.lastIndex
+                transcript.lastIndex
             )
         }
     }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        reverseLayout = opensAtBottom,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top)
     ) {
-        if (conversation.transcript.isEmpty()) {
+        if (transcript.isEmpty()) {
             item {
                 Text(
-                    text = "Transcripts appear here as you speak.",
+                    text = if (followsLatest) "Transcripts appear here as you speak." else "No messages in this conversation.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -950,7 +954,7 @@ private fun TranscriptList(
             }
         } else {
             val lastAssistantIndex =
-                conversation.transcript.indexOfLast {
+                transcript.indexOfLast {
                     it.role ==
                         LiveConversationMachine.TranscriptRole.Assistant
                 }
@@ -959,7 +963,7 @@ private fun TranscriptList(
                     SearchMachine.State.ShowingResults)
                     ?.results
                     .orEmpty()
-            itemsIndexed(conversation.transcript) { index, entry ->
+            itemsIndexed(if (opensAtBottom) transcript.asReversed() else transcript) { index, entry ->
                 if (entry.role == LiveConversationMachine.TranscriptRole.Tool) {
                     ToolActivityRow(entry.text)
                     return@itemsIndexed
@@ -1010,7 +1014,7 @@ private fun TranscriptList(
                             }
                         )
                         if (!isUser &&
-                            index == lastAssistantIndex &&
+                            (if (opensAtBottom) transcript.lastIndex - index else index) == lastAssistantIndex &&
                             searchResults.isNotEmpty()
                         ) {
                             Text(
@@ -1083,8 +1087,9 @@ private fun FailedContent(
         )
         state.conversation?.let { conversation ->
             TranscriptList(
-                conversation = conversation,
-                modifier = Modifier.heightIn(max = 320.dp)
+                transcript = conversation.transcript,
+                modifier = Modifier.heightIn(max = 320.dp),
+                followsLatest = true
             )
         }
         BrandPrimaryButton(
@@ -1124,8 +1129,9 @@ private fun EndedContent(
         }
         if (state.conversation != null) {
             TranscriptList(
-                conversation = state.conversation,
-                modifier = Modifier.weight(1f)
+                transcript = state.conversation.transcript,
+                modifier = Modifier.weight(1f),
+                followsLatest = true
             )
         } else {
             Spacer(modifier = Modifier.weight(1f))
@@ -1596,45 +1602,20 @@ fun ConversationDetailScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .weight(1f),
-                verticalArrangement =
-                    Arrangement.spacedBy(12.dp)
-            ) {
-                items(conversation.messages) { message ->
-                    if (message.role == "tool") {
-                        ToolActivityRow(message.text)
-                        return@items
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp)
-                    ) {
-                        Text(
-                            text =
-                                when (message.role) {
-                                    "user" -> "You"
-                                    "assistant" -> "Agent P"
-                                    else -> "System"
-                                },
-                            style =
-                                MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme
-                                .colorScheme
-                                .onSurfaceVariant
-                        )
-                        Text(
-                            text = message.text,
-                            color = MaterialTheme
-                                .colorScheme
-                                .onBackground
-                        )
-                    }
-                }
-            }
+            TranscriptList(
+                transcript = conversation.messages.map { message ->
+                    LiveConversationMachine.TranscriptEntry(
+                        role = when (message.role) {
+                            "user" -> LiveConversationMachine.TranscriptRole.User
+                            "tool" -> LiveConversationMachine.TranscriptRole.Tool
+                            else -> LiveConversationMachine.TranscriptRole.Assistant
+                        },
+                        text = message.text
+                    )
+                },
+                modifier = Modifier.widthIn(max = 560.dp).weight(1f),
+                opensAtBottom = true
+            )
             FlowRow(
                 modifier = Modifier.widthIn(max = 560.dp),
                 horizontalArrangement =

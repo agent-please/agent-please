@@ -12,6 +12,7 @@
   import AppShell from '#lib/shared-components/organisms/AppShell.svelte';
   import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
   import AgentPFace from '#lib/shared-components/atoms/AgentPFace.svelte';
+  import TranscriptRowComponent, { preview as transcriptPreview } from '#lib/shared-components/molecules/TranscriptRowComponent.svelte';
   import { agentPArt } from '#lib/agentPArt.js';
   import {
     createInitialPasskeyContext,
@@ -124,6 +125,12 @@
     }
   ];
 </script>
+
+<ol aria-label="Transcript row preview">
+  {#each transcriptPreview as entry (entry.role)}
+    <TranscriptRowComponent {...entry} />
+  {/each}
+</ol>
 
 <h1>Offline fixture previews</h1>
 

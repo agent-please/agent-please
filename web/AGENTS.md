@@ -88,6 +88,9 @@ The live transcript and saved history show tool activity inline. Activity is
 recorded from tool dispatch and results, not from model narration, and excludes
 arguments and file contents. `save_artifact` creates new files; `update_artifact`
 replaces the contents of an existing file in the same conversation's artifact folder.
+Live and saved transcripts use the same message bubbles and compact tool rows;
+saved conversations open at the latest message, then leave scrolling to the reader.
+On web, the transcript's Svelte attachment sets its initial offset on mount.
 Device linking is also in Account Settings. A `save_artifact` call targets the
 current conversation’s `artifacts/` folder. If working storage is not available,
 ask in context before opening the directory picker. Managed storage does not

@@ -9,6 +9,7 @@
   import type { SnapshotFrom } from 'xstate';
   import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
   import AgentPFace from '#lib/shared-components/atoms/AgentPFace.svelte';
+  import TranscriptRowComponent from '#lib/shared-components/molecules/TranscriptRowComponent.svelte';
   import {
     browserLiveConversationPorts,
     conversationRecordFromContext,
@@ -346,12 +347,7 @@
         bind:this={transcriptElement}
       >
         {#each $snapshot.context.transcripts as entry (entry.id)}
-          <li class:user={entry.role === 'user'} class:assistant={entry.role === 'assistant'} class:activity={entry.role === 'tool'}>
-            <span class="transcript-role">
-              {entry.role === 'user' ? 'You' : entry.role === 'tool' ? 'Tool activity' : 'Agent P'}
-            </span>
-            <span class="transcript-text">{entry.text}</span>
-          </li>
+          <TranscriptRowComponent role={entry.role} text={entry.text} />
         {/each}
       </ol>
     {:else}
@@ -581,36 +577,6 @@
     overscroll-behavior: contain;
     list-style: none;
     text-align: left;
-  }
-
-  .transcript li {
-    display: grid;
-    gap: 0.25rem;
-    padding: 0.75rem 0.875rem;
-    border-radius: 0.875rem;
-    background: var(--page-background);
-  }
-
-  .transcript li.user {
-    border: 1px solid var(--border-color);
-  }
-
-  .transcript li.activity {
-    background: transparent;
-    color: var(--muted-text-color);
-    font-size: 0.875rem;
-    padding-block: 0.25rem;
-  }
-
-  .transcript-role {
-    color: var(--muted-text-color);
-    font-size: 0.75rem;
-    font-weight: 700;
-  }
-
-  .transcript-text {
-    line-height: 1.5;
-    overflow-wrap: anywhere;
   }
 
   .error-stack {

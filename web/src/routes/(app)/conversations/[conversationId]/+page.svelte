@@ -4,6 +4,7 @@
   import { useMachine } from '@xstate/svelte';
   import { getContext, untrack } from 'svelte';
   import ActionButton from '#lib/shared-components/atoms/ActionButton.svelte';
+  import TranscriptRowComponent from '#lib/shared-components/molecules/TranscriptRowComponent.svelte';
   import {
     liveConversationContextKey,
     unlockSharedAudioContext,
@@ -72,16 +73,15 @@
       </p>
     </header>
 
-    <ol class="transcript">
+    {#key conversation.id}
+    <ol class="transcript" aria-label="Conversation transcript" {@attach (element) => {
+      element.scrollTop = element.scrollHeight;
+    }}>
       {#each conversation.messages as message (message.id)}
-        <li class:user={message.role === 'user'} class:activity={message.role === 'tool'}>
-          <span class="message-role">
-            {message.role === 'user' ? 'You' : message.role === 'tool' ? 'Tool activity' : 'Agent P'}
-          </span>
-          <span>{message.text}</span>
-        </li>
+        <TranscriptRowComponent role={message.role} text={message.text} />
       {/each}
     </ol>
+    {/key}
 
     <div class="actions">
       <ActionButton
@@ -165,32 +165,6 @@
     padding: 0 0.25rem 0.75rem;
     overflow-y: auto;
     list-style: none;
-  }
-
-  .transcript li {
-    display: grid;
-    gap: 0.25rem;
-    padding: 0.875rem 1rem;
-    border-radius: 0.875rem;
-    background: var(--page-background);
-    line-height: 1.5;
-  }
-
-  .transcript li.user {
-    border: 1px solid var(--border-color);
-  }
-
-  .transcript li.activity {
-    background: transparent;
-    color: var(--muted-text-color);
-    font-size: 0.875rem;
-    padding-block: 0.25rem;
-  }
-
-  .message-role {
-    color: var(--muted-text-color);
-    font-size: 0.75rem;
-    font-weight: 800;
   }
 
   .actions {
