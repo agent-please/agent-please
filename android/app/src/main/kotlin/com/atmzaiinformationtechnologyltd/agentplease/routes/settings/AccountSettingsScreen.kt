@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -255,392 +256,394 @@ fun AccountSettingsScreen(
                 )
             }
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            when (selectedSection) {
-                SettingsSection.Account -> {
-                    Image(
-                        painter = painterResource(R.drawable.agent_p_account_settings),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(112.dp)
-                            .align(Alignment.CenterHorizontally)
-                    )
-                    SettingsSection(title = "Account") {
-                        Text(
-                            text = "WebAuthn account metadata",
-                            style = MaterialTheme.typography.titleMedium
+        key(selectedSection) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                when (selectedSection) {
+                    SettingsSection.Account -> {
+                        Image(
+                            painter = painterResource(R.drawable.agent_p_account_settings),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(112.dp)
+                                .align(Alignment.CenterHorizontally)
                         )
-                        Text(
-                            text = "This name is used as both the WebAuthn user.name and " +
-                                "displayName. It does not need to be unique. Saving also asks " +
-                                "supported providers to update the sign-in name for existing " +
-                                "passkeys; a provider may keep its own passkey title.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        OutlinedTextField(
-                            value = accountName,
-                            onValueChange = { accountName = it },
-                            label = { Text("Account name") },
-                            supportingText = {
-                                Text("user.name + user.displayName · no uniqueness required")
-                            },
-                            singleLine = true,
-                            enabled = !isSaving,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (
-                            state is AccountSettingsMachine.State.Editing &&
-                            state.errorMessage != null
-                        ) {
+                        SettingsSection(title = "Account") {
                             Text(
-                                text = state.errorMessage,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        if (state is AccountSettingsMachine.State.Saved) {
-                            Text(
-                                text = "Account details saved. Your passkey provider may " +
-                                    "apply the updated sign-in name where supported.",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                onEvent(
-                                    AccountSettingsMachine.Event.SaveRequested(
-                                        accountName = accountName
-                                    )
-                                )
-                            },
-                            enabled = !isSaving && !isDeleting,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (isSaving) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.width(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Saving…")
-                            } else {
-                                Text("Save account details")
-                            }
-                        }
-                        Button(
-                            onClick = onBilling,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Credits and billing")
-                        }
-                        if (state is AccountSettingsMachine.State.Deleted) {
-                            Text(
-                                text = "Account deleted"
-                                    + if (state.localCleanupFailed) {
-                                        ". Local conversation history could not be removed."
-                                    } else {
-                                        "."
-                                    },
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-                SettingsSection.Conversations -> {
-                    SettingsSection(title = "Conversations and files") {
-                        Text(
-                            text = "Conversation storage",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        when (val storage = storageState?.state) {
-                            null,
-                            ConversationStorageMachine.State.Restoring -> {
-                                CircularProgressIndicator()
-                            }
-                            ConversationStorageMachine.State.Managed -> {
-                                Text(
-                                    text = "Conversations are stored in app-managed " +
-                                        "storage. No folder permission is needed.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Button(
-                                    onClick = onChooseWorkingDirectory,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Choose working folder")
-                                }
-                            }
-                            ConversationStorageMachine.State.ChoosingWorkingDirectory -> {
-                                CircularProgressIndicator()
-                                Text("Choose a folder for Agent Please conversations.")
-                            }
-                            ConversationStorageMachine.State.MigratingToWorkingDirectory -> {
-                                CircularProgressIndicator()
-                                Text("Moving conversations into the working folder…")
-                            }
-                            is ConversationStorageMachine.State.WorkingDirectory -> {
-                                Text(
-                                    text = "Conversations are stored in " + storage.name,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Button(
-                                    onClick = {
-                                        storageMachine?.send(
-                                            ConversationStorageMachine.Event
-                                                .UseManagedRequested
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Move back to managed storage")
-                                }
-                            }
-                            ConversationStorageMachine.State.MigratingToManaged,
-                            ConversationStorageMachine.State.ResettingManaged -> {
-                                CircularProgressIndicator()
-                            }
-                            is ConversationStorageMachine.State.PermissionRequired -> {
-                                Text(
-                                    text = "Reconnect the working folder to continue " +
-                                        "using its conversations.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Button(
-                                    onClick = {
-                                        storageMachine?.send(
-                                            ConversationStorageMachine.Event
-                                                .WorkingDirectoryPermissionRequested
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Reconnect working folder")
-                                }
-                                Button(
-                                    onClick = {
-                                        storageMachine?.send(
-                                            ConversationStorageMachine.Event
-                                                .UseManagedRequested
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Use managed storage instead")
-                                }
-                            }
-                            is ConversationStorageMachine.State.ConfirmingManagedReset -> {
-                                Text(
-                                    text = "This switches to managed storage without " +
-                                        "importing the working folder's conversations. " +
-                                        "The folder itself is not deleted.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Button(
-                                    onClick = {
-                                        storageMachine?.send(
-                                            ConversationStorageMachine.Event
-                                                .ManagedResetConfirmed
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Switch without importing")
-                                }
-                                TextButton(
-                                    onClick = {
-                                        storageMachine?.send(
-                                            ConversationStorageMachine.Event
-                                                .ManagedResetCancelled
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Cancel")
-                                }
-                            }
-                            is ConversationStorageMachine.State.RequestingPermission -> {
-                                CircularProgressIndicator()
-                                Text("Requesting folder access…")
-                            }
-                        }
-                        if (storageState != null &&
-                            storageMachine?.errorMessage != null
-                        ) {
-                            Text(
-                                text = storageMachine.errorMessage ?: "",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Text(
-                            text = "Move conversations to another device",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "Export a versioned handoff file, then import it on " +
-                                "the other device. This does not continuously sync " +
-                                "devices.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Button(
-                            onClick = {
-                                handoffMachine?.send(
-                                    ConversationHandoffMachine.Event.ExportRequested
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Export conversations")
-                        }
-                        if (handoffState?.exported != null) {
-                            Button(
-                                onClick = onExportHandoff,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Save handoff file")
-                            }
-                        }
-                        Button(
-                            onClick = onImportHandoff,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Import handoff file")
-                        }
-                        if (handoffState?.state is ConversationHandoffMachine.State.Imported) {
-                            Text(
-                                text = "Imported " +
-                                    (handoffState.importedConversationCount) +
-                                    " conversations.",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        if (handoffState?.errorMessage != null) {
-                            Text(
-                                text = handoffState.errorMessage,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-                SettingsSection.Devices -> {
-                    SettingsSection(title = "Devices and session") {
-                        TextButton(onClick = onLinkDevice) {
-                            Text("Link a device")
-                        }
-                        TextButton(onClick = onSignOut, enabled = !isSigningOut && !isDeleting) {
-                            Text(if (isSigningOut) "Signing out…" else "Sign out")
-                        }
-                        if (signOutError != null) {
-                            Text(signOutError, color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-                SettingsSection.Support -> {
-                    SettingsSection(title = "Support and legal") {
-                        Text(
-                            text = "Privacy and legal",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        TextButton(
-                            onClick = {
-                                uriHandler.openUri("https://agentp.lease/privacy")
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Privacy policy")
-                        }
-                        TextButton(
-                            onClick = {
-                                uriHandler.openUri("https://agentp.lease/terms")
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Terms of service")
-                        }
-                        TextButton(
-                            onClick = {
-                                uriHandler.openUri(
-                                    "https://agentp.lease/account-deletion"
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Account deletion instructions")
-                        }
-                        TextButton(
-                            onClick = {
-                                uriHandler.openUri("https://agentp.lease/support")
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Support")
-                        }
-                    }
-                }
-                SettingsSection.Danger -> {
-                    if (state !is AccountSettingsMachine.State.Deleted) {
-                        SettingsSection(title = "Danger zone") {
-                            Text(
-                                text = "Delete account",
+                                text = "WebAuthn account metadata",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Permanently delete your passkey account, " +
-                                    "sessions, device links, and server-side data. " +
-                                    "This cannot be undone.",
+                                text = "This name is used as both the WebAuthn user.name and " +
+                                    "displayName. It does not need to be unique. Saving also asks " +
+                                    "supported providers to update the sign-in name for existing " +
+                                    "passkeys; a provider may keep its own passkey title.",
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            if (state is AccountSettingsMachine.State.ConfirmingDeletion) {
+                            OutlinedTextField(
+                                value = accountName,
+                                onValueChange = { accountName = it },
+                                label = { Text("Account name") },
+                                supportingText = {
+                                    Text("user.name + user.displayName · no uniqueness required")
+                                },
+                                singleLine = true,
+                                enabled = !isSaving,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (
+                                state is AccountSettingsMachine.State.Editing &&
+                                state.errorMessage != null
+                            ) {
                                 Text(
-                                    text = "Are you sure?",
-                                    style = MaterialTheme.typography.titleSmall
+                                    text = state.errorMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
-                                Button(
-                                    onClick = {
-                                        onEvent(
-                                            AccountSettingsMachine.Event.DeleteConfirmed
+                            }
+                            if (state is AccountSettingsMachine.State.Saved) {
+                                Text(
+                                    text = "Account details saved. Your passkey provider may " +
+                                        "apply the updated sign-in name where supported.",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    onEvent(
+                                        AccountSettingsMachine.Event.SaveRequested(
+                                            accountName = accountName
                                         )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Yes, delete my account")
+                                    )
+                                },
+                                enabled = !isSaving && !isDeleting,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (isSaving) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.width(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Saving…")
+                                } else {
+                                    Text("Save account details")
                                 }
-                                TextButton(
-                                    onClick = {
-                                        onEvent(
-                                            AccountSettingsMachine.Event.DeleteCancelled
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Cancel")
+                            }
+                            Button(
+                                onClick = onBilling,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Credits and billing")
+                            }
+                            if (state is AccountSettingsMachine.State.Deleted) {
+                                Text(
+                                    text = "Account deleted"
+                                        + if (state.localCleanupFailed) {
+                                            ". Local conversation history could not be removed."
+                                        } else {
+                                            "."
+                                        },
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                    SettingsSection.Conversations -> {
+                        SettingsSection(title = "Conversations and files") {
+                            Text(
+                                text = "Conversation storage",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            when (val storage = storageState?.state) {
+                                null,
+                                ConversationStorageMachine.State.Restoring -> {
+                                    CircularProgressIndicator()
                                 }
-                            } else {
+                                ConversationStorageMachine.State.Managed -> {
+                                    Text(
+                                        text = "Conversations are stored in app-managed " +
+                                            "storage. No folder permission is needed.",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Button(
+                                        onClick = onChooseWorkingDirectory,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Choose working folder")
+                                    }
+                                }
+                                ConversationStorageMachine.State.ChoosingWorkingDirectory -> {
+                                    CircularProgressIndicator()
+                                    Text("Choose a folder for Agent Please conversations.")
+                                }
+                                ConversationStorageMachine.State.MigratingToWorkingDirectory -> {
+                                    CircularProgressIndicator()
+                                    Text("Moving conversations into the working folder…")
+                                }
+                                is ConversationStorageMachine.State.WorkingDirectory -> {
+                                    Text(
+                                        text = "Conversations are stored in " + storage.name,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Button(
+                                        onClick = {
+                                            storageMachine?.send(
+                                                ConversationStorageMachine.Event
+                                                    .UseManagedRequested
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Move back to managed storage")
+                                    }
+                                }
+                                ConversationStorageMachine.State.MigratingToManaged,
+                                ConversationStorageMachine.State.ResettingManaged -> {
+                                    CircularProgressIndicator()
+                                }
+                                is ConversationStorageMachine.State.PermissionRequired -> {
+                                    Text(
+                                        text = "Reconnect the working folder to continue " +
+                                            "using its conversations.",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Button(
+                                        onClick = {
+                                            storageMachine?.send(
+                                                ConversationStorageMachine.Event
+                                                    .WorkingDirectoryPermissionRequested
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Reconnect working folder")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            storageMachine?.send(
+                                                ConversationStorageMachine.Event
+                                                    .UseManagedRequested
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Use managed storage instead")
+                                    }
+                                }
+                                is ConversationStorageMachine.State.ConfirmingManagedReset -> {
+                                    Text(
+                                        text = "This switches to managed storage without " +
+                                            "importing the working folder's conversations. " +
+                                            "The folder itself is not deleted.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(
+                                        onClick = {
+                                            storageMachine?.send(
+                                                ConversationStorageMachine.Event
+                                                    .ManagedResetConfirmed
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Switch without importing")
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            storageMachine?.send(
+                                                ConversationStorageMachine.Event
+                                                    .ManagedResetCancelled
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Cancel")
+                                    }
+                                }
+                                is ConversationStorageMachine.State.RequestingPermission -> {
+                                    CircularProgressIndicator()
+                                    Text("Requesting folder access…")
+                                }
+                            }
+                            if (storageState != null &&
+                                storageMachine?.errorMessage != null
+                            ) {
+                                Text(
+                                    text = storageMachine.errorMessage ?: "",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Text(
+                                text = "Move conversations to another device",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Export a versioned handoff file, then import it on " +
+                                    "the other device. This does not continuously sync " +
+                                    "devices.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Button(
+                                onClick = {
+                                    handoffMachine?.send(
+                                        ConversationHandoffMachine.Event.ExportRequested
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Export conversations")
+                            }
+                            if (handoffState?.exported != null) {
                                 Button(
-                                    onClick = {
-                                        onEvent(
-                                            AccountSettingsMachine.Event.DeleteRequested
-                                        )
-                                    },
-                                    enabled = !isSaving && !isDeleting,
+                                    onClick = onExportHandoff,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (isDeleting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.width(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Deleting…")
-                                    } else {
-                                        Text("Delete account")
+                                    Text("Save handoff file")
+                                }
+                            }
+                            Button(
+                                onClick = onImportHandoff,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Import handoff file")
+                            }
+                            if (handoffState?.state is ConversationHandoffMachine.State.Imported) {
+                                Text(
+                                    text = "Imported " +
+                                        (handoffState.importedConversationCount) +
+                                        " conversations.",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            if (handoffState?.errorMessage != null) {
+                                Text(
+                                    text = handoffState.errorMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                    SettingsSection.Devices -> {
+                        SettingsSection(title = "Devices and session") {
+                            TextButton(onClick = onLinkDevice) {
+                                Text("Link a device")
+                            }
+                            TextButton(onClick = onSignOut, enabled = !isSigningOut && !isDeleting) {
+                                Text(if (isSigningOut) "Signing out…" else "Sign out")
+                            }
+                            if (signOutError != null) {
+                                Text(signOutError, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    SettingsSection.Support -> {
+                        SettingsSection(title = "Support and legal") {
+                            Text(
+                                text = "Privacy and legal",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            TextButton(
+                                onClick = {
+                                    uriHandler.openUri("https://agentp.lease/privacy")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Privacy policy")
+                            }
+                            TextButton(
+                                onClick = {
+                                    uriHandler.openUri("https://agentp.lease/terms")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Terms of service")
+                            }
+                            TextButton(
+                                onClick = {
+                                    uriHandler.openUri(
+                                        "https://agentp.lease/account-deletion"
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Account deletion instructions")
+                            }
+                            TextButton(
+                                onClick = {
+                                    uriHandler.openUri("https://agentp.lease/support")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Support")
+                            }
+                        }
+                    }
+                    SettingsSection.Danger -> {
+                        if (state !is AccountSettingsMachine.State.Deleted) {
+                            SettingsSection(title = "Danger zone") {
+                                Text(
+                                    text = "Delete account",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "Permanently delete your passkey account, " +
+                                        "sessions, device links, and server-side data. " +
+                                        "This cannot be undone.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (state is AccountSettingsMachine.State.ConfirmingDeletion) {
+                                    Text(
+                                        text = "Are you sure?",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onEvent(
+                                                AccountSettingsMachine.Event.DeleteConfirmed
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Yes, delete my account")
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            onEvent(
+                                                AccountSettingsMachine.Event.DeleteCancelled
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Cancel")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            onEvent(
+                                                AccountSettingsMachine.Event.DeleteRequested
+                                            )
+                                        },
+                                        enabled = !isSaving && !isDeleting,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (isDeleting) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.width(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Deleting…")
+                                        } else {
+                                            Text("Delete account")
+                                        }
                                     }
                                 }
                             }

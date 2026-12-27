@@ -312,6 +312,7 @@ public struct AccountSettingsScreen: View {
                 }
             }
         }
+        .id(selectedSection)
         .navigationTitle("Settings")
         .confirmationDialog(
             "Delete account?",

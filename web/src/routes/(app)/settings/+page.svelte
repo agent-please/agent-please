@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto, invalidateAll } from '$app/navigation';
+  import { afterNavigate, goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { useMachine, useSelector } from '@xstate/svelte';
   import { getContext, untrack } from 'svelte';
@@ -14,6 +14,9 @@
   import { conversationHandoffMachine } from './ConversationHandoffMachine.js';
 
   let { data }: PageProps = $props();
+  afterNavigate(() => {
+    window.scrollTo(0, 0);
+  });
   const settingsSections = [
     'account',
     'conversations',
