@@ -55,44 +55,32 @@ public struct AccountSettingsScreen: View {
 
     public var body: some View {
         Form {
-                Section {
-                    Image("AgentPAccountSettings", bundle: .module)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 120, maxHeight: 120)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityHidden(true)
-                }
+            Section {
+                Image("AgentPAccountSettings", bundle: .module)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 120, maxHeight: 120)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+            }
 
-                Section {
+            Section {
                 TextField("Account name", text: $accountName)
                     .textContentType(.name)
                     .autocorrectionDisabled()
-            } header: {
-                Text("WebAuthn account metadata")
-            } footer: {
-                Text(
-                    "This name is used as both the WebAuthn user.name and displayName. It does not need to be unique. Saving also asks supported providers to update the sign-in name for existing passkeys; a provider may keep its own passkey title."
-                )
-            }
 
-            if case let .editing(_, message?) = machine.state {
-                Section {
+                if case let .editing(_, message?) = machine.state {
                     Text(message)
                         .foregroundStyle(BrandTheme.errorText)
                 }
-            }
 
-            if case .saved = machine.state {
-                Section {
+                if case .saved = machine.state {
                     Text(
                         "Account details saved. Your passkey provider may apply the updated sign-in name where supported."
                     )
                     .foregroundStyle(BrandTheme.secondaryText)
                 }
-            }
 
-            Section {
                 Button {
                     machine.send(.saveRequested(
                         accountName: accountName
@@ -105,28 +93,23 @@ public struct AccountSettingsScreen: View {
                     }
                 }
                 .disabled(isSaving)
-            }
 
-            if case let .deleted(_, localCleanupFailed) = machine.state {
-                Section {
-                    Text(
-                        localCleanupFailed
-                            ? "Account deleted. Local conversation history could not be removed."
-                            : "Account deleted."
-                    )
-                    .foregroundStyle(BrandTheme.secondaryText)
-                }
-            } else {
-                Section {
-                    Button("Delete account", role: .destructive) {
-                        machine.send(.deleteRequested)
+                if let billingMachine {
+                    NavigationLink {
+                        BillingScreen(machine: billingMachine)
+                    } label: {
+                        Label(
+                            "Credits and billing",
+                            systemImage: "creditcard"
+                        )
                     }
-                    .disabled(isSaving)
-                } footer: {
-                    Text(
-                        "Permanently deletes your passkey account, sessions, device links, and server-side data. This cannot be undone."
-                    )
                 }
+            } header: {
+                Text("Account")
+            } footer: {
+                Text(
+                    "This name is used as both the WebAuthn user.name and displayName. It does not need to be unique. Saving also asks supported providers to update the sign-in name for existing passkeys; a provider may keep its own passkey title."
+                )
             }
 
             Section {
@@ -182,44 +165,10 @@ public struct AccountSettingsScreen: View {
                     Text(message)
                         .foregroundStyle(BrandTheme.errorText)
                 }
-            } header: {
-                Text("Conversation storage")
-            }
 
-            Section {
-                Button("Link a device") {
-                    onLinkDevice()
-                }
-                Button("Sign out") {
-                    onSignOut()
-                }
-            } header: {
-                Text("Devices and session")
-            }
-
-            if let billingMachine {
-                Section {
-                    NavigationLink {
-                        BillingScreen(machine: billingMachine)
-                    } label: {
-                        Label("Credits and billing", systemImage: "creditcard")
-                    }
-                }
-            }
-
-            #if DEBUG
-            Section {
-                NavigationLink {
-                    BillingTestScreen()
-                } label: {
-                    Label("Billing test lab", systemImage: "testtube.2")
-                }
-            } header: {
-                Text("Developer")
-            }
-            #endif
-
-            Section("Move conversations to another device") {
+                Text("Move conversations to another device")
+                    .font(.headline)
+                    .padding(.top, 8)
                 Text(
                     "Export a versioned handoff file, then import it on the other device. This does not continuously sync devices."
                 )
@@ -241,9 +190,22 @@ public struct AccountSettingsScreen: View {
                     Text(message)
                         .foregroundStyle(BrandTheme.errorText)
                 }
+            } header: {
+                Text("Conversations and files")
             }
 
-            Section("Privacy and legal") {
+            Section {
+                Button("Link a device") {
+                    onLinkDevice()
+                }
+                Button("Sign out") {
+                    onSignOut()
+                }
+            } header: {
+                Text("Devices and session")
+            }
+
+            Section {
                 Link(
                     "Privacy policy",
                     destination: URL(string: "https://agentp.lease/privacy")!
@@ -261,6 +223,42 @@ public struct AccountSettingsScreen: View {
                 Link(
                     "Support",
                     destination: URL(string: "https://agentp.lease/support")!
+                )
+            } header: {
+                Text("Support and legal")
+            }
+
+            #if DEBUG
+            Section {
+                NavigationLink {
+                    BillingTestScreen()
+                } label: {
+                    Label("Billing test lab", systemImage: "testtube.2")
+                }
+            } header: {
+                Text("Developer")
+            }
+            #endif
+
+            Section {
+                if case let .deleted(_, localCleanupFailed) = machine.state {
+                    Text(
+                        localCleanupFailed
+                            ? "Account deleted. Local conversation history could not be removed."
+                            : "Account deleted."
+                    )
+                    .foregroundStyle(BrandTheme.secondaryText)
+                } else {
+                    Button("Delete account", role: .destructive) {
+                        machine.send(.deleteRequested)
+                    }
+                    .disabled(isSaving)
+                }
+            } header: {
+                Text("Danger zone")
+            } footer: {
+                Text(
+                    "Permanently deletes your passkey account, sessions, device links, and server-side data. This cannot be undone."
                 )
             }
         }

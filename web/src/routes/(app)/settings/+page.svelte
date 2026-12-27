@@ -67,6 +67,11 @@
 </svelte:head>
 
 <section class="settings-page" aria-labelledby="settings-heading">
+  <section class="settings-group" aria-labelledby="account-group-heading">
+    <div class="settings-group-header">
+      <h2 id="account-group-heading">Account</h2>
+      <p>Your identity, credits, and account lifecycle.</p>
+    </div>
   <div class="settings-hero">
     <div class="settings-copy">
       <p class="eyebrow">Account</p>
@@ -129,7 +134,7 @@
 
   {#if $snapshot.matches('deleted')}
     <section class="settings-form" aria-live="polite">
-      <h2>Account deleted</h2>
+      <h3>Account deleted</h3>
       <p>
         Your account and server-side data have been deleted, and this device
         has been signed out.
@@ -142,66 +147,22 @@
       {/if}
       <a class="primary-link" href="/">Return to sign in</a>
     </section>
-  {:else}
-    <section class="danger-zone" aria-labelledby="delete-heading">
-      <h2 id="delete-heading">Delete account</h2>
-      <p>
-        Permanently delete your passkey account, sessions, device links,
-        and server-side data. This cannot be undone.
-      </p>
-      {#if deletionErrorMessage}
-        <p class="error-message" role="alert">
-          {deletionErrorMessage}
-        </p>
-      {/if}
-      {#if $snapshot.matches('confirmingDeletion')}
-        <p><strong>Are you sure?</strong></p>
-        <div class="danger-actions">
-          <button
-            class="danger-button"
-            type="button"
-            disabled={isDeleting}
-            onclick={() => send({ type: 'delete.confirmed' })}
-          >
-            {isDeleting ? 'Deleting…' : 'Yes, delete my account'}
-          </button>
-          <button
-            class="secondary-button"
-            type="button"
-            onclick={() => send({ type: 'delete.cancelled' })}
-          >
-            Cancel
-          </button>
-        </div>
-      {:else}
-        <button
-          class="danger-button"
-          type="button"
-          disabled={isSaving}
-          onclick={() => send({ type: 'delete.requested' })}
-        >
-          Delete account
-        </button>
-      {/if}
-    </section>
   {/if}
 
-  <section class="settings-form" aria-labelledby="session-heading">
-    <h2 id="session-heading">Session</h2>
-    <a class="secondary-button" href="/link-device">Link a device</a>
-    <button
-      class="secondary-button"
-      type="button"
-      disabled={$sessionSnapshot.matches('signingOut')}
-      onclick={() => sendSession({ type: 'signout.requested' })}
-    >{$sessionSnapshot.matches('signingOut') ? 'Signing out…' : 'Sign out'}</button>
-    {#if $sessionSnapshot.context.errorMessage}
-      <p role="alert">{$sessionSnapshot.context.errorMessage}</p>
-    {/if}
+    <section class="legal-links" aria-labelledby="billing-heading">
+      <h3 id="billing-heading">Credits and billing</h3>
+      <a href="/billing">View balance and usage</a>
+    </section>
   </section>
 
+  <section class="settings-group" aria-labelledby="conversations-group-heading">
+    <div class="settings-group-header">
+      <h2 id="conversations-group-heading">Conversations and files</h2>
+      <p>Choose where Agent Please stores your work and move it between devices.</p>
+    </div>
+
   <section class="settings-form" aria-labelledby="storage-heading">
-    <h2 id="storage-heading">Conversation storage</h2>
+    <h3 id="storage-heading">Conversation storage</h3>
 
     {#if $storageSnapshot.matches('restoring')}
       <p>Checking storage…</p>
@@ -321,7 +282,7 @@
   </section>
 
   <section class="settings-form" aria-labelledby="handoff-heading">
-    <h2 id="handoff-heading">Move conversations to another device</h2>
+    <h3 id="handoff-heading">Move conversations to another device</h3>
     <p>
       Export a versioned handoff file, then import it on the other device.
       This transfers the conversation history; it does not keep devices
@@ -385,26 +346,124 @@
       </p>
     {/if}
   </section>
-
-  <section class="legal-links" aria-labelledby="billing-heading">
-    <h2 id="billing-heading">Credits and billing</h2>
-    <a href="/billing">View balance and usage</a>
   </section>
 
-  <section class="legal-links" aria-labelledby="legal-heading">
-    <h2 id="legal-heading">Privacy and legal</h2>
-    <a href="/privacy">Privacy policy</a>
-    <a href="/terms">Terms of service</a>
-    <a href="/account-deletion">Account deletion instructions</a>
-    <a href="/support">Support</a>
+  <section class="settings-group" aria-labelledby="devices-group-heading">
+    <div class="settings-group-header">
+      <h2 id="devices-group-heading">Devices and session</h2>
+      <p>Link another device or end this browser session.</p>
+    </div>
+
+    <section class="settings-form" aria-labelledby="session-heading">
+      <h3 id="session-heading">Session</h3>
+      <a class="secondary-button" href="/link-device">Link a device</a>
+      <button
+        class="secondary-button"
+        type="button"
+        disabled={$sessionSnapshot.matches('signingOut')}
+        onclick={() => sendSession({ type: 'signout.requested' })}
+      >{$sessionSnapshot.matches('signingOut') ? 'Signing out…' : 'Sign out'}</button>
+      {#if $sessionSnapshot.context.errorMessage}
+        <p role="alert">{$sessionSnapshot.context.errorMessage}</p>
+      {/if}
+    </section>
   </section>
+
+  <section class="settings-group" aria-labelledby="support-group-heading">
+    <div class="settings-group-header">
+      <h2 id="support-group-heading">Support and legal</h2>
+      <p>Policies, account-deletion instructions, and ways to get help.</p>
+    </div>
+
+    <section class="legal-links" aria-labelledby="legal-heading">
+      <h3 id="legal-heading">Privacy and legal</h3>
+      <a href="/privacy">Privacy policy</a>
+      <a href="/terms">Terms of service</a>
+      <a href="/account-deletion">Account deletion instructions</a>
+      <a href="/support">Support</a>
+    </section>
+  </section>
+
+  {#if !$snapshot.matches('deleted')}
+    <section class="settings-group" aria-labelledby="danger-group-heading">
+      <div class="settings-group-header">
+        <h2 id="danger-group-heading">Danger zone</h2>
+        <p>Permanent account actions.</p>
+      </div>
+      <section class="danger-zone" aria-labelledby="delete-heading">
+        <h3 id="delete-heading">Delete account</h3>
+        <p>
+          Permanently delete your passkey account, sessions, device links,
+          and server-side data. This cannot be undone.
+        </p>
+        {#if deletionErrorMessage}
+          <p class="error-message" role="alert">
+            {deletionErrorMessage}
+          </p>
+        {/if}
+        {#if $snapshot.matches('confirmingDeletion')}
+          <p><strong>Are you sure?</strong></p>
+          <div class="danger-actions">
+            <button
+              class="danger-button"
+              type="button"
+              disabled={isDeleting}
+              onclick={() => send({ type: 'delete.confirmed' })}
+            >
+              {isDeleting ? 'Deleting…' : 'Yes, delete my account'}
+            </button>
+            <button
+              class="secondary-button"
+              type="button"
+              onclick={() => send({ type: 'delete.cancelled' })}
+            >
+              Cancel
+            </button>
+          </div>
+        {:else}
+          <button
+            class="danger-button"
+            type="button"
+            disabled={isSaving}
+            onclick={() => send({ type: 'delete.requested' })}
+          >
+            Delete account
+          </button>
+        {/if}
+      </section>
+    </section>
+  {/if}
 </section>
 
 <style>
   .settings-page {
     display: grid;
-    gap: 1.5rem;
+    gap: 2rem;
     max-width: 56rem;
+  }
+
+  .settings-group {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .settings-group-header {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .settings-group-header h2,
+  .settings-group-header p {
+    margin: 0;
+  }
+
+  .settings-group-header h2 {
+    font-size: 1.35rem;
+  }
+
+  .settings-group-header p {
+    color: var(--muted-text-color);
+    line-height: 1.5;
   }
 
   .settings-hero {
@@ -529,7 +588,7 @@
     background: var(--card-background);
   }
 
-  .legal-links h2 {
+  .legal-links h3 {
     width: 100%;
     margin: 0 0 0.25rem;
     font-size: 1.1rem;
@@ -550,7 +609,7 @@
     background: var(--card-background);
   }
 
-  .danger-zone h2,
+  .danger-zone h3,
   .danger-zone p {
     margin: 0;
   }

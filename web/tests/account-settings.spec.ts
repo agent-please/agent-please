@@ -40,6 +40,17 @@ test('storage settings starts in managed mode without a folder grant', async ({
   await expect(
     page.getByRole('button', { name: 'Choose working folder' })
   ).toBeVisible();
+  for (const heading of [
+    'Account',
+    'Conversations and files',
+    'Devices and session',
+    'Support and legal',
+    'Danger zone'
+  ]) {
+    await expect(
+      page.getByRole('heading', { name: heading, exact: true })
+    ).toBeVisible();
+  }
 });
 
 test('signs out from settings, not home', async ({ page }) => {
