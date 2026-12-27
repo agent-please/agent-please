@@ -27,7 +27,7 @@ test('storage settings starts in managed mode without a folder grant', async ({
   page
 }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings?section=conversations');
 
   await expect(
     page.getByRole('heading', { name: 'Conversation storage' })
@@ -40,13 +40,17 @@ test('storage settings starts in managed mode without a folder grant', async ({
   await expect(
     page.getByRole('button', { name: 'Choose working folder' })
   ).toBeVisible();
-  for (const heading of [
-    'Account',
-    'Conversations and files',
-    'Devices and session',
-    'Support and legal',
-    'Danger zone'
-  ]) {
+  const sections = [
+    ['Account', 'Passkey account details'],
+    ['Conversations and files', 'Conversation storage'],
+    ['Devices and session', 'Session'],
+    ['Support and legal', 'Privacy and legal'],
+    ['Danger zone', 'Delete account']
+  ];
+  for (const [navigationLabel, heading] of sections) {
+    await page
+      .getByRole('link', { name: navigationLabel, exact: true })
+      .click();
     await expect(
       page.getByRole('heading', { name: heading, exact: true })
     ).toBeVisible();
@@ -58,7 +62,7 @@ test('signs out from settings, not home', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Link a device', exact: true })).toHaveCount(0);
-  await page.goto('/settings');
+  await page.goto('/settings?section=devices');
   await expect(page.getByRole('link', { name: 'Link a device', exact: true })).toHaveAttribute('href', '/link-device');
   await page.route('**/user/*/transition', async (route) => {
     const request = route.request().postDataJSON();
@@ -114,13 +118,14 @@ test('account settings saves WebAuthn metadata and signals the provider', async 
     await route.continue();
   });
 
-  await page.goto('/settings');
+  await page.goto('/settings?section=support');
   await expect(
     page.getByRole('link', { name: 'Privacy policy' })
   ).toHaveAttribute('href', '/privacy');
   await expect(
     page.getByRole('link', { name: 'Account deletion instructions' })
   ).toHaveAttribute('href', '/account-deletion');
+  await page.getByRole('link', { name: 'Account', exact: true }).click();
   await page.getByLabel('Account name').fill('Ada Lovelace');
   await page.getByRole('button', { name: 'Save account details' }).click();
 
@@ -171,7 +176,7 @@ test('account settings deletes the account after confirmation', async ({
     await route.continue();
   });
 
-  await page.goto('/settings');
+  await page.goto('/settings?section=danger');
   await page.getByRole('button', { name: 'Delete account' }).click();
   await page.getByRole('button', { name: 'Yes, delete my account' }).click();
 
@@ -211,7 +216,7 @@ test('account settings surfaces the server error', async ({ page }) => {
     await route.continue();
   });
 
-  await page.goto('/settings');
+  await page.goto('/settings?section=account');
   await page.getByLabel('Account name').fill('Ada Lovelace');
   await page.getByRole('button', { name: 'Save account details' }).click();
 

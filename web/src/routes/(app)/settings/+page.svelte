@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto, invalidateAll } from '$app/navigation';
+  import { page } from '$app/state';
   import { useMachine, useSelector } from '@xstate/svelte';
   import { getContext, untrack } from 'svelte';
   import { agentPArt } from '#lib/agentPArt.js';
@@ -13,6 +14,20 @@
   import { conversationHandoffMachine } from './ConversationHandoffMachine.js';
 
   let { data }: PageProps = $props();
+  const settingsSections = [
+    'account',
+    'conversations',
+    'devices',
+    'support',
+    'danger'
+  ] as const;
+  type SettingsSection = (typeof settingsSections)[number];
+  const requestedSection = $derived.by(() => {
+    const requested = page.url.searchParams.get('section');
+    return (
+      settingsSections.find((section) => section === requested) ?? 'account'
+    );
+  });
   const { snapshot: sessionSnapshot, send: sendSession } = useMachine(homeSessionMachine, {
     input: untrack(() => ({ user: data.user }))
   });
@@ -53,6 +68,11 @@
   const localDataCleanupFailed = $derived(
     $snapshot.context.localDataCleanupFailed
   );
+  const activeSection = $derived(
+    $snapshot.matches('deleted') && requestedSection === 'danger'
+      ? 'account'
+      : requestedSection
+  );
 
   $effect(() => {
     if ($snapshot.matches('saved')) {
@@ -63,10 +83,45 @@
 </script>
 
 <svelte:head>
-  <title>Agent Please · Account settings</title>
+  <title>Agent Please · Settings</title>
 </svelte:head>
 
 <section class="settings-page" aria-labelledby="settings-heading">
+  <header class="settings-page-header">
+    <p class="eyebrow">Agent Please</p>
+    <h1 id="settings-heading">Settings</h1>
+    <p>Manage your account, conversations, devices, and privacy.</p>
+  </header>
+
+  <div class="settings-layout">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <a
+        href="?section=account"
+        aria-current={activeSection === 'account' ? 'page' : undefined}
+      >Account</a>
+      <a
+        href="?section=conversations"
+        aria-current={activeSection === 'conversations' ? 'page' : undefined}
+      >Conversations and files</a>
+      <a
+        href="?section=devices"
+        aria-current={activeSection === 'devices' ? 'page' : undefined}
+      >Devices and session</a>
+      <a
+        href="?section=support"
+        aria-current={activeSection === 'support' ? 'page' : undefined}
+      >Support and legal</a>
+      {#if !$snapshot.matches('deleted')}
+        <a
+          href="?section=danger"
+          class="danger-nav-link"
+          aria-current={activeSection === 'danger' ? 'page' : undefined}
+        >Danger zone</a>
+      {/if}
+    </nav>
+
+    <div class="settings-content">
+      {#if activeSection === 'account'}
   <section class="settings-group" aria-labelledby="account-group-heading">
     <div class="settings-group-header">
       <h2 id="account-group-heading">Account</h2>
@@ -75,7 +130,7 @@
   <div class="settings-hero">
     <div class="settings-copy">
       <p class="eyebrow">Account</p>
-      <h1 id="settings-heading">Passkey account details</h1>
+      <h3 class="settings-hero-title">Passkey account details</h3>
       <p>
         Set one account name used as both the WebAuthn user.name and displayName
         when you add a passkey. Supported passkey providers may also update the
@@ -154,7 +209,9 @@
       <a href="/billing">View balance and usage</a>
     </section>
   </section>
+      {/if}
 
+      {#if activeSection === 'conversations'}
   <section class="settings-group" aria-labelledby="conversations-group-heading">
     <div class="settings-group-header">
       <h2 id="conversations-group-heading">Conversations and files</h2>
@@ -347,7 +404,9 @@
     {/if}
   </section>
   </section>
+      {/if}
 
+      {#if activeSection === 'devices'}
   <section class="settings-group" aria-labelledby="devices-group-heading">
     <div class="settings-group-header">
       <h2 id="devices-group-heading">Devices and session</h2>
@@ -368,7 +427,9 @@
       {/if}
     </section>
   </section>
+      {/if}
 
+      {#if activeSection === 'support'}
   <section class="settings-group" aria-labelledby="support-group-heading">
     <div class="settings-group-header">
       <h2 id="support-group-heading">Support and legal</h2>
@@ -383,8 +444,9 @@
       <a href="/support">Support</a>
     </section>
   </section>
+      {/if}
 
-  {#if !$snapshot.matches('deleted')}
+      {#if !$snapshot.matches('deleted') && activeSection === 'danger'}
     <section class="settings-group" aria-labelledby="danger-group-heading">
       <div class="settings-group-header">
         <h2 id="danger-group-heading">Danger zone</h2>
@@ -432,14 +494,89 @@
         {/if}
       </section>
     </section>
-  {/if}
+      {/if}
+    </div>
+  </div>
 </section>
 
 <style>
   .settings-page {
     display: grid;
     gap: 2rem;
-    max-width: 56rem;
+    max-width: 72rem;
+  }
+
+  .settings-page-header {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .settings-page-header p:last-child {
+    margin: 0;
+    color: var(--muted-text-color);
+    line-height: 1.6;
+  }
+
+  .settings-layout {
+    display: grid;
+    gap: 1.5rem;
+  }
+
+  .settings-nav {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+
+  .settings-nav a {
+    flex: 0 0 auto;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    color: var(--text-color);
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .settings-nav a[aria-current='page'] {
+    border-color: var(--accent-color);
+    background: var(--accent-color);
+    color: var(--accent-text-color);
+  }
+
+  .settings-nav .danger-nav-link {
+    color: var(--error-color);
+  }
+
+  .settings-nav .danger-nav-link[aria-current='page'] {
+    border-color: var(--error-color);
+    background: var(--error-color);
+    color: var(--page-background);
+  }
+
+  .settings-content {
+    min-width: 0;
+  }
+
+  @media (min-width: 48rem) {
+    .settings-layout {
+      grid-template-columns: 15rem minmax(0, 1fr);
+      align-items: start;
+    }
+
+    .settings-nav {
+      position: sticky;
+      top: 1rem;
+      display: grid;
+      overflow: visible;
+      padding-bottom: 0;
+    }
+
+    .settings-nav a {
+      border-radius: 0.75rem;
+    }
   }
 
   .settings-group {
@@ -470,6 +607,11 @@
     display: grid;
     gap: 1.25rem;
     align-items: center;
+  }
+
+  .settings-hero-title {
+    margin: 0;
+    font-size: clamp(1.5rem, 3vw, 2rem);
   }
 
   .settings-copy {
