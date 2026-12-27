@@ -2,6 +2,7 @@ package com.atmzaiinformationtechnologyltd.agentplease.routes.live
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -21,12 +22,16 @@ import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack as AndroidAudioTrack
+import android.media.MediaMetadata
 import android.media.MediaRecorder
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
@@ -68,8 +73,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.dropWhile
@@ -336,6 +344,12 @@ class LiveConversationMachine(
         data object Interrupt : Effect
         data object End : Effect
         data object StopConversation : Effect
+        data object StartBackgroundAudio : Effect
+        data object StopBackgroundAudio : Effect
+        data class UpdateBackgroundAudio(
+            val status: String,
+            val isMuted: Boolean
+        ) : Effect
         data class SaveConversation(
             val conversation: ConversationRecord
         ) : Effect
@@ -364,6 +378,7 @@ class LiveConversationMachine(
         val saveConversation: suspend (ConversationRecord) -> Unit,
         val startBackgroundAudio: () -> Unit = {},
         val stopBackgroundAudio: () -> Unit = {},
+        val updateBackgroundAudio: (String, Boolean) -> Unit = { _, _ -> },
         val recordDiagnostic: (String) -> Unit = {}
     )
 
@@ -374,6 +389,7 @@ class LiveConversationMachine(
     var onToolCall: ((LiveToolCall) -> Unit)? = null
     private var transportEventsJob: Job? = null
     private var microphoneJob: Job? = null
+    private var backgroundAudioActionsJob: Job? = null
     private var initialContext: String? = initialContext
     private var pendingContext: String? = null
     private var pendingConversationId: String? = null
@@ -497,6 +513,31 @@ class LiveConversationMachine(
             ?: (transition.state as? State.CreatingSession)?.let { creating ->
                 previousConversation?.copy(transcript = creating.transcript)
             }
+        val backgroundAudioStatus = when (val state = transition.state) {
+            State.RequestingPermission -> "Starting…"
+            is State.CreatingSession -> "Starting…"
+            is State.Connecting -> "Connecting…"
+            is State.Listening -> "Listening"
+            is State.Thinking -> "Thinking…"
+            is State.Speaking -> "Speaking"
+            is State.Reconnecting -> "Reconnecting…"
+            else -> null
+        }
+        val currentMicrophoneMuted =
+            transition.state.conversationOrNull?.microphoneMuted ?: false
+        if (
+            backgroundAudioStatus != null &&
+            (previousState::class != transition.state::class ||
+                previousConversation?.microphoneMuted !=
+                transition.state.conversationOrNull?.microphoneMuted)
+        ) {
+            run(
+                Effect.UpdateBackgroundAudio(
+                    backgroundAudioStatus,
+                    currentMicrophoneMuted
+                )
+            )
+        }
         val isTerminal = transition.state is State.Ended || transition.state is State.Failed ||
             transition.finalConversation != null
         if (currentConversation != null &&
@@ -549,6 +590,8 @@ class LiveConversationMachine(
         playbackChannel.close()
         conversationWrites.close()
         actors.stopAudio()
+        backgroundAudioActionsJob?.cancel()
+        backgroundAudioActionsJob = null
         actors.stopBackgroundAudio()
     }
 
@@ -574,8 +617,8 @@ class LiveConversationMachine(
                     stopMicrophone()
                     actors.flushPlayback()
                     actors.stopAudio()
-                    actors.stopBackgroundAudio()
-                    actors.startBackgroundAudio()
+                    run(Effect.StopBackgroundAudio)
+                    run(Effect.StartBackgroundAudio)
                     try {
                         val session = actors.createSession(
                             effect.excludedProviders,
@@ -754,15 +797,39 @@ class LiveConversationMachine(
                     stopMicrophone()
                     actors.flushPlayback()
                     actors.stopAudio()
-                    actors.stopBackgroundAudio()
+                    run(Effect.StopBackgroundAudio)
                 }
             Effect.StopConversation -> {
                 stopTransport()
                 stopMicrophone()
                 actors.flushPlayback()
                 actors.stopAudio()
+                run(Effect.StopBackgroundAudio)
+            }
+            Effect.StartBackgroundAudio -> {
+                backgroundAudioActionsJob?.cancel()
+                backgroundAudioActionsJob = scope.launch {
+                    LiveConversationService.actions.collect { action ->
+                        when (action) {
+                            LiveConversationServiceAction.ToggleMute ->
+                                send(Event.MicrophoneMuteToggled)
+                            LiveConversationServiceAction.End ->
+                                send(Event.EndRequested)
+                        }
+                    }
+                }
+                actors.startBackgroundAudio()
+            }
+            Effect.StopBackgroundAudio -> {
+                backgroundAudioActionsJob?.cancel()
+                backgroundAudioActionsJob = null
                 actors.stopBackgroundAudio()
             }
+            is Effect.UpdateBackgroundAudio ->
+                actors.updateBackgroundAudio(
+                    effect.status,
+                    effect.isMuted
+                )
             is Effect.SaveConversation -> conversationWrites.trySend(effect.conversation)
         }
     }
@@ -3802,11 +3869,61 @@ fun liveConversationActors(
         },
         stopBackgroundAudio = {
             LiveConversationService.stop(context)
+        },
+        updateBackgroundAudio = { status, isMuted ->
+            LiveConversationService.update(context, status, isMuted)
         }
     )
 }
 
+internal enum class LiveConversationServiceAction {
+    ToggleMute,
+    End
+}
+
 internal class LiveConversationService : Service() {
+    private var mediaSession: MediaSession? = null
+    private val actionReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context?,
+                intent: Intent?
+            ) {
+                dispatchAction(intent?.action)
+            }
+        }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        ContextCompat.registerReceiver(
+            this,
+            actionReceiver,
+            IntentFilter().apply {
+                addAction(ACTION_TOGGLE_MUTE)
+                addAction(ACTION_END)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        val session = MediaSession(this, "AgentPleaseLive")
+        session.setCallback(
+            object : MediaSession.Callback() {
+                override fun onCustomAction(
+                    action: String,
+                    extras: Bundle?
+                ) {
+                    dispatchAction(action)
+                }
+
+                override fun onStop() {
+                    dispatchAction(ACTION_END)
+                }
+            }
+        )
+        session.isActive = true
+        mediaSession = session
+    }
+
     override fun onStartCommand(
         intent: Intent?,
         flags: Int,
@@ -3821,28 +3938,6 @@ internal class LiveConversationService : Service() {
                 NotificationManager.IMPORTANCE_LOW
             )
         notificationManager.createNotificationChannel(channel)
-        val contentIntent =
-            PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-        val notification =
-            NotificationCompat.Builder(
-                this,
-                NOTIFICATION_CHANNEL_ID
-            )
-                .setContentTitle(
-                    "Agent P is in a live conversation"
-                )
-                .setContentText(
-                    "Microphone and voice playback continue in the background."
-                )
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentIntent(contentIntent)
-                .setOngoing(true)
-                .build()
         val foregroundServiceType =
             when {
                 Build.VERSION.SDK_INT >=
@@ -3857,25 +3952,182 @@ internal class LiveConversationService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification,
+            buildNotification(),
             foregroundServiceType
         )
         running.value = true
+        refreshMediaSession()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         running.value = false
+        instance = null
+        unregisterReceiver(actionReceiver)
+        mediaSession?.setActive(false)
+        mediaSession?.release()
+        mediaSession = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun buildNotification(): Notification {
+        val contentIntent =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+        val style =
+            Notification.MediaStyle()
+                .setShowActionsInCompactView(0, 1)
+        mediaSession?.let { style.setMediaSession(it.sessionToken) }
+        return Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setContentTitle(
+                if (notificationMuted) {
+                    "Agent P is muted"
+                } else {
+                    "Agent P is in a live conversation"
+                }
+            )
+            .setContentText(notificationStatus)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setStyle(style)
+            .addAction(
+                notificationAction(
+                    action = ACTION_TOGGLE_MUTE,
+                    title = if (notificationMuted) "Unmute" else "Mute",
+                    icon = android.R.drawable.ic_btn_speak_now,
+                    requestCode = REQUEST_TOGGLE_MUTE
+                )
+            )
+            .addAction(
+                notificationAction(
+                    action = ACTION_END,
+                    title = "End",
+                    icon = android.R.drawable.ic_menu_close_clear_cancel,
+                    requestCode = REQUEST_END
+                )
+            )
+            .build()
+    }
+
+    private fun notificationAction(
+        action: String,
+        title: String,
+        icon: Int,
+        requestCode: Int
+    ): Notification.Action {
+        val intent =
+            Intent(action).setPackage(packageName)
+        val pendingIntent =
+            PendingIntent.getBroadcast(
+                this,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+            )
+        return Notification.Action.Builder(
+            Icon.createWithResource(this, icon),
+            title,
+            pendingIntent
+        ).build()
+    }
+
+    private fun refreshMediaSession() {
+        val session = mediaSession ?: return
+        session.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_STOP)
+                .addCustomAction(
+                    PlaybackState.CustomAction.Builder(
+                        ACTION_TOGGLE_MUTE,
+                        if (notificationMuted) "Unmute" else "Mute",
+                        android.R.drawable.ic_btn_speak_now
+                    ).build()
+                )
+                .setState(
+                    PlaybackState.STATE_PLAYING,
+                    PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                    1f
+                )
+                .build()
+        )
+        session.setMetadata(
+            MediaMetadata.Builder()
+                .putString(
+                    MediaMetadata.METADATA_KEY_TITLE,
+                    "Agent P is in a live conversation"
+                )
+                .putString(
+                    MediaMetadata.METADATA_KEY_ARTIST,
+                    notificationStatus
+                )
+                .build()
+        )
+    }
+
     companion object {
         private const val NOTIFICATION_CHANNEL_ID =
             "agent_please_live_conversation"
         private const val NOTIFICATION_ID = 4103
+        private const val REQUEST_TOGGLE_MUTE = 4104
+        private const val REQUEST_END = 4105
+        internal const val ACTION_TOGGLE_MUTE =
+            "com.atmzaiinformationtechnologyltd.agentplease.action.TOGGLE_MUTE"
+        internal const val ACTION_END =
+            "com.atmzaiinformationtechnologyltd.agentplease.action.END"
+
+        private val actionFlow =
+            MutableSharedFlow<LiveConversationServiceAction>(
+                extraBufferCapacity = 1
+            )
+        val actions: SharedFlow<LiveConversationServiceAction> =
+            actionFlow.asSharedFlow()
         val running = MutableStateFlow(false)
+        private var instance: LiveConversationService? = null
+        private var notificationStatus = "Starting…"
+        private var notificationMuted = false
+
+        internal fun dispatchAction(action: String?) {
+            when (action) {
+                ACTION_TOGGLE_MUTE ->
+                    actionFlow.tryEmit(
+                        LiveConversationServiceAction.ToggleMute
+                    )
+                ACTION_END -> {
+                    actionFlow.tryEmit(
+                        LiveConversationServiceAction.End
+                    )
+                    instance?.stopSelf()
+                }
+            }
+        }
+
+        fun update(
+            context: Context,
+            status: String,
+            isMuted: Boolean
+        ) {
+            notificationStatus = status
+            notificationMuted = isMuted
+            if (!running.value) return
+            val service = instance ?: return
+            service.refreshMediaSession()
+            try {
+                service.startForeground(
+                    NOTIFICATION_ID,
+                    service.buildNotification()
+                )
+            } catch (_: RuntimeException) {
+            }
+        }
 
         fun start(context: Context) {
             val applicationContext = context.applicationContext

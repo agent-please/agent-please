@@ -209,6 +209,7 @@ export type LiveConversationActorCommand =
   | { type: 'playAudio'; audio: Uint8Array }
   | { type: 'interrupt' }
   | { type: 'setMuted'; muted: boolean }
+  | { type: 'syncMediaSession'; status: string; muted: boolean }
   | { type: 'startScreenCapture' }
   | { type: 'startCameraCapture' }
   | { type: 'switchCamera' }
@@ -585,6 +586,16 @@ export const liveConversationMachine = setup({
         });
       }
     }),
+    syncMediaSession: enqueueActions(
+      ({ context, enqueue }, params: { status: string }) => {
+        if (!context.conversationActor) return;
+        enqueue.sendTo(context.conversationActor, {
+          type: 'syncMediaSession',
+          status: params.status,
+          muted: context.muted
+        });
+      }
+    ),
     markAssistantAudio: assign({
       assistantAudioStarted: true
     }),
@@ -1081,7 +1092,10 @@ export const liveConversationMachine = setup({
     },
     requestingPermission: {
       tags: ['busy'],
-      entry: 'requestPermission',
+      entry: [
+        { type: 'syncMediaSession', params: { status: 'Starting…' } },
+        'requestPermission'
+      ],
       on: {
         'permission.granted': 'creatingSession',
         'permission.denied': {
@@ -1100,6 +1114,7 @@ export const liveConversationMachine = setup({
     creatingSession: {
       tags: ['busy'],
       entry: [
+        { type: 'syncMediaSession', params: { status: 'Starting…' } },
         assign({ attempt: ({ context }) => context.attempt + 1 }),
         'createSession'
       ],
@@ -1140,7 +1155,10 @@ export const liveConversationMachine = setup({
     },
     connecting: {
       tags: ['busy'],
-      entry: 'connectTransport',
+      entry: [
+        { type: 'syncMediaSession', params: { status: 'Connecting…' } },
+        'connectTransport'
+      ],
       on: {
         'transport.opened': {
           target: 'listening',
@@ -1182,6 +1200,9 @@ export const liveConversationMachine = setup({
       }
     },
     listening: {
+      entry: [
+        { type: 'syncMediaSession', params: { status: 'Listening' } }
+      ],
       on: {
         'transport.message': {
           actions: 'parseTransportMessage'
@@ -1295,6 +1316,9 @@ export const liveConversationMachine = setup({
       }
     },
     thinking: {
+      entry: [
+        { type: 'syncMediaSession', params: { status: 'Thinking…' } }
+      ],
       on: {
         'transport.message': {
           actions: 'parseTransportMessage'
@@ -1407,6 +1431,9 @@ export const liveConversationMachine = setup({
       }
     },
     speaking: {
+      entry: [
+        { type: 'syncMediaSession', params: { status: 'Speaking' } }
+      ],
       on: {
         'transport.message': {
           actions: 'parseTransportMessage'
@@ -1506,6 +1533,7 @@ export const liveConversationMachine = setup({
     reconnecting: {
       tags: ['busy'],
       entry: [
+        { type: 'syncMediaSession', params: { status: 'Reconnecting…' } },
         assign({ attempt: ({ context }) => context.attempt + 1 }),
         'createSession'
       ],
@@ -1604,12 +1632,80 @@ export function createLiveConversationActor() {
     let visualEncoding = false;
     let cameraFacingMode: CameraFacingMode = 'environment';
     let stopped = false;
+    const mediaSession =
+      typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    let mediaSessionStatus = '';
+    let mediaSessionMuted = false;
+    let mediaSessionActive = false;
 
     const send = (event: LiveConversationEvent) => {
       if (!stopped) {
         sendBack(event);
       }
     };
+
+    const updateMediaSession = () => {
+      if (!mediaSession) return;
+      try {
+        if (!mediaSessionActive) {
+          mediaSession.metadata = null;
+          mediaSession.playbackState = 'none';
+          if (typeof mediaSession.setMicrophoneActive === 'function') {
+            void mediaSession.setMicrophoneActive(false).catch(() => undefined);
+          }
+          return;
+        }
+        if (typeof MediaMetadata !== 'undefined') {
+          mediaSession.metadata = new MediaMetadata({
+            title: 'Agent P is in a live conversation',
+            artist: mediaSessionMuted
+              ? `${mediaSessionStatus} · Muted`
+              : mediaSessionStatus,
+            album: 'Agent Please',
+            artwork: [
+              {
+                src: '/icons/icon-512.png',
+                sizes: '512x512',
+                type: 'image/png'
+              }
+            ]
+          });
+        }
+        mediaSession.playbackState = 'playing';
+        if (typeof mediaSession.setMicrophoneActive === 'function') {
+          void mediaSession
+            .setMicrophoneActive(!mediaSessionMuted)
+            .catch(() => undefined);
+        }
+      } catch {
+        // * Media Session is optional and may be disabled by the browser.
+      }
+    };
+
+    const setMediaSessionActionHandler = (
+      action: 'togglemicrophone' | 'hangup' | 'stop',
+      handler: (() => void) | null
+    ) => {
+      if (!mediaSession) return;
+      try {
+        mediaSession.setActionHandler(
+          action as MediaSessionAction,
+          handler
+        );
+      } catch {
+        // * Video-conferencing actions are not supported everywhere.
+      }
+    };
+
+    setMediaSessionActionHandler('togglemicrophone', () => {
+      send({ type: 'conversation.muteToggled' });
+    });
+    setMediaSessionActionHandler('hangup', () => {
+      send({ type: 'conversation.end' });
+    });
+    setMediaSessionActionHandler('stop', () => {
+      send({ type: 'conversation.end' });
+    });
 
     const stopCapture = () => {
       microphoneGeneration += 1;
@@ -1784,6 +1880,11 @@ export function createLiveConversationActor() {
     const cleanup = () => {
       if (stopped) return;
       stopped = true;
+      mediaSessionActive = false;
+      updateMediaSession();
+      setMediaSessionActionHandler('togglemicrophone', null);
+      setMediaSessionActionHandler('hangup', null);
+      setMediaSessionActionHandler('stop', null);
       sessionAbortController?.abort();
       sessionAbortController = null;
       stopCapture();
@@ -2086,7 +2187,17 @@ export function createLiveConversationActor() {
         return;
       }
 
+      if (command.type === 'syncMediaSession') {
+        mediaSessionStatus = command.status;
+        mediaSessionMuted = command.muted;
+        mediaSessionActive = true;
+        updateMediaSession();
+        return;
+      }
+
       if (command.type === 'setMuted') {
+        mediaSessionMuted = command.muted;
+        updateMediaSession();
         capture?.setMuted(command.muted);
         if (mediaStream) {
           for (const track of mediaStream.getAudioTracks()) {

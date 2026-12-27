@@ -89,6 +89,62 @@ async function startToListening(
 }
 
 describe('live conversation actor', () => {
+  test('exposes mute and hangup controls through Media Session', async () => {
+    const handlers = new Map<string, (() => void) | null>();
+    const mediaSession = {
+      metadata: null as unknown,
+      playbackState: 'none',
+      setActionHandler: vi.fn(
+        (action: string, handler: (() => void) | null) => {
+          if (handler) {
+            handlers.set(action, handler);
+          } else {
+            handlers.delete(action);
+          }
+        }
+      ),
+      setMicrophoneActive: vi.fn(async () => undefined)
+    };
+    vi.stubGlobal('navigator', { mediaSession });
+    vi.stubGlobal(
+      'MediaMetadata',
+      class {
+        constructor(init: Record<string, unknown>) {
+          Object.assign(this, init);
+        }
+      }
+    );
+
+    try {
+      const harness = createHarness();
+      await startToListening(harness);
+
+      expect(mediaSession.metadata).toMatchObject({
+        title: 'Agent P is in a live conversation',
+        artist: 'Listening'
+      });
+      expect(mediaSession.playbackState).toBe('playing');
+      expect(handlers.has('togglemicrophone')).toBe(true);
+      expect(handlers.has('hangup')).toBe(true);
+
+      harness.actor.send({ type: 'conversation.muteToggled' });
+      await waitFor(harness.actor, (state) => state.context.muted);
+      expect(mediaSession.setMicrophoneActive).toHaveBeenLastCalledWith(false);
+
+      handlers.get('togglemicrophone')?.();
+      await waitFor(harness.actor, (state) => !state.context.muted);
+      expect(mediaSession.setMicrophoneActive).toHaveBeenLastCalledWith(true);
+
+      handlers.get('hangup')?.();
+      await waitFor(harness.actor, (state) => state.matches('ended'));
+      expect(mediaSession.metadata).toBeNull();
+      expect(mediaSession.playbackState).toBe('none');
+      expect(handlers.has('hangup')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('creates a session with the prepared SDP offer and connects', async () => {
     const harness = createHarness();
     await startToListening(harness);

@@ -98,6 +98,33 @@ async function installLiveTestBrowser(page: Page) {
   });
 }
 
+test('publishes live conversation media session metadata', async ({
+  context,
+  page
+}) => {
+  await context.addCookies([
+    {
+      name: 'agent-please-test-session',
+      value: '1',
+      url: 'http://127.0.0.1:4180'
+    }
+  ]);
+  await installLiveTestBrowser(page);
+
+  await page.goto('/live');
+  await page.getByTestId('live-start-button').click();
+
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        'mediaSession' in navigator
+          ? navigator.mediaSession.metadata?.title ?? null
+          : 'unsupported'
+      )
+    )
+    .toBe('Agent P is in a live conversation');
+});
+
 test('transcript bubbles follow speaker turns and controls stay visible', async ({
   context,
   page

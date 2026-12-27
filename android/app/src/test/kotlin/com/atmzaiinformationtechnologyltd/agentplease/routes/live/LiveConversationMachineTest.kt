@@ -955,6 +955,51 @@ class LiveConversationMachineTest {
     }
 
     @Test
+    fun backgroundAudioNotificationFollowsStateAndMute() = runTest {
+        val updates = mutableListOf<Pair<String, Boolean>>()
+        val transport = FakeLiveTransportConnection()
+        val machine =
+            LiveConversationMachine(
+                userId = "user-id",
+                actors =
+                    LiveConversationMachine.Actors(
+                        requestMicrophonePermission = { true },
+                        createSession = { _, _, _ -> session() },
+                        openTransport = { transport },
+                        microphoneAudio = { emptyFlow() },
+                        playAudio = {},
+                        stopAudio = {},
+                        flushPlayback = {},
+                        saveConversation = {},
+                        updateBackgroundAudio = { status, isMuted ->
+                            updates += status to isMuted
+                        }
+                    ),
+                scope = this
+            )
+
+        machine.send(
+            LiveConversationMachine.Event.StartRequested
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            updates.contains("Listening" to false)
+        )
+
+        machine.send(
+            LiveConversationMachine.Event.MicrophoneMuteToggled
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            "Listening" to true,
+            updates.last()
+        )
+        machine.dispose()
+    }
+
+    @Test
     fun visualFramesAreSentToTheTransport() = runTest {
         val transport = FakeLiveTransportConnection()
         val machine =
