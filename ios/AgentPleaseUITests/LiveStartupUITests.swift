@@ -54,6 +54,7 @@ final class LiveStartupUITests: XCTestCase {
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        selectSettingsSection(app, "Conversations and files")
         let chooseFolder = app.buttons["Choose working folder"]
         XCTAssertTrue(chooseFolder.waitForExistence(timeout: 10))
         if !chooseFolder.isHittable { app.swipeUp() }
@@ -68,6 +69,40 @@ final class LiveStartupUITests: XCTestCase {
         chooseFolder.tap()
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
         cancel.tap()
+    }
+
+    func testSettingsSectionPickerShowsOneSectionAtATime() {
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENT_PLEASE_STORAGE_TEST"] = "1"
+        app.launch()
+
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.textFields["Account name"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Link a device"].exists)
+
+        selectSettingsSection(app, "Devices and session")
+        XCTAssertTrue(app.buttons["Link a device"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["Account name"].exists)
+
+        selectSettingsSection(app, "Conversations and files")
+        XCTAssertTrue(
+            app.buttons["Choose working folder"].waitForExistence(timeout: 5)
+        )
+        XCTAssertFalse(app.buttons["Link a device"].exists)
+
+        selectSettingsSection(app, "Support and legal")
+        XCTAssertTrue(
+            app.links["Privacy policy"].waitForExistence(timeout: 5)
+        )
+        XCTAssertFalse(app.buttons["Choose working folder"].exists)
+
+        selectSettingsSection(app, "Danger zone")
+        XCTAssertTrue(
+            app.buttons["Delete account"].waitForExistence(timeout: 5)
+        )
+        XCTAssertFalse(app.links["Privacy policy"].exists)
     }
 
     func testLiveConversationStartsAndReportsScreenCaptureUnavailable() async throws {
@@ -296,6 +331,7 @@ final class LiveStartupUITests: XCTestCase {
             app.textFields["Account name"].waitForExistence(timeout: 10),
             "The settings tab did not show account settings"
         )
+        selectSettingsSection(app, "Devices and session")
         XCTAssertTrue(app.buttons["Link a device"].exists)
         XCTAssertTrue(app.buttons["Sign out"].exists)
         let backButton = app.buttons["Back"]
@@ -328,6 +364,7 @@ final class LiveStartupUITests: XCTestCase {
         )
 
         app.tabBars.buttons["Settings"].tap()
+        selectSettingsSection(app, "Account")
         let creditsButton = app.buttons["Credits and billing"]
         if !creditsButton.isHittable {
             app.swipeUp()
@@ -342,5 +379,19 @@ final class LiveStartupUITests: XCTestCase {
             "The credits screen did not open"
         )
         #endif
+    }
+
+    private func selectSettingsSection(
+        _ app: XCUIApplication,
+        _ title: String
+    ) {
+        let picker = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Settings section")
+        ).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let option = app.buttons[title]
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
     }
 }

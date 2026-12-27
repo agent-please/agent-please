@@ -1,5 +1,28 @@
 import SwiftUI
 
+private enum SettingsSection: String, CaseIterable {
+    case account
+    case conversations
+    case devices
+    case support
+    case danger
+
+    var title: String {
+        switch self {
+        case .account:
+            "Account"
+        case .conversations:
+            "Conversations and files"
+        case .devices:
+            "Devices and session"
+        case .support:
+            "Support and legal"
+        case .danger:
+            "Danger zone"
+        }
+    }
+}
+
 public struct AccountSettingsScreen: View {
     private let machine: AccountSettingsMachine
     private let billingMachine: BillingMachine?
@@ -14,6 +37,7 @@ public struct AccountSettingsScreen: View {
 
     @State private var accountName: String
     @State private var showsHandoffImporter = false
+    @State private var selectedSection = SettingsSection.account
 
     public init(
         machine: AccountSettingsMachine,
@@ -56,210 +80,236 @@ public struct AccountSettingsScreen: View {
     public var body: some View {
         Form {
             Section {
-                Image("AgentPAccountSettings", bundle: .module)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 120, maxHeight: 120)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
-            }
-
-            Section {
-                TextField("Account name", text: $accountName)
-                    .textContentType(.name)
-                    .autocorrectionDisabled()
-
-                if case let .editing(_, message?) = machine.state {
-                    Text(message)
-                        .foregroundStyle(BrandTheme.errorText)
-                }
-
-                if case .saved = machine.state {
-                    Text(
-                        "Account details saved. Your passkey provider may apply the updated sign-in name where supported."
-                    )
-                    .foregroundStyle(BrandTheme.secondaryText)
-                }
-
-                Button {
-                    machine.send(.saveRequested(
-                        accountName: accountName
-                    ))
-                } label: {
-                    if isSaving {
-                        ProgressView()
-                    } else {
-                        Text("Save account details")
+                Picker("Settings section", selection: $selectedSection) {
+                    ForEach(SettingsSection.allCases, id: \.self) { section in
+                        if section != .danger || !isDeleted {
+                            Text(section.title).tag(section)
+                        }
                     }
                 }
-                .disabled(isSaving)
+                .pickerStyle(.menu)
+            }
 
-                if let billingMachine {
-                    NavigationLink {
-                        BillingScreen(machine: billingMachine)
+            if selectedSection == .account {
+                Section {
+                    Image("AgentPAccountSettings", bundle: .module)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 120, maxHeight: 120)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                }
+
+                Section {
+                    TextField("Account name", text: $accountName)
+                        .textContentType(.name)
+                        .autocorrectionDisabled()
+
+                    if case let .editing(_, message?) = machine.state {
+                        Text(message)
+                            .foregroundStyle(BrandTheme.errorText)
+                    }
+
+                    if case .saved = machine.state {
+                        Text(
+                            "Account details saved. Your passkey provider may apply the updated sign-in name where supported."
+                        )
+                        .foregroundStyle(BrandTheme.secondaryText)
+                    }
+
+                    Button {
+                        machine.send(
+                            .saveRequested(
+                                accountName: accountName
+                            ))
                     } label: {
-                        Label(
-                            "Credits and billing",
-                            systemImage: "creditcard"
-                        )
-                    }
-                }
-            } header: {
-                Text("Account")
-            } footer: {
-                Text(
-                    "This name is used as both the WebAuthn user.name and displayName. It does not need to be unique. Saving also asks supported providers to update the sign-in name for existing passkeys; a provider may keep its own passkey title."
-                )
-            }
-
-            Section {
-                switch storageController.state {
-                case .restoring:
-                    ProgressView("Checking storage…")
-                case .managed:
-                    Text(
-                        "Conversations are stored in app-managed storage. No folder permission is needed."
-                    )
-                    Button("Choose working folder") {
-                        storageController.send(
-                            .workingDirectorySelectionRequested
-                        )
-                    }
-                case .choosingWorkingDirectory, .choosingArtifactWorkingDirectory:
-                    ProgressView("Choose a working folder…")
-                case .migratingToWorkingDirectory:
-                    ProgressView("Moving conversations…")
-                case let .workingDirectory(name):
-                    Text("Working folder: \(name)")
-                    Button("Move back to managed storage") {
-                        storageController.send(.useManagedRequested)
-                    }
-                case .migratingToManaged, .resettingManaged:
-                    ProgressView("Moving conversations…")
-                case let .permissionRequired(name):
-                    Text(
-                        "Reconnect \(name) to continue using its conversations."
-                    )
-                    Button("Reconnect working folder") {
-                        storageController.send(
-                            .workingDirectoryPermissionRequested
-                        )
-                    }
-                    Button("Use managed storage instead") {
-                        storageController.send(.useManagedRequested)
-                    }
-                case .reconnectingWorkingDirectory:
-                    ProgressView("Requesting folder access…")
-                case .confirmingManagedReset:
-                    Text(
-                        "Switching to managed storage will not import the conversations in the working folder. The folder itself is not deleted."
-                    )
-                    Button("Switch without importing") {
-                        storageController.send(.managedResetConfirmed)
-                    }
-                    Button("Cancel", role: .cancel) {
-                        storageController.send(.managedResetCancelled)
-                    }
-                }
-                if let message = storageController.errorMessage {
-                    Text(message)
-                        .foregroundStyle(BrandTheme.errorText)
-                }
-
-                Text("Move conversations to another device")
-                    .font(.headline)
-                    .padding(.top, 8)
-                Text(
-                    "Export a versioned handoff file, then import it on the other device. This does not continuously sync devices."
-                )
-                Button("Export conversations") {
-                    handoffController.send(.exportRequested)
-                }
-                Button("Import handoff file") {
-                    showsHandoffImporter = true
-                }
-                if let exported = handoffController.exported {
-                    handoffShareLink(exported)
-                }
-                if case .imported = handoffController.state {
-                    Text(
-                        "Imported \(handoffController.importedConversationCount) conversations."
-                    )
-                }
-                if let message = handoffController.errorMessage {
-                    Text(message)
-                        .foregroundStyle(BrandTheme.errorText)
-                }
-            } header: {
-                Text("Conversations and files")
-            }
-
-            Section {
-                Button("Link a device") {
-                    onLinkDevice()
-                }
-                Button("Sign out") {
-                    onSignOut()
-                }
-            } header: {
-                Text("Devices and session")
-            }
-
-            Section {
-                Link(
-                    "Privacy policy",
-                    destination: URL(string: "https://agentp.lease/privacy")!
-                )
-                Link(
-                    "Terms of service",
-                    destination: URL(string: "https://agentp.lease/terms")!
-                )
-                Link(
-                    "Account deletion instructions",
-                    destination: URL(
-                        string: "https://agentp.lease/account-deletion"
-                    )!
-                )
-                Link(
-                    "Support",
-                    destination: URL(string: "https://agentp.lease/support")!
-                )
-            } header: {
-                Text("Support and legal")
-            }
-
-            #if DEBUG
-            Section {
-                NavigationLink {
-                    BillingTestScreen()
-                } label: {
-                    Label("Billing test lab", systemImage: "testtube.2")
-                }
-            } header: {
-                Text("Developer")
-            }
-            #endif
-
-            Section {
-                if case let .deleted(_, localCleanupFailed) = machine.state {
-                    Text(
-                        localCleanupFailed
-                            ? "Account deleted. Local conversation history could not be removed."
-                            : "Account deleted."
-                    )
-                    .foregroundStyle(BrandTheme.secondaryText)
-                } else {
-                    Button("Delete account", role: .destructive) {
-                        machine.send(.deleteRequested)
+                        if isSaving {
+                            ProgressView()
+                        } else {
+                            Text("Save account details")
+                        }
                     }
                     .disabled(isSaving)
+
+                    if let billingMachine {
+                        NavigationLink {
+                            BillingScreen(machine: billingMachine)
+                        } label: {
+                            Label(
+                                "Credits and billing",
+                                systemImage: "creditcard"
+                            )
+                        }
+                    }
+                } header: {
+                    Text("Account")
+                } footer: {
+                    Text(
+                        "This name is used as both the WebAuthn user.name and displayName. It does not need to be unique. Saving also asks supported providers to update the sign-in name for existing passkeys; a provider may keep its own passkey title."
+                    )
                 }
-            } header: {
-                Text("Danger zone")
-            } footer: {
-                Text(
-                    "Permanently deletes your passkey account, sessions, device links, and server-side data. This cannot be undone."
-                )
+
+            }
+
+            if selectedSection == .conversations {
+                Section {
+                    switch storageController.state {
+                    case .restoring:
+                        ProgressView("Checking storage…")
+                    case .managed:
+                        Text(
+                            "Conversations are stored in app-managed storage. No folder permission is needed."
+                        )
+                        Button("Choose working folder") {
+                            storageController.send(
+                                .workingDirectorySelectionRequested
+                            )
+                        }
+                    case .choosingWorkingDirectory, .choosingArtifactWorkingDirectory:
+                        ProgressView("Choose a working folder…")
+                    case .migratingToWorkingDirectory:
+                        ProgressView("Moving conversations…")
+                    case let .workingDirectory(name):
+                        Text("Working folder: \(name)")
+                        Button("Move back to managed storage") {
+                            storageController.send(.useManagedRequested)
+                        }
+                    case .migratingToManaged, .resettingManaged:
+                        ProgressView("Moving conversations…")
+                    case let .permissionRequired(name):
+                        Text(
+                            "Reconnect \(name) to continue using its conversations."
+                        )
+                        Button("Reconnect working folder") {
+                            storageController.send(
+                                .workingDirectoryPermissionRequested
+                            )
+                        }
+                        Button("Use managed storage instead") {
+                            storageController.send(.useManagedRequested)
+                        }
+                    case .reconnectingWorkingDirectory:
+                        ProgressView("Requesting folder access…")
+                    case .confirmingManagedReset:
+                        Text(
+                            "Switching to managed storage will not import the conversations in the working folder. The folder itself is not deleted."
+                        )
+                        Button("Switch without importing") {
+                            storageController.send(.managedResetConfirmed)
+                        }
+                        Button("Cancel", role: .cancel) {
+                            storageController.send(.managedResetCancelled)
+                        }
+                    }
+                    if let message = storageController.errorMessage {
+                        Text(message)
+                            .foregroundStyle(BrandTheme.errorText)
+                    }
+
+                    Text("Move conversations to another device")
+                        .font(.headline)
+                        .padding(.top, 8)
+                    Text(
+                        "Export a versioned handoff file, then import it on the other device. This does not continuously sync devices."
+                    )
+                    Button("Export conversations") {
+                        handoffController.send(.exportRequested)
+                    }
+                    Button("Import handoff file") {
+                        showsHandoffImporter = true
+                    }
+                    if let exported = handoffController.exported {
+                        handoffShareLink(exported)
+                    }
+                    if case .imported = handoffController.state {
+                        Text(
+                            "Imported \(handoffController.importedConversationCount) conversations."
+                        )
+                    }
+                    if let message = handoffController.errorMessage {
+                        Text(message)
+                            .foregroundStyle(BrandTheme.errorText)
+                    }
+                } header: {
+                    Text("Conversations and files")
+                }
+
+            }
+
+            if selectedSection == .devices {
+                Section {
+                    Button("Link a device") {
+                        onLinkDevice()
+                    }
+                    Button("Sign out") {
+                        onSignOut()
+                    }
+                } header: {
+                    Text("Devices and session")
+                }
+
+            }
+
+            if selectedSection == .support {
+                Section {
+                    Link(
+                        "Privacy policy",
+                        destination: URL(string: "https://agentp.lease/privacy")!
+                    )
+                    Link(
+                        "Terms of service",
+                        destination: URL(string: "https://agentp.lease/terms")!
+                    )
+                    Link(
+                        "Account deletion instructions",
+                        destination: URL(
+                            string: "https://agentp.lease/account-deletion"
+                        )!
+                    )
+                    Link(
+                        "Support",
+                        destination: URL(string: "https://agentp.lease/support")!
+                    )
+                } header: {
+                    Text("Support and legal")
+                }
+
+                #if DEBUG
+                    Section {
+                        NavigationLink {
+                            BillingTestScreen()
+                        } label: {
+                            Label("Billing test lab", systemImage: "testtube.2")
+                        }
+                    } header: {
+                        Text("Developer")
+                    }
+                #endif
+
+            }
+
+            if selectedSection == .danger {
+                Section {
+                    if case let .deleted(_, localCleanupFailed) = machine.state {
+                        Text(
+                            localCleanupFailed
+                                ? "Account deleted. Local conversation history could not be removed."
+                                : "Account deleted."
+                        )
+                        .foregroundStyle(BrandTheme.secondaryText)
+                    } else {
+                        Button("Delete account", role: .destructive) {
+                            machine.send(.deleteRequested)
+                        }
+                        .disabled(isSaving)
+                    }
+                } header: {
+                    Text("Danger zone")
+                } footer: {
+                    Text(
+                        "Permanently deletes your passkey account, sessions, device links, and server-side data. This cannot be undone."
+                    )
+                }
             }
         }
         .navigationTitle("Settings")
@@ -305,6 +355,7 @@ public struct AccountSettingsScreen: View {
                 onUserUpdated(user)
             }
             if case .deleted = state {
+                selectedSection = .account
                 onAccountDeleted()
             }
         }
@@ -334,6 +385,14 @@ public struct AccountSettingsScreen: View {
         case .saving, .notifyingProvider, .deleting:
             true
         case .editing, .saved, .confirmingDeletion, .deleted:
+            false
+        }
+    }
+
+    private var isDeleted: Bool {
+        if case .deleted = machine.state {
+            true
+        } else {
             false
         }
     }
