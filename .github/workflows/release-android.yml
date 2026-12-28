@@ -18,22 +18,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Read release version
-        id: release
-        run: |
-          tag="${{ github.event.release.tag_name }}"
-          version="${tag##*-}"
-          if ! [[ "$version" =~ ^[0-9]+$ ]]; then
-            echo "Android release tags must end in the numeric app version (for example android-v38)."
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Check out release tag
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Read release version
+        id: release
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          version="$(node store/store-release.mjs release-version "$tag")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Set up Java
         uses: actions/setup-java@v6
         with:

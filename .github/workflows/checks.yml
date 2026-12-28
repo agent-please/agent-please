@@ -30,6 +30,8 @@ jobs:
           install_args: node
       - name: Check web
         run: mise run --skip-tools agent-please-web-checks
+      - name: Check release tooling
+        run: node --test store/store-release.test.mjs
       - name: Check Durable Object
         run: mise run --skip-tools agent-please-durable-object-checks
 

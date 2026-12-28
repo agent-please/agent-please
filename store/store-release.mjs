@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const APPLE_APP_ID = "6846977567";
 const PLAY_PACKAGE_NAME = "com.atmzaiinformationtechnologyltd.agentplease";
@@ -478,8 +479,24 @@ async function iosSubmitCommand(version, notesPath) {
   );
 }
 
+function releaseVersion(tag) {
+  const match = /^(android|ios)-v?(\d+)$/.exec(tag);
+  if (!match) {
+    throw new Error(
+      `Release tag must be android-v<VERSION> or ios-v<VERSION>: ${tag}`
+    );
+  }
+  return match[2];
+}
+
 async function main() {
   const [command, ...arguments_] = process.argv.slice(2);
+  if (command === "release-version") {
+    const [tag] = arguments_;
+    if (!tag) throw new Error("release-version requires a release tag.");
+    process.stdout.write(`${releaseVersion(tag)}\n`);
+    return;
+  }
   if (command === "previous-version") {
     const platform = arguments_[0];
     if (platform !== "android" && platform !== "ios") {
@@ -507,11 +524,19 @@ async function main() {
     return;
   }
   throw new Error(
-    "Usage: store-release.mjs previous-version <android|ios> | notes <android|ios> <tag> <version> | ios-submit <version> <notes-file>"
+    "Usage: store-release.mjs release-version <tag> | previous-version <android|ios> | notes <android|ios> <tag> <version> | ios-submit <version> <notes-file>"
   );
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+const isDirectExecution =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectExecution) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}
+
+export { releaseVersion };
