@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { releaseVersion } from "./store-release.mjs";
+import { appStoreWhatsNew, releaseVersion } from "./store-release.mjs";
+
+test("iOS What's New removes the emoji Apple rejected while keeping the text", () => {
+  assert.equal(
+    appStoreWhatsNew("• 💬 Improved History\n• 📜 📁 Shared folders\n• 🎙️ ⚙️ Réglages in version 66\n• 🇮🇳 1️⃣ 👩🏽‍💻"),
+    "• Improved History\n• Shared folders\n• Réglages in version 66",
+  );
+  assert.equal(appStoreWhatsNew("• 💬\n• ⚙️"), "");
+});
 
 test("Android release tags resolve to their numeric version", () => {
   assert.equal(releaseVersion("android-v63"), "63");

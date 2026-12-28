@@ -278,8 +278,19 @@ function limitCharacters(value, maximum) {
     : `${characters.slice(0, maximum - 1).join("").trimEnd()}…`;
 }
 
+function appStoreWhatsNew(notes) {
+  return notes
+    .replace(/[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Emoji_Modifier}|[\u200D\uFE0F\u{E0020}-\u{E007F}]/gu, "")
+    .split("\n")
+    .map((line) => line.trim().replace(/^([-•])\s*/, "$1 ").trimEnd())
+    .filter((line) => line && line !== "•" && line !== "-")
+    .join("\n");
+}
+
 async function generateReleaseNotes(platform, version, commits) {
-  if (commits.length === 0) return "• ✨ Bug fixes and improvements";
+  if (commits.length === 0) return platform === "ios"
+    ? "• Bug fixes and improvements"
+    : "• ✨ Bug fixes and improvements";
   const endpoint = (
     process.env.THINKING_AZURE_ENDPOINT?.trim() ||
     DEFAULT_THINKING_AZURE_ENDPOINT
@@ -300,7 +311,9 @@ async function generateReleaseNotes(platform, version, commits) {
             {
               type: "input_text",
               text:
-                "You write concise mobile app release notes. Return only 3 to 6 bullet lines, no heading. Each bullet must start with an emoji, then a short user-facing phrase. Use at most 450 characters total. Omit chores, dependency updates, CI, documentation, and internal refactors. Never invent changes.",
+                "You write concise mobile app release notes. Return only 3 to 6 bullet lines, no heading. " +
+                (platform === "ios" ? "Use plain text without emoji. " : "Start each bullet with an emoji. ") +
+                "Use at most 450 characters total. Omit chores, dependency updates, CI, documentation, and internal refactors. Never invent changes.",
             },
           ],
         },
@@ -412,7 +425,7 @@ async function findAppStoreBuild(version) {
 }
 
 async function iosSubmitCommand(version, notesPath) {
-  const notes = readFileSync(notesPath, "utf8").trim();
+  const notes = appStoreWhatsNew(readFileSync(notesPath, "utf8"));
   if (!notes) throw new Error("Release notes are empty.");
   const versions = await appStoreVersions();
   const existing = versions.find(
@@ -539,4 +552,4 @@ if (isDirectExecution) {
   });
 }
 
-export { releaseVersion };
+export { appStoreWhatsNew, releaseVersion };

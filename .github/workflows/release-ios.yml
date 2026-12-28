@@ -3,41 +3,50 @@ name: iOS production submission
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published iOS release tag to resume
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-release-${{ github.event.release.tag_name }}
+  group: ios-release-${{ github.event.release.tag_name || inputs.release_tag }}
   cancel-in-progress: false
 
 jobs:
   submit:
     name: Prepare App Store Connect draft
-    if: startsWith(github.event.release.tag_name, 'ios-')
+    if: startsWith(github.event.release.tag_name || inputs.release_tag, 'ios-')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
     steps:
-      - name: Check out release tag
+      - name: Check out workflow source
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
       - name: Set up tooling
         uses: jdx/mise-action@v5
         with:
           install_args: node
       - name: Read release version
         id: release
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           version="$(node store/store-release.mjs release-version "$RELEASE_TAG")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Generate release notes
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
