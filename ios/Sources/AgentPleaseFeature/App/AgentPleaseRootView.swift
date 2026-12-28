@@ -206,12 +206,6 @@ public struct AgentPleaseRootView: View {
                 coordinator: liveConversationCoordinator,
                 initialContext: nil,
                 startOnAppear: true,
-                folderSharing: FolderSharingController {
-                    [machine] response in
-                    Task { @MainActor in
-                        machine.send(.toolResponseSubmitted(response))
-                    }
-                },
                 onDismiss: {
                     liveConversationCoordinator.send(.dismissed)
                     navigationMachine.send(.backRequested)
@@ -229,40 +223,30 @@ public struct AgentPleaseRootView: View {
                 coordinator: liveConversationCoordinator,
                 initialContext: context,
                 startOnAppear: true,
-                folderSharing: FolderSharingController {
-                    [machine] response in
-                    Task { @MainActor in
-                        machine.send(.toolResponseSubmitted(response))
-                    }
-                },
                 onDismiss: {
                     liveConversationCoordinator.send(.dismissed)
                     navigationMachine.send(.backRequested)
                 }
             )
         case let .conversationDetail(userID, conversation):
-            ConversationDetailScreen(
-                machine: ConversationHistoryMachine(
-                    userID: userID,
-                    state: .ready([conversation]),
-                    actors: .live(
+            if let store = storageController.activeStore {
+                ConversationDetailScreen(
+                    machine: ConversationHistoryMachine(
                         userID: userID,
-                        store:
-                            storageController.activeStore
-                            ?? ManagedConversationStore()
-                    )
-                ),
-                conversation: conversation,
-                onContinue: {
-                    openLiveConversation(
-                        userID: userID,
-                        continuation: conversation
-                    )
-                },
-                onDismiss: {
-                    navigationMachine.send(.backRequested)
-                }
-            )
+                        state: .ready([conversation]),
+                        actors: .live(userID: userID, store: store)
+                    ),
+                    conversation: conversation,
+                    onContinue: {
+                        openLiveConversation(userID: userID, continuation: conversation)
+                    },
+                    onDismiss: {
+                        navigationMachine.send(.backRequested)
+                    }
+                )
+            } else {
+                Text(storageController.errorMessage ?? "Loading conversations…")
+            }
         case let .billing(userID):
             BillingDestination(userID: userID)
         case let .deviceEnrollment(userID):
@@ -288,6 +272,8 @@ public struct AgentPleaseRootView: View {
                         tabNavigationStack(user: user) {
                             HomeScreen(
                                 machine: homeMachine,
+                                conversationStorage: storageController,
+                                isActive: navigationMachine.selectedTab == .home,
                                 onStartLiveConversation: { userID in
                                     openLiveConversation(userID: userID)
                                 },
@@ -318,24 +304,21 @@ public struct AgentPleaseRootView: View {
                         .tag(AppNavigationMachine.Tab.home)
 
                         tabNavigationStack(user: user) {
-                            ConversationHistoryTab(
-                                userID: user.id,
-                                isActive:
-                                    navigationMachine.selectedTab
-                                        == .conversations,
-                                ongoingConversationID:
-                                    liveConversationCoordinator
-                                        .ongoingConversationID,
-                                onOpenConversation: { conversation in
-                                    openConversation(
-                                        userID: user.id,
-                                        conversation: conversation
-                                    )
-                                },
-                                store:
-                                    storageController.activeStore
-                                    ?? ManagedConversationStore()
-                            )
+                            if let store = storageController.activeStore {
+                                ConversationHistoryTab(
+                                    userID: user.id,
+                                    isActive: navigationMachine.selectedTab == .conversations,
+                                    ongoingConversationID: liveConversationCoordinator.ongoingConversationID,
+                                    onOpenConversation: { conversation in
+                                        openConversation(userID: user.id, conversation: conversation)
+                                    },
+                                    store: store
+                                )
+                                .id(ObjectIdentifier(store))
+                            } else {
+                                Text(storageController.errorMessage ?? "Loading conversations…")
+                                    .navigationTitle("History")
+                            }
                         }
                         .tabItem {
                             Label(
@@ -496,7 +479,6 @@ private struct LiveConversationDestination: View {
     let coordinator: LiveConversationCoordinator
     let initialContext: String?
     let startOnAppear: Bool
-    let folderSharing: FolderSharingController
     let onDismiss: @MainActor () -> Void
 
     var body: some View {
@@ -504,7 +486,6 @@ private struct LiveConversationDestination: View {
             machine: machine,
             startOnAppear: startOnAppear,
             initialContext: initialContext,
-            folderSharing: folderSharing,
             onDismiss: onDismiss
         )
         .onAppear {
@@ -531,7 +512,6 @@ private struct ConversationHistoryTab: View {
     let isActive: Bool
     let ongoingConversationID: String?
     let onOpenConversation: @MainActor (SavedConversation) -> Void
-    let store: ConversationStore
 
     @State private var machine: ConversationHistoryMachine
 
@@ -548,7 +528,6 @@ private struct ConversationHistoryTab: View {
         self.isActive = isActive
         self.ongoingConversationID = ongoingConversationID
         self.onOpenConversation = onOpenConversation
-        self.store = store
         _machine = State(
             initialValue: ConversationHistoryMachine(
                 userID: userID,

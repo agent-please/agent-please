@@ -3,6 +3,86 @@ import XCTest
 
 @MainActor
 final class LiveStartupUITests: XCTestCase {
+    func testShareFolderPickerRunsRealFileTools() {
+        let app = XCUIApplication()
+        app.launchArguments.append("--shared-folder-ui-test")
+        app.launchEnvironment["AGENT_PLEASE_ARTIFACT_TEST_USER"] = UUID().uuidString
+        app.launch()
+
+        let start = app.buttons["Start live conversation"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 10))
+        app.buttons["Share a folder"].tap()
+        let browse = app.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 3) { browse.tap() }
+        let localFiles = app.staticTexts["On My iPhone"].firstMatch
+        if localFiles.waitForExistence(timeout: 3) { localFiles.tap() }
+        let fixtureFolder = app.cells["untitled folder, Folder"].firstMatch
+        if !fixtureFolder.exists {
+            app.buttons["TopOverflowBarButtonItem"].tap()
+            let newFolder = app.descendants(matching: .any).matching(identifier: "New Folder").firstMatch
+            XCTAssertTrue(newFolder.waitForExistence(timeout: 5), app.debugDescription)
+            newFolder.tap()
+            let done = app.buttons["Done"].firstMatch
+            if done.exists { done.tap() }
+        }
+        guard fixtureFolder.waitForExistence(timeout: 5), fixtureFolder.isHittable else {
+            XCTFail("The simulator Files fixture folder is unavailable.")
+            return
+        }
+        fixtureFolder.tap()
+        let open = app.buttons["Open"].firstMatch
+        guard open.waitForExistence(timeout: 5) else {
+            XCTFail(app.debugDescription)
+            return
+        }
+        open.tap()
+        XCTAssertTrue(app.staticTexts["Verified shared fixture"].waitForExistence(timeout: 10), app.debugDescription)
+
+        app.navigationBars["Live conversation"].buttons.firstMatch.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 5))
+        app.buttons["Read shared fixture again"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(
+            format: "label CONTAINS %@", "Verified shared fixture after reopening"
+        )).firstMatch.waitForExistence(timeout: 10))
+
+        app.buttons["End conversation"].tap()
+        app.buttons["Done"].tap()
+        start.tap()
+        XCTAssertTrue(app.buttons["Mute microphone"].waitForExistence(timeout: 5))
+        app.buttons["Read shared fixture again"].tap()
+        XCTAssertTrue(app.staticTexts["Previous share is unavailable"].waitForExistence(timeout: 10))
+    }
+
+    func testHomeAndHistoryReadTheRestoredWorkingFolder() {
+        let app = XCUIApplication()
+        app.launchArguments.append("--working-folder-history-test")
+        app.launchEnvironment["AGENT_PLEASE_ARTIFACT_TEST_USER"] = UUID().uuidString
+        app.launch()
+
+        let conversation = app.staticTexts["Conversation from the working folder"].firstMatch
+        XCTAssertTrue(conversation.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Your saved conversations will appear here."].exists)
+
+        app.buttons["See all"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(conversation.isHittable)
+
+        conversation.tap()
+        let detailHeader = app.navigationBars["Conversation from the working folder"]
+        XCTAssertTrue(detailHeader.waitForExistence(timeout: 5))
+        XCTAssertEqual(detailHeader.buttons.count, 1)
+        detailHeader.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["Recent conversations"].waitForExistence(timeout: 5))
+        XCTAssertTrue(conversation.isHittable)
+    }
+
     func testArtifactToolPromptsContextuallyAndCanDeclineOrCancelFolderPicker() {
         let app = XCUIApplication()
         app.launchArguments.append("--artifact-ui-test")

@@ -321,6 +321,7 @@ public actor FolderSharingMachine {
         case let .requestPermission(url):
             do {
                 let accessible = try await actors.requestPermission(url)
+                guard !Task.isCancelled, snapshot.pendingFolder == url else { return }
                 if accessible, let bookmark = actors.saveBookmark(url) {
                     let folder = SharedFolder(
                         id: "folder-\(UUID().uuidString)",
@@ -340,10 +341,12 @@ public actor FolderSharingMachine {
                     emit(.permissionCompleted(url, false))
                 }
             } catch {
+                guard !Task.isCancelled, snapshot.pendingFolder == url else { return }
                 emit(.permissionFailed(url, error.localizedDescription))
             }
         case let .executeTool(call, grants):
             let response = await actors.executeTool(call, grants)
+            guard !Task.isCancelled, snapshot.pendingToolCall == call else { return }
             if response["status"] as? String == "ok" {
                 emit(.toolCompleted(call))
             } else {

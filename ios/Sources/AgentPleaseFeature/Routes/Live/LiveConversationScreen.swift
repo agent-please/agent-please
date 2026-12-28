@@ -10,14 +10,13 @@ public struct LiveConversationScreen: View {
     private let startOnAppear: Bool
     private let initialContext: String?
     private let onDismiss: @MainActor () -> Void
-    private let providedFolderSharing: FolderSharingController?
 
     @State private var draft = ""
     @State private var screenCaptureMachine = ScreenCaptureMachine()
     @State private var cameraMachine = CameraCaptureMachine()
     @State private var feedbackMachine: FeedbackMachine
     @State private var searchMachine = SearchMachine()
-    @State private var folderSharing: FolderSharingController
+    private var folderSharing: FolderSharingController { machine.folderSharing }
     @State private var showsFolderPicker = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -25,13 +24,11 @@ public struct LiveConversationScreen: View {
         machine: LiveConversationMachine,
         startOnAppear: Bool = false,
         initialContext: String? = nil,
-        folderSharing: FolderSharingController? = nil,
         onDismiss: @escaping @MainActor () -> Void = {}
     ) {
         self.machine = machine
         self.startOnAppear = startOnAppear
         self.initialContext = initialContext
-        self.providedFolderSharing = folderSharing
         self.onDismiss = onDismiss
         let feedbackMachine = FeedbackMachine(
             userID: machine.userID
@@ -79,13 +76,6 @@ public struct LiveConversationScreen: View {
         _feedbackMachine = State(
             initialValue: feedbackMachine
         )
-        let folderSharing = folderSharing ?? FolderSharingController {
-            [machine] response in
-            Task { @MainActor in
-                machine.send(.toolResponseSubmitted(response))
-            }
-        }
-        _folderSharing = State(initialValue: folderSharing)
     }
 
     public var body: some View {
@@ -177,24 +167,6 @@ public struct LiveConversationScreen: View {
                     )
                 case SearchMachine.toolName:
                     search.send(.requested(call))
-                case "list_files", "read_file", "write_file",
-                     "create_directory", "delete_path":
-                    folderSharing.send(
-                        .toolCallReceived(
-                            FolderSharingMachine.ToolCall(
-                                name: call.name,
-                                callId: call.callId,
-                                contentId: call.contentId,
-                                shareId:
-                                    call.arguments["shareId"] as? String
-                                    ?? "",
-                                path:
-                                    call.arguments["path"] as? String,
-                                content:
-                                    call.arguments["content"] as? String
-                            )
-                        )
-                    )
                 default:
                     let payload: [String: Any] = [
                         "status": "error",
@@ -282,7 +254,6 @@ public struct LiveConversationScreen: View {
             case .idle, .ended, .failed:
                 screenCaptureMachine.send(.stopRequested)
                 cameraMachine.send(.stopRequested)
-                folderSharing.send(.conversationEnded)
             default:
                 break
             }
@@ -308,7 +279,6 @@ public struct LiveConversationScreen: View {
         .onDisappear {
             screenCaptureMachine.send(.stopRequested)
             cameraMachine.send(.stopRequested)
-            folderSharing.send(.conversationEnded)
         }
         .onChange(of: folderSharing.grants) { previous, current in
             for folder in current where !previous.contains(folder) {
@@ -1173,13 +1143,6 @@ public struct ConversationDetailScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { BrandTheme.pageBackground.ignoresSafeArea() }
         .navigationTitle(conversation.title)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Back") {
-                    onDismiss()
-                }
-            }
-        }
     }
 
 }

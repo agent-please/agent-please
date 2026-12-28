@@ -1,7 +1,14 @@
 import SwiftUI
 
 public struct HomeScreen: View {
+    private struct HistoryLoadIdentity: Equatable {
+        let userID: String
+        let storeIdentifier: ObjectIdentifier?
+        let isActive: Bool
+    }
     private let machine: HomeMachine
+    private let conversationStorage: ConversationStorageController?
+    private let isActive: Bool
     private let onStartLiveConversation: @MainActor (String) -> Void
     private let onShowAllConversations: @MainActor () -> Void
     private let onOpenConversation: @MainActor (
@@ -16,6 +23,8 @@ public struct HomeScreen: View {
 
     public init(
         machine: HomeMachine,
+        conversationStorage: ConversationStorageController? = nil,
+        isActive: Bool = true,
         onStartLiveConversation: @escaping @MainActor (String) -> Void = { _ in },
         onShowAllConversations: @escaping @MainActor () -> Void = {},
         onOpenConversation: @escaping @MainActor (
@@ -26,6 +35,8 @@ public struct HomeScreen: View {
         onOpenBilling: @escaping @MainActor (String) -> Void = { _ in }
     ) {
         self.machine = machine
+        self.conversationStorage = conversationStorage
+        self.isActive = isActive
         self.onStartLiveConversation = onStartLiveConversation
         self.onShowAllConversations = onShowAllConversations
         self.onOpenConversation = onOpenConversation
@@ -143,7 +154,9 @@ public struct HomeScreen: View {
     }
 
     private func signedInContent(_ user: PasskeyUser) -> some View {
-        VStack(spacing: 16) {
+        let store = conversationStorage?.activeStore
+        let storeIdentifier = store.map { ObjectIdentifier($0) }
+        return VStack(spacing: 16) {
             Text("Welcome, \(user.displayName)")
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
@@ -151,11 +164,10 @@ public struct HomeScreen: View {
 
             recentConversationsSection(user)
         }
-        .task(id: user.id) {
-            if historyMachine?.userID != user.id {
-                historyMachine = ConversationHistoryMachine(
-                    userID: user.id
-                )
+        .task(id: HistoryLoadIdentity(userID: user.id, storeIdentifier: storeIdentifier, isActive: isActive)) {
+            guard isActive else { return }
+            historyMachine = store.map {
+                ConversationHistoryMachine(userID: user.id, actors: .live(userID: user.id, store: $0))
             }
             historyMachine?.send(.appeared)
         }
@@ -187,7 +199,13 @@ public struct HomeScreen: View {
                 .font(.subheadline)
             }
 
-            switch historyMachine?.state {
+            switch conversationStorage?.activeStore == nil ? nil : historyMachine?.state {
+            case .none where conversationStorage?.activeStore == nil:
+                if let message = conversationStorage?.errorMessage {
+                    Text(message).font(.footnote).foregroundStyle(BrandTheme.secondaryText)
+                } else if conversationStorage != nil {
+                    ProgressView("Loading conversations…")
+                }
             case .none, .some(.loading):
                 ProgressView()
                     .frame(maxWidth: .infinity)

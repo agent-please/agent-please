@@ -1797,6 +1797,9 @@ public final class LiveConversationMachine {
 
     private let actors: Actors
     private let conversationStorage: ConversationStorageController?
+    @ObservationIgnored private(set) lazy var folderSharing = FolderSharingController { [weak self] response in
+        Task { @MainActor in self?.send(.toolResponseSubmitted(response)) }
+    }
     #if os(iOS)
     private let liveActivityCoordinator = LiveActivityCoordinator()
     #endif
@@ -1874,6 +1877,9 @@ public final class LiveConversationMachine {
             isTerminal = true
         default:
             isTerminal = false
+        }
+        if isTerminal {
+            folderSharing.send(.conversationEnded)
         }
         if let currentSession,
            !currentSession.transcripts.isEmpty,
@@ -3167,6 +3173,16 @@ public final class LiveConversationMachine {
                         }
                     }
                 )))
+            } else if ["list_files", "read_file", "write_file", "create_directory", "delete_path"].contains(call.name) {
+                let arguments = call.arguments
+                folderSharing.send(.toolCallReceived(.init(
+                    name: call.name,
+                    callId: call.callId,
+                    contentId: call.contentId,
+                    shareId: arguments["shareId"] as? String ?? "",
+                    path: arguments["path"] as? String,
+                    content: arguments["content"] as? String
+                )))
             } else {
                 onToolCall?(call)
             }
@@ -4317,7 +4333,7 @@ public nonisolated struct SavedConversation: Codable, Equatable, Hashable, Ident
     }
 }
 
-public protocol ConversationStore: Sendable {
+public protocol ConversationStore: Actor {
     func list(userID: String) async throws -> [SavedConversation]
     func load(
         userID: String,
@@ -5019,10 +5035,12 @@ public final class ConversationHistoryMachine {
             loadTask = Task { [weak self, actors] in
                 do {
                     let conversations = try await actors.list()
+                    guard !Task.isCancelled else { return }
                     self?.send(
                         .conversationsLoaded(conversations)
                     )
                 } catch {
+                    guard !Task.isCancelled else { return }
                     self?.send(
                         .loadFailed(error.localizedDescription)
                     )
