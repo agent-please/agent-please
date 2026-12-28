@@ -31,7 +31,9 @@ jobs:
       - name: Check web
         run: mise run --skip-tools agent-please-web-checks
       - name: Check release tooling
-        run: node --test store/store-release.test.mjs
+        run: |
+          ruby store/android-production-draft.test.rb
+          node --test store/store-release.test.mjs
       - name: Check Durable Object
         run: mise run --skip-tools agent-please-durable-object-checks
 

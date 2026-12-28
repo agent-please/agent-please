@@ -39,6 +39,10 @@ jobs:
         uses: android-actions/setup-android@v4
       - name: Set up tooling
         uses: jdx/mise-action@v5
+      - name: Check release tooling
+        run: |
+          ruby store/android-production-draft.test.rb
+          node --test store/store-release.test.mjs
       - name: Generate release notes
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
