@@ -26,6 +26,7 @@ async function signIn(page: import('@playwright/test').Page) {
 test('storage settings starts in managed mode without a folder grant', async ({
   page
 }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
   await page.goto('/settings?section=conversations');
 
@@ -55,6 +56,28 @@ test('storage settings starts in managed mode without a folder grant', async ({
       page.getByRole('heading', { name: heading, exact: true })
     ).toBeVisible();
   }
+});
+
+test('narrow Settings opens categories without hiding them behind tabs', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await signIn(page);
+  await page.goto('/settings');
+  const navigation = page.getByRole('navigation', { name: 'Settings sections' });
+  await expect(navigation.getByRole('link')).toHaveText([
+    'Account', 'Conversations and files', 'Devices and session', 'Support and legal', 'Danger zone'
+  ]);
+  await expect(page.getByRole('textbox', { name: /Account name/ })).toBeHidden();
+  await navigation.getByRole('link', { name: 'Conversations and files' }).click();
+  await expect(page).toHaveURL(/section=conversations$/);
+  await expect(navigation).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Choose working folder' })).toBeVisible();
+  await page.goBack();
+  await expect(navigation).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Conversation storage' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Settings' }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(navigation).toBeVisible();
 });
 
 test('signs out from settings, not home', async ({ page }) => {

@@ -37,7 +37,6 @@ public struct AccountSettingsScreen: View {
 
     @State private var accountName: String
     @State private var showsHandoffImporter = false
-    @State private var selectedSection = SettingsSection.account
 
     public init(
         machine: AccountSettingsMachine,
@@ -78,18 +77,37 @@ public struct AccountSettingsScreen: View {
     }
 
     public var body: some View {
-        Form {
-            Section {
-                Picker("Settings section", selection: $selectedSection) {
-                    ForEach(SettingsSection.allCases, id: \.self) { section in
-                        if section != .danger || !isDeleted {
-                            Text(section.title).tag(section)
-                        }
-                    }
+        List {
+            ForEach(SettingsSection.allCases.filter { $0 != .danger || !isDeleted }, id: \.self) { section in
+                NavigationLink {
+                    sectionForm(section)
+                } label: {
+                    Text(section.title)
                 }
-                .pickerStyle(.menu)
             }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Settings")
+        .toolbar {
+            if showsDismissButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: onDismiss)
+                }
+            }
+        }
+        .onChange(of: machine.state) { _, state in
+            if case let .saved(user) = state {
+                accountName = user.name
+                onUserUpdated(user)
+            }
+            if case .deleted = state {
+                onAccountDeleted()
+            }
+        }
+    }
 
+    private func sectionForm(_ selectedSection: SettingsSection) -> some View {
+        Form {
             if selectedSection == .account {
                 Section {
                     Image("AgentPAccountSettings", bundle: .module)
@@ -312,8 +330,7 @@ public struct AccountSettingsScreen: View {
                 }
             }
         }
-        .id(selectedSection)
-        .navigationTitle("Settings")
+        .navigationTitle(selectedSection.title)
         .confirmationDialog(
             "Delete account?",
             isPresented: Binding(
@@ -342,23 +359,6 @@ public struct AccountSettingsScreen: View {
             Text(
                 "This permanently deletes your account and associated server data."
             )
-        }
-        .toolbar {
-            if showsDismissButton {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: onDismiss)
-                }
-            }
-        }
-        .onChange(of: machine.state) { _, state in
-            if case let .saved(user) = state {
-                accountName = user.name
-                onUserUpdated(user)
-            }
-            if case .deleted = state {
-                selectedSection = .account
-                onAccountDeleted()
-            }
         }
     }
 

@@ -31,7 +31,7 @@ Local release tooling: `mise run agent-please-release-notes`, `mise run agent-pl
 
 ## Settings information architecture
 
-Keep Settings consistent across web, iOS, and Android. Group controls in this order: Account, Conversations and files, Devices and session, Support and legal, then Danger zone. Keep destructive account actions in the final Danger zone group, use the platform-native section/card presentation, and preserve existing action labels and behavior when reorganizing. Each client should expose the same account, storage, handoff, device, session, support, and deletion actions. Each client shows one group at a time: web uses query-linked section navigation, iOS uses a native section picker, and Android uses Material primary tabs.
+Keep Settings consistent across web, iOS, and Android. Group controls in this order: Account, Conversations and files, Devices and session, Support and legal, then Danger zone. Keep destructive account actions in the final Danger zone group and preserve confirmation. Share the hierarchy and actions, not the widgets: use native category rows and Back navigation on phones, and semantic links on the web. Avoid hiding categories in a picker or squeezing them into a tab bar.
 
 ## App Store privacy declarations
 

@@ -71,7 +71,7 @@ final class LiveStartupUITests: XCTestCase {
         cancel.tap()
     }
 
-    func testSettingsSectionPickerShowsOneSectionAtATime() {
+    func testSettingsCategoriesOpenOneSectionAtATime() {
         let app = XCUIApplication()
         app.launchEnvironment["AGENT_PLEASE_STORAGE_TEST"] = "1"
         app.launch()
@@ -79,24 +79,27 @@ final class LiveStartupUITests: XCTestCase {
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
-        XCTAssertTrue(app.textFields["Account name"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["Account name"].exists)
         XCTAssertFalse(app.buttons["Link a device"].exists)
 
         selectSettingsSection(app, "Devices and session")
         XCTAssertTrue(app.buttons["Link a device"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["Account name"].exists)
+        app.navigationBars["Devices and session"].buttons.firstMatch.tap()
 
         selectSettingsSection(app, "Conversations and files")
         XCTAssertTrue(
             app.buttons["Choose working folder"].waitForExistence(timeout: 5)
         )
         XCTAssertFalse(app.buttons["Link a device"].exists)
+        app.navigationBars["Conversations and files"].buttons.firstMatch.tap()
 
         selectSettingsSection(app, "Support and legal")
         XCTAssertTrue(
             app.links["Privacy policy"].waitForExistence(timeout: 5)
         )
         XCTAssertFalse(app.buttons["Choose working folder"].exists)
+        app.navigationBars["Support and legal"].buttons.firstMatch.tap()
 
         selectSettingsSection(app, "Danger zone")
         XCTAssertTrue(
@@ -327,13 +330,10 @@ final class LiveStartupUITests: XCTestCase {
             )
         }
         app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(
-            app.textFields["Account name"].waitForExistence(timeout: 10),
-            "The settings tab did not show account settings"
-        )
         selectSettingsSection(app, "Devices and session")
         XCTAssertTrue(app.buttons["Link a device"].exists)
         XCTAssertTrue(app.buttons["Sign out"].exists)
+        app.navigationBars["Devices and session"].buttons.firstMatch.tap()
         let backButton = app.buttons["Back"]
         XCTAssertTrue(
             backButton.waitForExistence(timeout: 5),
@@ -385,11 +385,6 @@ final class LiveStartupUITests: XCTestCase {
         _ app: XCUIApplication,
         _ title: String
     ) {
-        let picker = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "Settings section")
-        ).firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        picker.tap()
         let option = app.buttons[title]
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         option.tap()

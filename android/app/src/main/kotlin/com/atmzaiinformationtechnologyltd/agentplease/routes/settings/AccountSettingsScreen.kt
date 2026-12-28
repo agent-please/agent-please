@@ -1,15 +1,22 @@
 package com.atmzaiinformationtechnologyltd.agentplease.routes.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,8 +26,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -208,26 +221,28 @@ fun AccountSettingsScreen(
         }
     }
 
-    var selectedSectionName by rememberSaveable {
-        mutableStateOf(SettingsSection.Account.name)
+    var selectedSection by rememberSaveable {
+        mutableStateOf<SettingsSection?>(null)
     }
     val visibleSections = SettingsSection.entries.filter { section ->
         section != SettingsSection.Danger ||
             state !is AccountSettingsMachine.State.Deleted
     }
-    val selectedSection = if (
-        state is AccountSettingsMachine.State.Deleted &&
-        selectedSectionName == SettingsSection.Danger.name
-    ) {
+    val displayedSection = if (state is AccountSettingsMachine.State.Deleted) {
         SettingsSection.Account
     } else {
-        visibleSections.firstOrNull { it.name == selectedSectionName }
-            ?: SettingsSection.Account
+        selectedSection
+    }
+    BackHandler(enabled = displayedSection != null) {
+        if (state is AccountSettingsMachine.State.Deleted) onBack() else selectedSection = null
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -235,35 +250,42 @@ fun AccountSettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
+            if (displayedSection != null) {
+                IconButton(onClick = {
+                    if (state is AccountSettingsMachine.State.Deleted) onBack() else selectedSection = null
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Settings")
+                }
+            }
             Text(
-                text = "Settings",
+                text = displayedSection?.title ?: "Settings",
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).semantics { heading() }
             )
-            TextButton(onClick = onBack) {
-                Text("Done")
+            if (displayedSection == null) {
+                TextButton(onClick = onBack) {
+                    Text("Done")
+                }
             }
         }
-        PrimaryTabRow(
-            selectedTabIndex = visibleSections.indexOf(selectedSection),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            visibleSections.forEach { section ->
-                Tab(
-                    selected = section == selectedSection,
-                    onClick = { selectedSectionName = section.name },
-                    text = { Text(section.tabTitle) }
-                )
-            }
-        }
-        key(selectedSection) {
+        key(displayedSection) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                when (selectedSection) {
+                when (displayedSection) {
+                    null -> Column {
+                        visibleSections.forEach { section ->
+                            ListItem(
+                                trailingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                },
+                                modifier = Modifier.clickable { selectedSection = section }
+                            ) { Text(section.title) }
+                        }
+                    }
                     SettingsSection.Account -> {
                         Image(
                             painter = painterResource(R.drawable.agent_p_account_settings),
@@ -655,12 +677,12 @@ fun AccountSettingsScreen(
     }
 }
 
-private enum class SettingsSection(val tabTitle: String) {
+private enum class SettingsSection(val title: String) {
     Account("Account"),
-    Conversations("Files"),
-    Devices("Devices"),
-    Support("Support"),
-    Danger("Danger")
+    Conversations("Conversations and files"),
+    Devices("Devices and session"),
+    Support("Support and legal"),
+    Danger("Danger zone")
 }
 
 @Composable

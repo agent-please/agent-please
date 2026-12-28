@@ -24,12 +24,9 @@
     'support',
     'danger'
   ] as const;
-  type SettingsSection = (typeof settingsSections)[number];
   const requestedSection = $derived.by(() => {
     const requested = page.url.searchParams.get('section');
-    return (
-      settingsSections.find((section) => section === requested) ?? 'account'
-    );
+    return settingsSections.find((section) => section === requested);
   });
   const { snapshot: sessionSnapshot, send: sendSession } = useMachine(homeSessionMachine, {
     input: untrack(() => ({ user: data.user }))
@@ -72,10 +69,11 @@
     $snapshot.context.localDataCleanupFailed
   );
   const activeSection = $derived(
-    $snapshot.matches('deleted') && requestedSection === 'danger'
+    $snapshot.matches('deleted')
       ? 'account'
-      : requestedSection
+      : requestedSection ?? 'account'
   );
+  const showsSection = $derived(requestedSection !== undefined || $snapshot.matches('deleted'));
 
   $effect(() => {
     if ($snapshot.matches('saved')) {
@@ -96,7 +94,7 @@
     <p>Manage your account, conversations, devices, and privacy.</p>
   </header>
 
-  <div class="settings-layout">
+  <div class="settings-layout" class:section-open={showsSection}>
     <nav class="settings-nav" aria-label="Settings sections">
       <a
         href="?section=account"
@@ -124,6 +122,9 @@
     </nav>
 
     <div class="settings-content">
+      {#if !$snapshot.matches('deleted')}
+        <a class="settings-back" href="/settings">Back to Settings</a>
+      {/if}
       {#if activeSection === 'account'}
   <section class="settings-group" aria-labelledby="account-group-heading">
     <div class="settings-group-header">
@@ -526,21 +527,17 @@
   }
 
   .settings-nav {
-    display: flex;
+    display: grid;
     gap: 0.5rem;
-    overflow-x: auto;
-    padding-bottom: 0.25rem;
   }
 
   .settings-nav a {
-    flex: 0 0 auto;
     padding: 0.7rem 0.9rem;
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: 0.75rem;
     color: var(--text-color);
     font-weight: 700;
     text-decoration: none;
-    white-space: nowrap;
   }
 
   .settings-nav a[aria-current='page'] {
@@ -563,6 +560,29 @@
     min-width: 0;
   }
 
+  .settings-back {
+    display: none;
+  }
+
+  @media (width < 48rem) {
+    .settings-layout:not(.section-open) .settings-content,
+    .section-open .settings-nav {
+      display: none;
+    }
+
+    .settings-nav a[aria-current='page'] {
+      border-color: var(--border-color);
+      background: transparent;
+      color: var(--text-color);
+    }
+
+    .settings-back {
+      display: inline-block;
+      margin-bottom: 1rem;
+      color: var(--accent-color);
+    }
+  }
+
   @media (min-width: 48rem) {
     .settings-layout {
       grid-template-columns: 15rem minmax(0, 1fr);
@@ -572,13 +592,6 @@
     .settings-nav {
       position: sticky;
       top: 1rem;
-      display: grid;
-      overflow: visible;
-      padding-bottom: 0;
-    }
-
-    .settings-nav a {
-      border-radius: 0.75rem;
     }
   }
 

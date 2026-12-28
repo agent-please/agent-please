@@ -82,6 +82,10 @@ The same-origin transition proxies at `src/routes/user/[userId]/transition/+serv
 
 `src/routes/.well-known/assetlinks.json/+server.ts` declares both Android application IDs for app links and passkeys: the release ID and the `.debug` suffix used by Android Studio. Keep both package names and their shared signing-certificate fingerprints aligned with the Android app; include the debug keystore, upload fingerprint, and every active Play App Signing fingerprint.
 
+On narrow screens, `/settings` shows the category list; a section link opens
+only its detail with a Back to Settings link. On wide screens, the same
+navigation stays alongside the detail, with Account shown by default.
+
 ## Build and runtime
 
 Sign out is exposed in Settings under Devices and session, not on Home.
