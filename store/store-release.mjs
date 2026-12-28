@@ -430,6 +430,7 @@ async function iosSubmitCommand(version, notesPath) {
       `App Store version ${version} is ${existing.attributes?.appStoreState} and cannot be edited.`
     );
   }
+  const build = await findAppStoreBuild(version);
   const source = versions
     .filter((candidate) => candidate.id !== existing?.id)
     .sort((left, right) =>
@@ -469,7 +470,6 @@ async function iosSubmitCommand(version, notesPath) {
     ) ?? sourceLocalizations[0];
   const locale = sourceLocalization?.attributes?.locale ?? "en-US";
   await ensureLocalization(versionId, locale, sourceLocalization, notes);
-  const build = await findAppStoreBuild(version);
   await appStoreRequest(`/v1/appStoreVersions/${versionId}/relationships/build`, {
     method: "PATCH",
     body: { data: { type: "builds", id: build.id } },
