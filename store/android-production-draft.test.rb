@@ -27,6 +27,23 @@ class FakePlayService
   end
 end
 
+class FakeCommitService
+  attr_reader :validated_edits, :committed_edits
+
+  def initialize
+    @validated_edits = []
+    @committed_edits = []
+  end
+
+  def validate_edit(package_name, edit_id)
+    @validated_edits << [package_name, edit_id]
+  end
+
+  def commit_edit(package_name, edit_id, **options)
+    @committed_edits << [package_name, edit_id, options]
+  end
+end
+
 def assert_equal(expected, actual)
   raise "Expected #{expected.inspect}, got #{actual.inspect}" unless expected == actual
 end
@@ -52,5 +69,23 @@ Dir.mktmpdir do |directory|
   assert_equal %w[proguard nativeCode],
     service.deobfuscation_uploads.map { |upload| upload[1] }
 end
+
+service = FakeCommitService.new
+committed = finalize_production_edit(
+  service, PACKAGE_NAME, "edit-id", "63", validate_only: true
+)
+assert_equal false, committed
+assert_equal [[PACKAGE_NAME, "edit-id"]], service.validated_edits
+assert_equal 0, service.committed_edits.length
+
+service = FakeCommitService.new
+committed = finalize_production_edit(
+  service, PACKAGE_NAME, "edit-id", "63", validate_only: false
+)
+assert_equal true, committed
+assert_equal 0, service.validated_edits.length
+assert_equal [
+  [PACKAGE_NAME, "edit-id", { changes_in_review_behavior: "ERROR_IF_IN_REVIEW" }]
+], service.committed_edits
 
 puts "Android production draft tests passed."

@@ -47,6 +47,22 @@ def upload_bundle_and_deobfuscation(
   bundle.version_code
 end
 
+def finalize_production_edit(service, package_name, edit_id, version, validate_only:)
+  if validate_only
+    service.validate_edit(package_name, edit_id)
+    puts "Validated Android production release for version #{version}."
+    return false
+  end
+
+  service.commit_edit(
+    package_name,
+    edit_id,
+    changes_in_review_behavior: "ERROR_IF_IN_REVIEW"
+  )
+  puts "Android production release #{version} was sent for review in Play Console."
+  true
+end
+
 def run_production_draft
   require "google/apis/androidpublisher_v3"
   require "googleauth"
@@ -103,18 +119,13 @@ def run_production_draft
         releases: retained_releases + [release]
       )
     )
-    if ENV["PLAY_VALIDATE_ONLY"] == "true"
-      service.validate_edit(PACKAGE_NAME, edit.id)
-      puts "Validated Android production draft for version #{version}."
-    else
-      service.commit_edit(
-        PACKAGE_NAME,
-        edit.id,
-        changes_not_sent_for_review: true
-      )
-      committed = true
-      puts "Android production draft #{version} is ready for review in Play Console."
-    end
+    committed = finalize_production_edit(
+      service,
+      PACKAGE_NAME,
+      edit.id,
+      version,
+      validate_only: ENV["PLAY_VALIDATE_ONLY"] == "true"
+    )
   rescue Google::Apis::Error => e
     warn e.body
     raise
