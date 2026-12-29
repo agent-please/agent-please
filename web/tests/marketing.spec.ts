@@ -47,6 +47,26 @@ test('the signed-out home page is the indexable product pitch', async ({
   });
 });
 
+test('the public homepage includes the PeerPush verification link without JavaScript', async ({
+  browser
+}) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto('/');
+    const badgeLink = page.getByRole('link', { name: 'Agent Please on PeerPush' });
+    await expect(badgeLink).toHaveAttribute('href', 'https://peerpush.com/p/agent-please');
+    await expect(badgeLink.getByRole('img')).toHaveAttribute(
+      'src',
+      'https://peerpush.com/p/agent-please/badge.png'
+    );
+
+    await page.goto('/privacy');
+    await expect(badgeLink).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the landing page tells the Agent P name story', async ({ page }) => {
   await page.goto('/');
 

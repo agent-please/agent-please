@@ -58,6 +58,19 @@
           <span>Agent Please</span>
         </a>
         <p>Courtesy is a superpower. Your agent should be on your side.</p>
+        {#if currentPath === '/'}
+          <a href="https://peerpush.com/p/agent-please" target="_blank" rel="noopener noreferrer">
+            <img
+              src="https://peerpush.com/p/agent-please/badge.png"
+              alt="Agent Please on PeerPush"
+              width="230"
+              height="65"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              style="max-width: 100%; height: auto;"
+            />
+          </a>
+        {/if}
       </div>
       <nav class="footer-nav" aria-label="Footer">
         <div>
