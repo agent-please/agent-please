@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
@@ -11,6 +12,9 @@ use uuid::Uuid;
 use crate::models::{
     LiveProvider, LiveSessionRequest, LiveSessionRequestedRequest, LiveTransport,
     UserTransitionRequest, UserTransitionResponse, live_session_requested_request,
+};
+use crate::routes::computer_use::computer_use_machine::{
+    ConfirmAction, Request as ComputerUseRequest,
 };
 use crate::routes::conversations::conversation_machine::{
     ConversationMessage, ConversationRecord, ConversationStorage,
@@ -71,6 +75,14 @@ pub enum VisualState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingComputerUseConfirmation {
+    pub id: String,
+    pub call_id: String,
+    pub goal: String,
+    pub risk: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveContext {
     pub run_id: String,
     pub conversation_id: String,
@@ -80,6 +92,7 @@ pub struct LiveContext {
     pub transcript: Vec<TranscriptMessage>,
     pub muted: bool,
     pub visual: VisualState,
+    pub computer_use_confirmation: Option<PendingComputerUseConfirmation>,
 }
 
 impl LiveContext {
@@ -93,6 +106,7 @@ impl LiveContext {
             transcript: Vec::new(),
             muted: false,
             visual: VisualState::Off,
+            computer_use_confirmation: None,
         }
     }
 
@@ -258,6 +272,21 @@ pub enum Event {
         call_id: String,
         result: Result<String, String>,
     },
+    ComputerUseCompleted {
+        run_id: String,
+        call_id: String,
+        result: Result<String, String>,
+    },
+    ComputerUseConfirmationRequested {
+        run_id: String,
+        confirmation: PendingComputerUseConfirmation,
+        responder: Sender<bool>,
+    },
+    ComputerUseConfirmationResolved {
+        run_id: String,
+        confirmation_id: String,
+        approved: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -306,6 +335,12 @@ pub enum Effect {
         call_id: String,
         query: String,
     },
+    RunComputerUse {
+        run_id: String,
+        call_id: String,
+        goal: String,
+        inputs: BTreeMap<String, String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,6 +355,8 @@ pub type StartAudioActor =
     dyn Fn(Sender<Event>, String) -> Result<AudioHandle, String> + Send + Sync;
 pub type StartVisualActor =
     dyn Fn(VisualKind, Sender<Event>, String) -> Result<VisualCaptureHandle, String> + Send + Sync;
+pub type RunComputerUseActor =
+    dyn Fn(String, BTreeMap<String, String>, ConfirmAction) -> Result<String, String> + Send + Sync;
 
 pub struct Actors {
     pub request_permission: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
@@ -330,11 +367,13 @@ pub struct Actors {
     pub save_conversation: Arc<dyn Fn(ConversationRecord) -> Result<(), String> + Send + Sync>,
     pub start_visual: Arc<StartVisualActor>,
     pub search: Arc<dyn Fn(String) -> Result<String, String> + Send + Sync>,
+    pub run_computer_use: Arc<RunComputerUseActor>,
 }
 
 impl Actors {
     pub fn live(api_base_url: String, store: Arc<std::sync::Mutex<ConversationStorage>>) -> Self {
         let search_base_url = api_base_url.clone();
+        let computer_use_base_url = api_base_url.clone();
         Self {
             request_permission: Arc::new(|| Ok(())),
             create_session: Arc::new(move |pending| create_relay_session(&api_base_url, &pending)),
@@ -348,6 +387,13 @@ impl Actors {
             }),
             start_visual: Arc::new(visual::start),
             search: Arc::new(move |query| native_search(&search_base_url, &query)),
+            run_computer_use: Arc::new(move |goal, inputs, confirm| {
+                let actors =
+                    crate::routes::computer_use::live_actors(computer_use_base_url.clone())?;
+                let mut request = ComputerUseRequest::new(goal);
+                request.inputs = inputs.into_iter().collect();
+                crate::routes::computer_use::run(request, &actors, confirm)
+            }),
         }
     }
 }
@@ -404,6 +450,7 @@ pub struct LiveMachine {
     connection: Option<ConnectionHandle>,
     audio: Option<AudioHandle>,
     visual: Option<VisualCaptureHandle>,
+    computer_use_confirmations: HashMap<String, Sender<bool>>,
 }
 
 impl LiveMachine {
@@ -417,6 +464,7 @@ impl LiveMachine {
             connection: None,
             audio: None,
             visual: None,
+            computer_use_confirmations: HashMap::new(),
         }
     }
 
@@ -793,6 +841,76 @@ impl LiveMachine {
                 State::Listening { context }
                 | State::Thinking { context }
                 | State::Speaking { context },
+                Event::ComputerUseCompleted {
+                    run_id,
+                    call_id,
+                    result,
+                },
+            ) if run_id == &context.run_id => {
+                let mut context = context.clone();
+                context.computer_use_confirmation = None;
+                let next_state = match state {
+                    State::Listening { .. } => State::Listening { context },
+                    State::Thinking { .. } => State::Thinking { context },
+                    State::Speaking { .. } => State::Speaking { context },
+                    _ => state.clone(),
+                };
+                let response_json = match result {
+                    Ok(message) => json!({ "status": "ok", "result": message }).to_string(),
+                    Err(message) => json!({
+                        "status": "error",
+                        "error": message,
+                    })
+                    .to_string(),
+                };
+                Transition {
+                    state: next_state,
+                    effects: vec![Effect::SendToolResponse {
+                        name: "computer_use".to_string(),
+                        call_id: call_id.clone(),
+                        response_json,
+                    }],
+                }
+            }
+            (
+                State::Thinking { context },
+                Event::ComputerUseConfirmationRequested {
+                    run_id,
+                    confirmation,
+                    ..
+                },
+            ) if run_id == &context.run_id => {
+                let mut context = context.clone();
+                context.computer_use_confirmation = Some(confirmation.clone());
+                Transition {
+                    state: State::Thinking { context },
+                    effects: Vec::new(),
+                }
+            }
+            (
+                State::Thinking { context },
+                Event::ComputerUseConfirmationResolved {
+                    run_id,
+                    confirmation_id,
+                    ..
+                },
+            ) if run_id == &context.run_id
+                && context
+                    .computer_use_confirmation
+                    .as_ref()
+                    .is_some_and(|confirmation| &confirmation.id == confirmation_id) =>
+            {
+                let mut context = context.clone();
+                context.computer_use_confirmation = None;
+                Transition {
+                    state: State::Thinking { context },
+                    effects: Vec::new(),
+                }
+            }
+            (
+                State::Listening { context }
+                | State::Thinking { context }
+                | State::Speaking { context },
                 Event::EndRequested,
             ) => Transition {
                 state: State::Ended {
@@ -832,6 +950,31 @@ impl LiveMachine {
             }
             event => event,
         };
+        match &event {
+            Event::ComputerUseConfirmationRequested {
+                confirmation,
+                responder,
+                ..
+            } => {
+                self.computer_use_confirmations
+                    .insert(confirmation.id.clone(), responder.clone());
+            }
+            Event::ComputerUseConfirmationResolved {
+                confirmation_id,
+                approved,
+                ..
+            } => {
+                if let Some(responder) = self.computer_use_confirmations.remove(confirmation_id) {
+                    let _ = responder.send(*approved);
+                }
+            }
+            Event::EndRequested => {
+                for (_, responder) in self.computer_use_confirmations.drain() {
+                    let _ = responder.send(false);
+                }
+            }
+            _ => {}
+        }
         let run_id = event_run_id(&event);
         if let Some(run_id) = &run_id
             && self.current_run_id().as_ref() == Some(run_id)
@@ -995,6 +1138,41 @@ impl LiveMachine {
                     });
                 });
             }
+            Effect::RunComputerUse {
+                run_id,
+                call_id,
+                goal,
+                inputs,
+            } => {
+                let run_computer_use = Arc::clone(&self.actors.run_computer_use);
+                let computer_use_sender = sender.clone();
+                thread::spawn(move || {
+                    let confirmation_sender = computer_use_sender.clone();
+                    let confirmation_run_id = run_id.clone();
+                    let confirmation_call_id = call_id.clone();
+                    let confirm: ConfirmAction = Arc::new(move |risk, goal| {
+                        let (responder, receiver) = std::sync::mpsc::channel();
+                        let confirmation = PendingComputerUseConfirmation {
+                            id: Uuid::new_v4().to_string(),
+                            call_id: confirmation_call_id.clone(),
+                            goal,
+                            risk: risk.label().to_string(),
+                        };
+                        let _ = confirmation_sender.send(Event::ComputerUseConfirmationRequested {
+                            run_id: confirmation_run_id.clone(),
+                            confirmation,
+                            responder,
+                        });
+                        receiver.recv().unwrap_or(false)
+                    });
+                    let result = run_computer_use(goal, inputs, confirm);
+                    let _ = computer_use_sender.send(Event::ComputerUseCompleted {
+                        run_id,
+                        call_id,
+                        result,
+                    });
+                });
+            }
         }
     }
 }
@@ -1047,7 +1225,10 @@ fn event_run_id(event: &Event) -> Option<String> {
         | Event::AudioFailed { run_id, .. }
         | Event::VisualCaptureStarted { run_id, .. }
         | Event::VisualFrameCaptured { run_id, .. }
-        | Event::SearchCompleted { run_id, .. } => Some(run_id.clone()),
+        | Event::SearchCompleted { run_id, .. }
+        | Event::ComputerUseCompleted { run_id, .. }
+        | Event::ComputerUseConfirmationRequested { run_id, .. }
+        | Event::ComputerUseConfirmationResolved { run_id, .. } => Some(run_id.clone()),
         _ => None,
     }
 }
@@ -1193,6 +1374,51 @@ fn relay_frame_transition(state: &State, context: &LiveContext, data: &[u8]) -> 
                             run_id: context.run_id.clone(),
                             call_id,
                             query,
+                        }],
+                    }
+                }
+            } else if name == "computer_use" {
+                let arguments = value.get("arguments");
+                let goal = arguments
+                    .and_then(|arguments| arguments.get("goal"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let inputs = arguments
+                    .and_then(|arguments| arguments.get("inputs"))
+                    .and_then(Value::as_object)
+                    .map(|inputs| {
+                        inputs
+                            .iter()
+                            .filter_map(|(key, value)| {
+                                value.as_str().map(|value| (key.clone(), value.to_string()))
+                            })
+                            .collect::<BTreeMap<_, _>>()
+                    })
+                    .unwrap_or_default();
+                if goal.trim().is_empty() {
+                    Transition {
+                        state: state.clone(),
+                        effects: vec![Effect::SendToolResponse {
+                            name: name.to_string(),
+                            call_id,
+                            response_json: json!({
+                                "status": "error",
+                                "error": "computer_use requires a non-empty goal.",
+                            })
+                            .to_string(),
+                        }],
+                    }
+                } else {
+                    Transition {
+                        state: State::Thinking {
+                            context: context.clone(),
+                        },
+                        effects: vec![Effect::RunComputerUse {
+                            run_id: context.run_id.clone(),
+                            call_id,
+                            goal,
+                            inputs,
                         }],
                     }
                 }
@@ -1364,8 +1590,24 @@ mod relay {
             runtime.block_on(async move {
                 use futures_util::{SinkExt, StreamExt};
                 use tokio_tungstenite::tungstenite::Message;
+                use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+                use tokio_tungstenite::tungstenite::http::HeaderValue;
 
-                let connection = tokio_tungstenite::connect_async(&url).await;
+                let mut request = match url.into_client_request() {
+                    Ok(request) => request,
+                    Err(error) => {
+                        let _ = reader_sender.send(Event::TransportFailed {
+                            run_id: reader_run_id.clone(),
+                            message: format!("Couldn't build the live relay request: {error}"),
+                        });
+                        return;
+                    }
+                };
+                request.headers_mut().insert(
+                    "x-agent-please-live-capabilities",
+                    HeaderValue::from_static("computer_use"),
+                );
+                let connection = tokio_tungstenite::connect_async(request).await;
                 let (socket, _) = match connection {
                     Ok(connection) => connection,
                     Err(error) => {

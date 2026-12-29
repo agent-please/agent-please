@@ -115,6 +115,32 @@ fn live_controls(
         }
     });
     ui.add_space(8.0);
+    if let Some(confirmation) = &context.computer_use_confirmation {
+        ui.label(format!(
+            "Allow the {} action while working on: {}?",
+            confirmation.risk, confirmation.goal
+        ));
+        ui.horizontal(|ui| {
+            if ui.button("Allow").clicked() {
+                machine.send(
+                    super::live_machine::Event::ComputerUseConfirmationResolved {
+                        run_id: context.run_id.clone(),
+                        confirmation_id: confirmation.id.clone(),
+                        approved: true,
+                    },
+                );
+            }
+            if ui.button("Deny").clicked() {
+                machine.send(
+                    super::live_machine::Event::ComputerUseConfirmationResolved {
+                        run_id: context.run_id.clone(),
+                        confirmation_id: confirmation.id.clone(),
+                        approved: false,
+                    },
+                );
+            }
+        });
+    }
     transcript(ui, context);
     ui.add_space(12.0);
     ui.separator();

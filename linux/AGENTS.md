@@ -25,6 +25,13 @@ Follow the same route/feature-folder convention as the other clients:
   PKCE, loopback callback, keyring-backed session, and effect actors.
 - `routes/auth/auth_screen.rs` renders auth state and sends typed events. It
   does not own persistence, the browser callback, or session exchange.
+- `routes/computer_use/` owns the accessibility-first desktop-control runtime.
+  `computer_use_machine.rs` is the portable observe/decide/act/verify state
+  machine, decision client, and runtime; `linux_computer_use.rs` is the
+  Linux-only AT-SPI, enigo, XScreenSaver, and screenshot actor. The live relay
+  advertises `computer_use`, routes tool calls through the machine, and surfaces
+  risky-action confirmations in the live UI. The native actor is compiled only
+  on Linux, while the machine and runtime tests run on every host.
 - `shared/transport.rs` reads the stored desktop session and performs generated
   user-transition requests. `shared/updates/update_machine.rs` owns the
   user-initiated update lifecycle, manifest verification, download, and
