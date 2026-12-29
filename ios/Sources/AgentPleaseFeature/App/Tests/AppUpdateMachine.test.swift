@@ -15,6 +15,22 @@ struct AppUpdateMachineTests {
         #expect(transition.effect == .checkForUpdate)
     }
 
+    @Test(arguments: [AppUpdateMachine.State.upToDate, .failed(message: "offline")])
+    func foregroundingRechecksAfterAnOldResultOrFailure(state: AppUpdateMachine.State) {
+        let transition = AppUpdateMachine.transition(from: state, on: .foregrounded)
+
+        #expect(transition.state == .checking)
+        #expect(transition.effect == .checkForUpdate)
+    }
+
+    @Test(arguments: [AppUpdateMachine.State.checking, .available(latestVersion: 66), .dismissed])
+    func foregroundingDoesNotDuplicateACheckOrAlert(state: AppUpdateMachine.State) {
+        let transition = AppUpdateMachine.transition(from: state, on: .foregrounded)
+
+        #expect(transition.state == state)
+        #expect(transition.effect == nil)
+    }
+
     @Test
     func newerStoreVersionShowsTheNudge() {
         let transition = AppUpdateMachine.transition(

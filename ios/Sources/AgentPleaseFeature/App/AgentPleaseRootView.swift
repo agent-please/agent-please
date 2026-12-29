@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 public struct AgentPleaseRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var authMachine: AuthMachine
     @State private var homeMachine: HomeMachine?
     @State private var navigationMachine: AppNavigationMachine
@@ -390,6 +391,11 @@ public struct AgentPleaseRootView: View {
         .task {
             appUpdateMachine.send(.appeared)
             await storageController.sendAndSettle(.appeared)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                appUpdateMachine.send(.foregrounded)
+            }
         }
         .onChange(of: authMachine.state) { _, state in
             if case let .authenticated(user) = state {

@@ -148,6 +148,7 @@ Xcode's Issue Navigator must be empty of project warnings and errors; fix deprec
 - `mise run agent-please-ios-app-test` runs the XCUITest target on the booted
   simulator. It grants microphone permission and runs the audio regression test
   and simulator-Face-ID passkey sign-in. Both flows complete without a human.
+- The iOS update nudge uses Apple's [numeric App Store ID lookup](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/LookupExamples.html) in both Debug and Release. It checks on launch and rechecks on [scene activation](https://developer.apple.com/documentation/swiftui/scenephase) after a failed or up-to-date result. Unified logs under `ai.agentplease` / `AppUpdate` show the lookup result and when the alert is requested. To test the real lookup on the simulator, run `AppUpdateUITests/testLiveAppStoreLookupShowsRecommendedUpdate` with `TEST_RUNNER_AGENT_PLEASE_LIVE_UPDATE_EXPECTED_VERSION` set to the currently published integer version and `MARKETING_VERSION` set to an older version. The live test is skipped by default.
 - **Real-device permission prompts (Preference):** When a physical-iPhone test
   is blocked by a system permission prompt, use Computer Use to tap the prompt
   on the mirrored device in Device Hub rather than asking the operator to

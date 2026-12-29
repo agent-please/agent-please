@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -20,6 +21,7 @@ public final class AppUpdateMachine {
 
     public nonisolated enum Event: Sendable {
         case appeared
+        case foregrounded
         case checkSucceeded(latestVersion: Int, currentVersion: Int)
         case checkFailed(String)
         case updateRequested
@@ -59,6 +61,7 @@ public final class AppUpdateMachine {
     private let currentVersion: Int
     private let actors: Actors
     private var task: Task<Void, Never>?
+    private let logger = Logger(subsystem: "ai.agentplease", category: "AppUpdate")
 
     public init(
         currentVersion: Int,
@@ -90,7 +93,8 @@ public final class AppUpdateMachine {
         on event: Event
     ) -> Transition {
         switch (state, event) {
-        case (.idle, .appeared):
+        case (.idle, .appeared), (.idle, .foregrounded),
+             (.upToDate, .foregrounded), (.failed, .foregrounded):
             Transition(state: .checking, effect: .checkForUpdate)
         case let (.checking, .checkSucceeded(latestVersion, currentVersion)):
             Transition(
@@ -118,13 +122,19 @@ public final class AppUpdateMachine {
             switch effect {
             case .checkForUpdate:
                 do {
+                    let latestVersion = try await actors.checkForUpdate()
+                    logger.notice("App Store lookup: installed version \(self.currentVersion, privacy: .public), store version \(latestVersion, privacy: .public)")
                     send(.checkSucceeded(
-                        latestVersion: try await actors.checkForUpdate(),
+                        latestVersion: latestVersion,
                         currentVersion: currentVersion
                     ))
+                    if case .available = state {
+                        logger.notice("Requesting the update alert")
+                    }
                 } catch is CancellationError {
                     return
                 } catch {
+                    logger.error("App Store lookup failed: \(error.localizedDescription, privacy: .public)")
                     send(.checkFailed(error.localizedDescription))
                 }
             case .openAppStore:
@@ -152,11 +162,7 @@ extension AppUpdateMachine.Actors {
                     string: "https://itunes.apple.com/lookup"
                 )
                 components?.queryItems = [
-                    URLQueryItem(
-                        name: "bundleId",
-                        value: Bundle.main.bundleIdentifier
-                            ?? "com.atmzaiinformationtechnologyltd.agentpleaseios"
-                    ),
+                    URLQueryItem(name: "id", value: appStoreIdentifier),
                     URLQueryItem(name: "country", value: "us")
                 ]
                 guard let url = components?.url else {
