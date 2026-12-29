@@ -424,8 +424,8 @@ async function findAppStoreBuild(version) {
   throw new Error(`Timed out waiting for App Store build ${version} to process.`);
 }
 
-async function iosSubmitCommand(version, notesPath) {
-  const notes = appStoreWhatsNew(readFileSync(notesPath, "utf8"));
+async function iosSubmitCommand(version, releaseNotes) {
+  const notes = appStoreWhatsNew(releaseNotes);
   if (!notes) throw new Error("Release notes are empty.");
   const versions = await appStoreVersions();
   const existing = versions.find(
@@ -461,7 +461,7 @@ async function iosSubmitCommand(version, notesPath) {
           attributes: {
             platform: "IOS",
             versionString: version,
-            releaseType: "MANUAL",
+            releaseType: "AFTER_APPROVAL",
             copyright:
               source?.attributes?.copyright ||
               `${new Date().getUTCFullYear()} ATMZ AI`,
@@ -473,6 +473,17 @@ async function iosSubmitCommand(version, notesPath) {
       },
     });
     versionId = created.data.id;
+  } else if (existing.attributes?.releaseType !== "AFTER_APPROVAL") {
+    await appStoreRequest(`/v1/appStoreVersions/${versionId}`, {
+      method: "PATCH",
+      body: {
+        data: {
+          type: "appStoreVersions",
+          id: versionId,
+          attributes: { releaseType: "AFTER_APPROVAL" },
+        },
+      },
+    });
   }
   const sourceLocalizations = source
     ? await appStoreLocalizations(source.id)
@@ -533,7 +544,7 @@ async function main() {
     if (!version || !notesPath) {
       throw new Error("ios-submit requires a version and release-notes file.");
     }
-    await iosSubmitCommand(version, notesPath);
+    await iosSubmitCommand(version, readFileSync(notesPath, "utf8"));
     return;
   }
   throw new Error(
@@ -552,4 +563,4 @@ if (isDirectExecution) {
   });
 }
 
-export { appStoreWhatsNew, releaseVersion };
+export { appStoreWhatsNew, iosSubmitCommand, releaseVersion };
