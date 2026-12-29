@@ -29,6 +29,7 @@ dependencies = [
  "directories",
  "ed25519-dalek",
  "futures-util",
+ "hmac",
  "image",
  "keyring",
  "nokhwa",

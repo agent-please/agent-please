@@ -33,8 +33,10 @@ Follow the same route/feature-folder convention as the other clients:
 - `routes/computer_use/` owns the accessibility-first desktop-control runtime.
   `computer_use_machine.rs` is the portable observe/decide/act/verify state
   machine, decision client, and runtime; `windows_computer_use.rs` is the
-  Windows-only UI Automation, SendInput, and screenshot actor. The live relay
-  advertises `computer_use`, routes tool calls through the machine, and surfaces
+  Windows-only UI Automation, SendInput, and screenshot actor. `vision.rs`
+  creates a direct vision-session provider connection for accessibility-poor
+  screens and parses screenshot actions. The live relay advertises
+  `computer_use`, routes tool calls through the machine, and surfaces
   risky-action confirmations in the live UI. The native actor is compiled only
   on Windows, while the machine and runtime tests run on every host.
 - `shared/transport.rs` reads the stored desktop session and performs generated

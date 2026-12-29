@@ -16,6 +16,7 @@ ed25519-dalek = "3.0"
 eframe = "0.38"
 egui = "0.38"
 futures-util = "0.3"
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 keyring = { version = "4.2", features = ["v1"] }
 nokhwa = { version = "0.10", features = ["input-native"] }
@@ -37,9 +38,8 @@ webbrowser = "1.2"
 xcap = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14", features = ["remote_desktop", "screencast", "screenshot"] }
 atspi = { version = "0.29", features = ["zbus"] }
-enigo = "0.6"
-x11rb = { version = "0.13", features = ["screensaver"] }
 
 [dev-dependencies]
 tempfile = "3.27"

@@ -133,6 +133,16 @@ export const azureMachine = setup({
             }
           ]
         : [];
+      const feedbackTools = input.options.capabilities?.includes('computer_use')
+        ? []
+        : [
+            {
+              type: 'function',
+              name: FEEDBACK_TOOL_NAME,
+              description: FEEDBACK_TOOL_DESCRIPTION,
+              parameters: FEEDBACK_TOOL_PARAMETERS
+            }
+          ];
       const session: Record<string, unknown> = {
         model: deployment,
         delegation: { type: 'client' },
@@ -142,12 +152,7 @@ export const azureMachine = setup({
           }
         },
         tools: [
-          {
-            type: 'function',
-            name: FEEDBACK_TOOL_NAME,
-            description: FEEDBACK_TOOL_DESCRIPTION,
-            parameters: FEEDBACK_TOOL_PARAMETERS
-          },
+          ...feedbackTools,
           {
             type: 'function',
             name: SEARCH_TOOL_NAME,

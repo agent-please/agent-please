@@ -1,6 +1,7 @@
 pub mod computer_use_machine;
 #[cfg(target_os = "linux")]
 pub mod linux_computer_use;
+pub mod vision;
 #[cfg(target_os = "linux")]
 pub use linux_computer_use::live_actors;
 

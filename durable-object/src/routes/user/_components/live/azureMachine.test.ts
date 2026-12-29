@@ -112,6 +112,44 @@ describe('Azure GPT Live sessions', () => {
     expect((error as LiveProviderError).retryable).toBe(true);
   });
 
+  test('omits feedback when computer use is available', async () => {
+    const environment = testEnvironment({
+      LIVE_AZURE_ENDPOINT: 'https://azure.example.com/',
+      LIVE_AZURE_API_KEY: 'azure-key',
+      LIVE_SYSTEM_INSTRUCTIONS: 'Be helpful.'
+    });
+    const { factory } = createFakeWebSocketFactory();
+    let capturedInit: RequestInit | undefined;
+    const fetchImpl = async (
+      _input: RequestInfo | URL,
+      init?: RequestInit
+    ): Promise<Response> => {
+      capturedInit = init;
+      return jsonResponse({
+        id: 'session-123',
+        transport: { sdp: 'answer-sdp' }
+      });
+    };
+
+    await createAzureLiveSession(environment, 'offer-sdp', {
+      fetchImpl,
+      webSocketFactory: factory,
+      capabilities: ['computer_use']
+    });
+
+    const requestBody = JSON.parse(String(capturedInit?.body)) as {
+      session: { tools: { name: string }[] };
+    };
+    expect(
+      requestBody.session.tools.some(
+        (tool) => tool.name === 'submit_feedback'
+      )
+    ).toBe(false);
+    expect(
+      requestBody.session.tools.some((tool) => tool.name === 'computer_use')
+    ).toBe(true);
+  });
+
   test('creates a WebRTC session, attaches the sideband, and closes it', async () => {
     const environment = testEnvironment({
       LIVE_AZURE_ENDPOINT: 'https://azure.example.com/',

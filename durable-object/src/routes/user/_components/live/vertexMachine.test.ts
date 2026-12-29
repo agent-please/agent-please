@@ -630,6 +630,9 @@ describe('Vertex protocol mapping', () => {
       description: COMPUTER_USE_TOOL_DESCRIPTION,
       parameters: COMPUTER_USE_TOOL_PARAMETERS
     });
+    expect(
+      declarations.some((tool) => tool.name === FEEDBACK_TOOL_NAME)
+    ).toBe(false);
 
     const withoutComputerUse = buildVertexSetup({
       projectId: 'project',

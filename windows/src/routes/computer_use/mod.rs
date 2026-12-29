@@ -1,4 +1,5 @@
 pub mod computer_use_machine;
+pub mod vision;
 #[cfg(target_os = "windows")]
 pub mod windows_computer_use;
 #[cfg(target_os = "windows")]

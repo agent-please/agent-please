@@ -24,18 +24,22 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BSTR, HSTRING, w};
 
 use super::computer_use_machine::{
-    Action, Actors, AppIdentity, Element, Observation, Rect, decide,
+    Action, Actors, AppIdentity, Element, Observation, Rect, decide_with_vision,
 };
+use super::vision::VisionClient;
 
 pub fn live_actors(api_base_url: String) -> Result<Actors, String> {
     let decision_base_url = api_base_url.clone();
+    let vision = Arc::new(VisionClient::new(api_base_url));
+    let decision_vision = Arc::clone(&vision);
     Ok(Actors {
         observe: Arc::new(|target_process_name, include_screenshot| {
             observe(target_process_name, include_screenshot)
         }),
         decide: Arc::new(move |request, observation, step, last_action| {
-            decide(
+            decide_with_vision(
                 &decision_base_url,
+                Some(decision_vision.as_ref()),
                 &request,
                 &observation,
                 step,
@@ -132,7 +136,7 @@ fn observe(
         .ok()
         .map(|title| title.to_string())
         .filter(|title| !title.is_empty());
-    let screenshot_jpeg = if include_screenshot {
+    let screenshot = if include_screenshot {
         capture_screenshot()
     } else {
         None
@@ -142,7 +146,10 @@ fn observe(
         window_title,
         focused_element_id,
         elements,
-        screenshot_jpeg,
+        screenshot_jpeg: screenshot.as_ref().map(|screenshot| screenshot.0.clone()),
+        screenshot_size: screenshot
+            .as_ref()
+            .map(|screenshot| (screenshot.1, screenshot.2)),
     })
 }
 
@@ -471,16 +478,18 @@ fn last_input_tick() -> u32 {
     }
 }
 
-fn capture_screenshot() -> Option<Vec<u8>> {
+fn capture_screenshot() -> Option<(Vec<u8>, u32, u32)> {
     let monitor = xcap::Monitor::all()
         .ok()?
         .into_iter()
         .find(|monitor| monitor.is_primary().unwrap_or(false))
         .or_else(|| xcap::Monitor::all().ok()?.into_iter().next())?;
     let image = monitor.capture_image().ok()?;
+    let width = image.width();
+    let height = image.height();
     let mut cursor = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(image)
         .write_to(&mut cursor, image::ImageFormat::Jpeg)
         .ok()?;
-    Some(cursor.into_inner())
+    Some((cursor.into_inner(), width, height))
 }

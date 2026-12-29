@@ -49,7 +49,9 @@ is not the chosen baseline for this new app.
   a live confirmation dialog, and physical input in the controlled app stops
   the run. The DEBUG screen is a test harness only. The live agent exposes a
   `computer_use` tool only when the relay connection advertises the
-  `computer_use` capability.
+  `computer_use` capability. That capability also suppresses `submit_feedback`;
+  the agent opens GitHub in the browser and guides the user through an issue
+  instead.
 - `Sources/AgentPleaseMacFeature/Shared/` — macOS-local transport, theme, and
   persistence. Do not move code here from iOS.
 - `Shared/Transport/DesktopAPIClient.swift` — generated OpenAPI client with a

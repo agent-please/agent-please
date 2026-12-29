@@ -48,6 +48,7 @@ fn observation(elements: Vec<Element>) -> Observation {
         focused_element_id: None,
         elements,
         screenshot_jpeg: None,
+        screenshot_size: None,
     }
 }
 
@@ -223,6 +224,19 @@ fn accessibility_poor_screens_request_one_vision_observation() {
             target_process_name: None,
             include_screenshot: true,
         }]
+    );
+}
+
+#[test]
+fn vision_click_choices_use_the_screenshot_dimensions() {
+    let mut observation = observation(Vec::new());
+    observation.screenshot_size = Some((2000, 1000));
+    assert_eq!(
+        decision_for_choice("click:500,250", &request(), &observation),
+        Decision::Act(Action::ClickPoint {
+            x: 1000.0,
+            y: 250.0,
+        })
     );
 }
 

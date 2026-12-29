@@ -641,6 +641,16 @@ export const vertexMachine = setup({
             }
           ]
         : [];
+      const feedbackTools = options.capabilities?.includes('computer_use')
+        ? []
+        : [
+            {
+              name: FEEDBACK_TOOL_NAME,
+              description: FEEDBACK_TOOL_DESCRIPTION,
+              parameters: FEEDBACK_TOOL_PARAMETERS,
+              behavior: 'BLOCKING'
+            }
+          ];
       const setup: Record<string, unknown> = {
         model: `projects/${options.projectId}/locations/${options.location}/publishers/google/models/${options.model}`,
         generationConfig: {
@@ -659,12 +669,7 @@ export const vertexMachine = setup({
         tools: [
           {
             functionDeclarations: [
-              {
-                name: FEEDBACK_TOOL_NAME,
-                description: FEEDBACK_TOOL_DESCRIPTION,
-                parameters: FEEDBACK_TOOL_PARAMETERS,
-                behavior: 'BLOCKING'
-              },
+              ...feedbackTools,
               {
                 name: SEARCH_TOOL_NAME,
                 description: SEARCH_TOOL_DESCRIPTION,

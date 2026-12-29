@@ -1,6 +1,14 @@
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use ashpd::desktop::remote_desktop::{
+    Axis as PortalAxis, DeviceType, KeyState, NotifyKeyboardKeysymOptions,
+    NotifyPointerAxisDiscreteOptions, NotifyPointerButtonOptions,
+    NotifyPointerMotionAbsoluteOptions, RemoteDesktop, SelectDevicesOptions,
+};
+use ashpd::desktop::screencast::{Screencast, SelectSourcesOptions, SourceType};
+use ashpd::desktop::screenshot::Screenshot;
+use ashpd::desktop::{PersistMode, Session};
 use atspi::proxy::accessible::AccessibleProxy;
 use atspi::proxy::action::ActionProxy;
 use atspi::proxy::application::ApplicationProxy;
@@ -9,21 +17,35 @@ use atspi::proxy::editable_text::EditableTextProxy;
 use atspi::proxy::value::ValueProxy;
 use atspi::zbus::Connection;
 use atspi::{AccessibilityConnection, CoordType, Interface, ObjectRefOwned, State};
-use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 
 use super::computer_use_machine::{
-    Action, Actors, AppIdentity, Element, Observation, Rect, decide,
+    Action, Actors, AppIdentity, Element, Observation, Rect, decide_with_vision,
 };
+use super::vision::VisionClient;
+
+struct PortalSession {
+    remote_desktop: RemoteDesktop,
+    session: Session<RemoteDesktop>,
+    _screencast: Screencast,
+    stream_id: u32,
+    stream_position: (i32, i32),
+    stream_size: (i32, i32),
+}
+
+static PORTAL_SESSION: Mutex<Option<PortalSession>> = Mutex::new(None);
 
 pub fn live_actors(api_base_url: String) -> Result<Actors, String> {
     let decision_base_url = api_base_url.clone();
+    let vision = Arc::new(VisionClient::new(api_base_url));
+    let decision_vision = Arc::clone(&vision);
     Ok(Actors {
         observe: Arc::new(|target_process_name, include_screenshot| {
             observe(target_process_name, include_screenshot)
         }),
         decide: Arc::new(move |request, observation, step, last_action| {
-            decide(
+            decide_with_vision(
                 &decision_base_url,
+                Some(decision_vision.as_ref()),
                 &request,
                 &observation,
                 step,
@@ -42,7 +64,7 @@ pub fn live_actors(api_base_url: String) -> Result<Actors, String> {
                 .show()
                 == rfd::MessageDialogResult::Ok
         }),
-        last_input_tick: Arc::new(last_input_tick),
+        last_input_tick: Arc::new(|| 0),
     })
 }
 
@@ -63,8 +85,78 @@ fn block_on<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, Str
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("Couldn't start the AT-SPI runtime: {error}"))?
+        .map_err(|error| format!("Couldn't start the desktop runtime: {error}"))?
         .block_on(future)
+}
+
+async fn create_portal_session() -> Result<PortalSession, String> {
+    let remote_desktop = RemoteDesktop::new()
+        .await
+        .map_err(|error| format!("Couldn't connect to the remote desktop portal: {error}"))?;
+    let screencast = Screencast::new()
+        .await
+        .map_err(|error| format!("Couldn't connect to the screencast portal: {error}"))?;
+    let session = remote_desktop
+        .create_session(Default::default())
+        .await
+        .map_err(|error| format!("Couldn't create a desktop session: {error}"))?;
+    remote_desktop
+        .select_devices(
+            &session,
+            SelectDevicesOptions::default().set_devices(DeviceType::KEYBOARD | DeviceType::POINTER),
+        )
+        .await
+        .map_err(|error| format!("Couldn't request desktop input access: {error}"))?;
+    screencast
+        .select_sources(
+            &session,
+            SelectSourcesOptions::default()
+                .set_sources(SourceType::MONITOR)
+                .set_multiple(false)
+                .set_persist_mode(PersistMode::DoNot),
+        )
+        .await
+        .map_err(|error| format!("Couldn't request screen access: {error}"))?;
+    let response = remote_desktop
+        .start(&session, None, Default::default())
+        .await
+        .map_err(|error| format!("Couldn't start the desktop session: {error}"))?
+        .response()
+        .map_err(|error| format!("Desktop access was not granted: {error}"))?;
+    let stream = response
+        .streams()
+        .first()
+        .ok_or_else(|| "The desktop session did not provide a screen.".to_string())?;
+    Ok(PortalSession {
+        remote_desktop,
+        session,
+        _screencast: screencast,
+        stream_id: stream.pipe_wire_node_id(),
+        stream_position: stream.position().unwrap_or((0, 0)),
+        stream_size: stream.size().unwrap_or((1920, 1080)),
+    })
+}
+
+async fn with_portal_session<T>(
+    action: impl for<'a> FnOnce(
+        &'a PortalSession,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, String>> + 'a>>,
+) -> Result<T, String> {
+    {
+        let mut session = PORTAL_SESSION
+            .lock()
+            .map_err(|_| "The desktop session is unavailable.".to_string())?;
+        if session.is_none() {
+            *session = Some(create_portal_session().await?);
+        }
+    }
+    let session = PORTAL_SESSION
+        .lock()
+        .map_err(|_| "The desktop session is unavailable.".to_string())?;
+    let session = session
+        .as_ref()
+        .ok_or_else(|| "The desktop session is unavailable.".to_string())?;
+    action(session).await
 }
 
 async fn accessible_proxy<'a>(
@@ -331,8 +423,8 @@ async fn observe_async(
         Ok(proxy) => proxy.name().await.ok().filter(|name| !name.is_empty()),
         Err(_) => None,
     };
-    let screenshot_jpeg = if include_screenshot {
-        capture_screenshot()
+    let screenshot = if include_screenshot {
+        capture_screenshot().await
     } else {
         None
     };
@@ -341,7 +433,10 @@ async fn observe_async(
         window_title,
         focused_element_id,
         elements,
-        screenshot_jpeg,
+        screenshot_jpeg: screenshot.as_ref().map(|screenshot| screenshot.0.clone()),
+        screenshot_size: screenshot
+            .as_ref()
+            .map(|screenshot| (screenshot.1, screenshot.2)),
     })
 }
 
@@ -406,24 +501,16 @@ async fn perform_async(action: Action) -> Result<(), String> {
                     .await
                     .map_err(|error| format!("The control could not be invoked: {error}"))?;
             } else {
-                let proxy = accessible_proxy(connection.connection(), &node).await?;
-                let state = proxy.get_state().await.ok();
-                if state.is_some_and(|state| state.contains(State::Focused)) {
-                    let mut enigo = input_controller()?;
-                    enigo
-                        .key(Key::Return, Direction::Click)
-                        .map_err(|error| format!("The control could not be pressed: {error}"))?;
-                } else {
-                    let component = component_proxy(connection.connection(), &node).await?;
-                    let (x, y, width, height) = component
-                        .get_extents(CoordType::Screen)
-                        .await
-                        .map_err(|error| format!("The control has no bounds: {error}"))?;
-                    click(
-                        x as f64 + width as f64 / 2.0,
-                        y as f64 + height as f64 / 2.0,
-                    )?;
-                }
+                let component = component_proxy(connection.connection(), &node).await?;
+                let (x, y, width, height) = component
+                    .get_extents(CoordType::Screen)
+                    .await
+                    .map_err(|error| format!("The control has no bounds: {error}"))?;
+                click(
+                    x as f64 + width as f64 / 2.0,
+                    y as f64 + height as f64 / 2.0,
+                )
+                .await?;
             }
         }
         Action::SetValue { element_id, value } => {
@@ -444,14 +531,10 @@ async fn perform_async(action: Action) -> Result<(), String> {
                     .map_err(|error| format!("The value could not be set: {error}"))?;
             }
         }
-        Action::TypeText(text) => {
-            input_controller()?
-                .text(&text)
-                .map_err(|error| format!("The text could not be entered: {error}"))?;
-        }
-        Action::Key { key, modifiers } => press_key(&key, &modifiers)?,
-        Action::Scroll { direction, amount } => scroll(&direction, amount)?,
-        Action::ClickPoint { x, y } => click(x, y)?,
+        Action::TypeText(text) => type_text(&text).await?,
+        Action::Key { key, modifiers } => press_key(&key, &modifiers).await?,
+        Action::Scroll { direction, amount } => scroll(&direction, amount).await?,
+        Action::ClickPoint { x, y } => click(x, y).await?,
         Action::Finish(_) | Action::NeedsInput(_) | Action::Escalate(_) => {}
         Action::OpenApplication { .. } | Action::OpenUrl { .. } => {}
     }
@@ -462,102 +545,183 @@ fn perform(action: Action) -> Result<(), String> {
     block_on(perform_async(action))
 }
 
-fn input_controller() -> Result<Enigo, String> {
-    Enigo::new(&Settings::default())
-        .map_err(|error| format!("Couldn't control the desktop: {error}"))
+async fn click(x: f64, y: f64) -> Result<(), String> {
+    with_portal_session(|session| {
+        Box::pin(async move {
+            let x = (x - session.stream_position.0 as f64).clamp(0.0, session.stream_size.0 as f64);
+            let y = (y - session.stream_position.1 as f64).clamp(0.0, session.stream_size.1 as f64);
+            session
+                .remote_desktop
+                .notify_pointer_motion_absolute(
+                    &session.session,
+                    session.stream_id,
+                    x,
+                    y,
+                    NotifyPointerMotionAbsoluteOptions::default(),
+                )
+                .await
+                .map_err(|error| format!("The pointer could not move: {error}"))?;
+            session
+                .remote_desktop
+                .notify_pointer_button(
+                    &session.session,
+                    0x110,
+                    KeyState::Pressed,
+                    NotifyPointerButtonOptions::default(),
+                )
+                .await
+                .map_err(|error| format!("The click could not be performed: {error}"))?;
+            session
+                .remote_desktop
+                .notify_pointer_button(
+                    &session.session,
+                    0x110,
+                    KeyState::Released,
+                    NotifyPointerButtonOptions::default(),
+                )
+                .await
+                .map_err(|error| format!("The click could not be performed: {error}"))?;
+            Ok(())
+        })
+    })
+    .await
 }
 
-fn click(x: f64, y: f64) -> Result<(), String> {
-    let mut enigo = input_controller()?;
-    enigo
-        .move_mouse(x as i32, y as i32, Coordinate::Abs)
-        .map_err(|error| format!("The pointer could not move: {error}"))?;
-    enigo
-        .button(Button::Left, Direction::Click)
-        .map_err(|error| format!("The click could not be performed: {error}"))?;
+async fn tap_keysym(session: &PortalSession, keysym: i32) -> Result<(), String> {
+    session
+        .remote_desktop
+        .notify_keyboard_keysym(
+            &session.session,
+            keysym,
+            KeyState::Pressed,
+            NotifyKeyboardKeysymOptions::default(),
+        )
+        .await
+        .map_err(|error| format!("The key could not be pressed: {error}"))?;
+    session
+        .remote_desktop
+        .notify_keyboard_keysym(
+            &session.session,
+            keysym,
+            KeyState::Released,
+            NotifyKeyboardKeysymOptions::default(),
+        )
+        .await
+        .map_err(|error| format!("The key could not be released: {error}"))?;
     Ok(())
 }
 
-fn press_key(key: &str, modifiers: &[String]) -> Result<(), String> {
+async fn press_key(key: &str, modifiers: &[String]) -> Result<(), String> {
     let key = match key.to_lowercase().as_str() {
-        "return" | "enter" => Key::Return,
-        "tab" => Key::Tab,
-        "space" => Key::Space,
-        "escape" | "esc" => Key::Escape,
-        "delete" | "backspace" => Key::Backspace,
-        "up" => Key::UpArrow,
-        "down" => Key::DownArrow,
-        "left" => Key::LeftArrow,
-        "right" => Key::RightArrow,
+        "return" | "enter" => 0xff0d,
+        "tab" => 0xff09,
+        "space" => 0x20,
+        "escape" | "esc" => 0xff1b,
+        "delete" | "backspace" => 0xff08,
+        "up" => 0xff52,
+        "down" => 0xff54,
+        "left" => 0xff51,
+        "right" => 0xff53,
         _ => return Err("The key is not supported.".to_string()),
     };
     let modifier_keys = modifiers
         .iter()
         .filter_map(|modifier| match modifier.to_lowercase().as_str() {
-            "control" | "ctrl" => Some(Key::Control),
-            "shift" => Some(Key::Shift),
-            "option" | "alt" => Some(Key::Alt),
-            "command" | "meta" | "super" => Some(Key::Meta),
+            "control" | "ctrl" => Some(0xffe3),
+            "shift" => Some(0xffe1),
+            "option" | "alt" => Some(0xffe9),
+            "command" | "meta" | "super" => Some(0xffeb),
             _ => None,
         })
         .collect::<Vec<_>>();
-    let mut enigo = input_controller()?;
-    for modifier in &modifier_keys {
-        enigo
-            .key(*modifier, Direction::Press)
-            .map_err(|error| format!("The key could not be pressed: {error}"))?;
-    }
-    enigo
-        .key(key, Direction::Click)
-        .map_err(|error| format!("The key could not be pressed: {error}"))?;
-    for modifier in modifier_keys.iter().rev() {
-        enigo
-            .key(*modifier, Direction::Release)
-            .map_err(|error| format!("The key could not be released: {error}"))?;
-    }
-    Ok(())
+    with_portal_session(|session| {
+        Box::pin(async move {
+            for modifier in &modifier_keys {
+                session
+                    .remote_desktop
+                    .notify_keyboard_keysym(
+                        &session.session,
+                        *modifier,
+                        KeyState::Pressed,
+                        NotifyKeyboardKeysymOptions::default(),
+                    )
+                    .await
+                    .map_err(|error| format!("The key could not be pressed: {error}"))?;
+            }
+            tap_keysym(session, key).await?;
+            for modifier in modifier_keys.iter().rev() {
+                session
+                    .remote_desktop
+                    .notify_keyboard_keysym(
+                        &session.session,
+                        *modifier,
+                        KeyState::Released,
+                        NotifyKeyboardKeysymOptions::default(),
+                    )
+                    .await
+                    .map_err(|error| format!("The key could not be released: {error}"))?;
+            }
+            Ok(())
+        })
+    })
+    .await
 }
 
-fn scroll(direction: &str, amount: i32) -> Result<(), String> {
-    let (length, axis) = match direction.to_lowercase().as_str() {
-        "up" => (-amount, Axis::Vertical),
-        "down" => (amount, Axis::Vertical),
-        "left" => (-amount, Axis::Horizontal),
-        "right" => (amount, Axis::Horizontal),
-        _ => (amount, Axis::Vertical),
+async fn type_text(text: &str) -> Result<(), String> {
+    let text = text.to_string();
+    with_portal_session(|session| {
+        Box::pin(async move {
+            for character in text.chars() {
+                let codepoint = character as u32;
+                let keysym = if codepoint <= 0xff {
+                    codepoint as i32
+                } else {
+                    (0x0100_0000 | codepoint) as i32
+                };
+                tap_keysym(session, keysym).await?;
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
+async fn scroll(direction: &str, amount: i32) -> Result<(), String> {
+    let (axis, steps) = match direction.to_lowercase().as_str() {
+        "up" => (PortalAxis::Vertical, amount),
+        "down" => (PortalAxis::Vertical, -amount),
+        "left" => (PortalAxis::Horizontal, amount),
+        "right" => (PortalAxis::Horizontal, -amount),
+        _ => (PortalAxis::Vertical, -amount),
     };
-    input_controller()?
-        .scroll(length, axis)
-        .map_err(|error| format!("The view could not be scrolled: {error}"))?;
-    Ok(())
+    with_portal_session(|session| {
+        Box::pin(async move {
+            session
+                .remote_desktop
+                .notify_pointer_axis_discrete(
+                    &session.session,
+                    axis,
+                    steps,
+                    NotifyPointerAxisDiscreteOptions::default(),
+                )
+                .await
+                .map_err(|error| format!("The view could not be scrolled: {error}"))?;
+            Ok(())
+        })
+    })
+    .await
 }
 
-fn last_input_tick() -> u32 {
-    use x11rb::connection::Connection as _;
-    use x11rb::protocol::screensaver::ConnectionExt as _;
-
-    let Ok((connection, screen_number)) = x11rb::connect(None) else {
-        return 0;
-    };
-    let root = connection.setup().roots[screen_number].root;
-    connection
-        .screensaver_query_info(root)
-        .ok()
-        .and_then(|cookie| cookie.reply().ok())
-        .map(|reply| reply.ms_since_user_input)
-        .unwrap_or(0)
-}
-
-fn capture_screenshot() -> Option<Vec<u8>> {
-    let monitor = xcap::Monitor::all()
-        .ok()?
-        .into_iter()
-        .find(|monitor| monitor.is_primary().unwrap_or(false))
-        .or_else(|| xcap::Monitor::all().ok()?.into_iter().next())?;
-    let image = monitor.capture_image().ok()?;
+async fn capture_screenshot() -> Option<(Vec<u8>, u32, u32)> {
+    let request = Screenshot::request().interactive(false).send().await.ok()?;
+    let screenshot = request.response().ok()?;
+    let uri = screenshot.uri().to_string();
+    let path = url::Url::parse(&uri).ok()?.to_file_path().ok()?;
+    let bytes = std::fs::read(path).ok()?;
+    let image = image::load_from_memory(&bytes).ok()?;
+    let width = image.width();
+    let height = image.height();
     let mut cursor = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(image)
-        .write_to(&mut cursor, image::ImageFormat::Jpeg)
-        .ok()?;
-    Some(cursor.into_inner())
+    image.write_to(&mut cursor, image::ImageFormat::Jpeg).ok()?;
+    Some((cursor.into_inner(), width, height))
 }

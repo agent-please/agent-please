@@ -28,10 +28,13 @@ Follow the same route/feature-folder convention as the other clients:
 - `routes/computer_use/` owns the accessibility-first desktop-control runtime.
   `computer_use_machine.rs` is the portable observe/decide/act/verify state
   machine, decision client, and runtime; `linux_computer_use.rs` is the
-  Linux-only AT-SPI, enigo, XScreenSaver, and screenshot actor. The live relay
-  advertises `computer_use`, routes tool calls through the machine, and surfaces
-  risky-action confirmations in the live UI. The native actor is compiled only
-  on Linux, while the machine and runtime tests run on every host.
+  Linux-only AT-SPI and XDG Desktop Portal actor. Input uses the RemoteDesktop
+  portal and screenshots use the Screenshot portal; there is no X11/XTest
+  fallback. `vision.rs` creates a direct vision-session provider connection for
+  accessibility-poor screens. The live relay advertises `computer_use`, routes
+  tool calls through the machine, and surfaces risky-action confirmations in
+  the live UI. The native actor is compiled only on Linux, while the machine
+  and runtime tests run on every host.
 - `shared/transport.rs` reads the stored desktop session and performs generated
   user-transition requests. `shared/updates/update_machine.rs` owns the
   user-initiated update lifecycle, manifest verification, download, and

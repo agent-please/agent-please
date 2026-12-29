@@ -45,6 +45,7 @@ pub struct Observation {
     pub focused_element_id: Option<String>,
     pub elements: Vec<Element>,
     pub screenshot_jpeg: Option<Vec<u8>>,
+    pub screenshot_size: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -893,6 +894,21 @@ pub fn decision_for_choice(choice: &str, request: &Request, observation: &Observ
             None => Decision::Escalate(format!("The decision model needs the {input_key} input.")),
         };
     }
+    if let Some(coordinates) = choice.strip_prefix("click:") {
+        let mut parts = coordinates.split(',');
+        let x = parts.next().and_then(|value| value.parse::<f64>().ok());
+        let y = parts.next().and_then(|value| value.parse::<f64>().ok());
+        if let (Some(x), Some(y)) = (x, y)
+            && (0.0..=1000.0).contains(&x)
+            && (0.0..=1000.0).contains(&y)
+        {
+            let (width, height) = observation.screenshot_size.unwrap_or((1440, 900));
+            return Decision::Act(Action::ClickPoint {
+                x: x / 1000.0 * width as f64,
+                y: y / 1000.0 * height as f64,
+            });
+        }
+    }
     let _ = observation;
     Decision::Escalate("The decision model returned an unknown action.".to_string())
 }
@@ -904,10 +920,33 @@ pub fn decide(
     step: usize,
     last_action: Option<Action>,
 ) -> Result<Decision, String> {
+    decide_with_vision(api_base_url, None, request, observation, step, last_action)
+}
+
+pub fn decide_with_vision(
+    api_base_url: &str,
+    vision: Option<&super::vision::VisionClient>,
+    request: &Request,
+    observation: &Observation,
+    step: usize,
+    last_action: Option<Action>,
+) -> Result<Decision, String> {
     if let Some(decision) = instant_decision(request, step, Some(observation)) {
         return Ok(decision);
     }
     let input_keys = request.inputs.keys().cloned().collect::<Vec<_>>();
+    let criteria = decision_criteria(observation, &input_keys);
+    let has_accessibility_actions = criteria
+        .keys()
+        .any(|choice| choice.starts_with("press:") || choice.starts_with("set:"));
+    if let Some(vision) = vision
+        && observation.screenshot_jpeg.is_some()
+        && (request.prefer_vision || !has_accessibility_actions)
+        && !observation.elements.iter().any(|element| element.is_secure)
+        && let Ok(decision) = vision.decide(request, observation, step, last_action.clone())
+    {
+        return Ok(decision);
+    }
     let criteria = decision_criteria(observation, &input_keys);
     let criteria = serde_json::to_value(criteria)
         .map_err(|error| format!("Couldn't encode decision criteria: {error}"))?;
