@@ -18,7 +18,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 keyring = { version = "4.2", features = ["v1"] }
 nokhwa = { version = "0.10", features = ["input-native"] }
 rfd = "0.18"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 scraper = "0.29"
 semver = "1.0"
 serde = { version = "1.0", features = ["derive"] }
