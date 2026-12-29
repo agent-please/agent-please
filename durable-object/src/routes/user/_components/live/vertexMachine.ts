@@ -20,6 +20,11 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
+import {
+  COMPUTER_USE_TOOL_DESCRIPTION,
+  COMPUTER_USE_TOOL_NAME,
+  COMPUTER_USE_TOOL_PARAMETERS
+} from '../computerUseTool.js';
 import { FILE_TOOL_DECLARATIONS } from '../fileTool.js';
 import {
   LiveProviderError,
@@ -95,6 +100,7 @@ export interface VertexSetupOptions {
   location: string;
   model: string;
   systemInstructions?: string;
+  capabilities?: ('computer_use')[];
 }
 
 export function buildVertexSetup(options: VertexSetupOptions): {
@@ -603,7 +609,11 @@ export const vertexMachine = setup({
               : undefined
           ]
             .filter((value): value is string => Boolean(value))
-            .join('\n\n')
+            .join('\n\n'),
+          capabilities:
+            context.operation.type === 'relay.attach'
+              ? context.operation.options.capabilities
+              : undefined
         };
       } else {
         return {};
@@ -621,6 +631,16 @@ export const vertexMachine = setup({
         };
       }
 
+      const computerUseTools = options.capabilities?.includes('computer_use')
+        ? [
+            {
+              name: COMPUTER_USE_TOOL_NAME,
+              description: COMPUTER_USE_TOOL_DESCRIPTION,
+              parameters: COMPUTER_USE_TOOL_PARAMETERS,
+              behavior: 'BLOCKING'
+            }
+          ]
+        : [];
       const setup: Record<string, unknown> = {
         model: `projects/${options.projectId}/locations/${options.location}/publishers/google/models/${options.model}`,
         generationConfig: {
@@ -651,6 +671,7 @@ export const vertexMachine = setup({
                 parameters: SEARCH_TOOL_PARAMETERS,
                 behavior: 'BLOCKING'
               },
+              ...computerUseTools,
               ...FILE_TOOL_DECLARATIONS.map((tool) => ({
                 name: tool.name,
                 description: tool.description,

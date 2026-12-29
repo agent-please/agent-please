@@ -16,6 +16,9 @@ public struct MacRootView: View {
     @State private var handoffController: HandoffController?
     @State private var liveController: LiveConversationController?
     @State private var enrollmentController: DeviceEnrollmentController?
+    #if DEBUG
+    @State private var computerUseController: ComputerUseController?
+    #endif
     @State private var featureError: String?
     private let authMachine: DesktopAuthMachine?
 
@@ -195,6 +198,12 @@ public struct MacRootView: View {
                 machine: agentMachine,
                 userID: user.id
             )
+        case .browsing(.computerUse):
+            if let computerUseController {
+                ComputerUseScreen(controller: computerUseController)
+            } else {
+                featureLoadingView(user: user)
+            }
         #endif
         }
     }
@@ -260,7 +269,7 @@ public struct MacRootView: View {
             )
             liveController = LiveConversationController(
                 machine: LiveConversationMachine(
-                    actors: .live(api: api, store: store)
+                    actors: .live(api: api, store: store, userID: user.id)
                 )
             )
             enrollmentController = DeviceEnrollmentController(
@@ -272,6 +281,16 @@ public struct MacRootView: View {
                     )
                 )
             )
+            #if DEBUG
+            computerUseController = ComputerUseController(
+                machine: ComputerUseMachine(
+                    actors: .live(
+                        api: api,
+                        userID: user.id
+                    )
+                )
+            )
+            #endif
         } catch {
             featureError = error.localizedDescription
         }
@@ -285,6 +304,9 @@ public struct MacRootView: View {
         handoffController = nil
         liveController = nil
         enrollmentController = nil
+        #if DEBUG
+        computerUseController = nil
+        #endif
         featureError = nil
     }
 

@@ -108,11 +108,28 @@ export type LiveTransport =
     }
   | { type: 'webrtc'; sdpAnswer: string };
 
+export type LiveCapability = 'computer_use';
+
+export const LIVE_CAPABILITIES: readonly LiveCapability[] = ['computer_use'];
+
+export function parseLiveCapabilities(
+  header: string | null
+): LiveCapability[] {
+  if (!header) return [];
+  return header
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value): value is LiveCapability =>
+      LIVE_CAPABILITIES.includes(value as LiveCapability)
+    );
+}
+
 export interface LiveProviderRuntimeOptions {
   fetchImpl?: LiveFetch;
   webSocketFactory?: LiveWebSocketFactory;
   now?: number | (() => number);
   systemInstructions?: string;
+  capabilities?: LiveCapability[];
 }
 
 export type LiveFetch = (

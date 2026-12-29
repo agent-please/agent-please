@@ -25,6 +25,11 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
+import {
+  COMPUTER_USE_TOOL_DESCRIPTION,
+  COMPUTER_USE_TOOL_NAME,
+  COMPUTER_USE_TOOL_PARAMETERS
+} from '../computerUseTool.js';
 import { FILE_TOOL_DECLARATIONS } from '../fileTool.js';
 export const DEFAULT_LIVE_AZURE_DEPLOYMENT = 'gpt-live-1.2';
 
@@ -118,6 +123,16 @@ export const azureMachine = setup({
         input.environment.LIVE_AZURE_DEPLOYMENT.trim().length > 0
           ? input.environment.LIVE_AZURE_DEPLOYMENT.trim()
           : DEFAULT_LIVE_AZURE_DEPLOYMENT;
+      const computerUseTools = input.options.capabilities?.includes('computer_use')
+        ? [
+            {
+              type: 'function',
+              name: COMPUTER_USE_TOOL_NAME,
+              description: COMPUTER_USE_TOOL_DESCRIPTION,
+              parameters: COMPUTER_USE_TOOL_PARAMETERS
+            }
+          ]
+        : [];
       const session: Record<string, unknown> = {
         model: deployment,
         delegation: { type: 'client' },
@@ -139,6 +154,7 @@ export const azureMachine = setup({
             description: SEARCH_TOOL_DESCRIPTION,
             parameters: SEARCH_TOOL_PARAMETERS
           },
+          ...computerUseTools,
           ...FILE_TOOL_DECLARATIONS.map((tool) => ({
             type: 'function',
             name: tool.name,

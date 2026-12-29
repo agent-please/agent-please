@@ -15,6 +15,8 @@ import type { Pairing } from '../../pairing/pairing.js';
 import type { WorkerEnvironment } from '../../../lib/types.js';
 import {
   LiveProviderError,
+  parseLiveCapabilities,
+  type LiveCapability,
   type LiveProvider,
   type LiveTransport
 } from './live/protocolMachine.js';
@@ -3272,6 +3274,7 @@ type UserFetchContext = {
   clientSocket: WebSocket | null;
   serverSocket: WebSocket | null;
   context: string;
+  capabilities: LiveCapability[];
   response: Response | null;
 };
 
@@ -3282,6 +3285,7 @@ const relayAttachment = fromPromise<
     serverSocket: WebSocket;
     user: PasskeyUser;
     context: string;
+    capabilities: LiveCapability[];
   }
 >(async ({ input }) => {
   try {
@@ -3289,7 +3293,10 @@ const relayAttachment = fromPromise<
       input.environment,
       input.serverSocket,
       input.user,
-      { systemInstructions: input.context }
+      {
+        systemInstructions: input.context,
+        capabilities: input.capabilities
+      }
     );
   } catch (error) {
     const liveError = error instanceof LiveProviderError ? error : null;
@@ -3385,6 +3392,9 @@ export const userFetchMachine = setup({
         return '';
       }
     })(),
+    capabilities: parseLiveCapabilities(
+      input.request.headers.get('x-agent-please-live-capabilities')
+    ),
     response: null
   }),
   initial: 'validating',
@@ -3537,7 +3547,8 @@ export const userFetchMachine = setup({
               environment: context.environment,
               serverSocket: context.serverSocket as WebSocket,
               user: context.user as PasskeyUser,
-              context: context.context
+              context: context.context,
+              capabilities: context.capabilities
             }
           }).start();
           relayActor.subscribe({

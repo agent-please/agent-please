@@ -12,6 +12,7 @@ public final class MacAppMachine {
         case linkDevice
         #if DEBUG
         case agent
+        case computerUse
         #endif
     }
 
@@ -64,6 +65,8 @@ extension MacAppMachine.Destination {
         #if DEBUG
         case .agent:
             "Agent"
+        case .computerUse:
+            "Computer Use"
         #endif
         }
     }
@@ -85,6 +88,8 @@ extension MacAppMachine.Destination {
         #if DEBUG
         case .agent:
             "sparkles"
+        case .computerUse:
+            "cursorarrow.click"
         #endif
         }
     }

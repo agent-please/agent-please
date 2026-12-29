@@ -119,6 +119,94 @@ func liveRelayAudioTranscriptAndEndDriveState() {
 }
 
 @Test
+func liveComputerUseToolCallRunsAndReturnsResult() {
+    let listening = LiveConversationMachine.State.listening(context())
+    let toolCall = LiveConversationMachine.transition(
+        from: listening,
+        on: .relayFrame(
+            runID: "run-1",
+            Data(
+                #"{"type":"tool_call","name":"computer_use","callId":"call-1","arguments":{"goal":"open Safari"}}"#
+                    .utf8
+            )
+        )
+    )
+    #expect(toolCall.state == .thinking(context()))
+    #expect(
+        toolCall.effects == [
+            .runComputerUse(
+                runID: "run-1",
+                callID: "call-1",
+                goal: "open Safari",
+                inputs: [:]
+            )
+        ]
+    )
+
+    let withInputs = LiveConversationMachine.transition(
+        from: listening,
+        on: .relayFrame(
+            runID: "run-1",
+            Data(
+                #"{"type":"tool_call","name":"computer_use","callId":"call-2","arguments":{"goal":"search","inputs":{"query":"swift"}}}"#
+                    .utf8
+            )
+        )
+    )
+    #expect(
+        withInputs.effects == [
+            .runComputerUse(
+                runID: "run-1",
+                callID: "call-2",
+                goal: "search",
+                inputs: ["query": "swift"]
+            )
+        ]
+    )
+
+    let completed = LiveConversationMachine.transition(
+        from: toolCall.state,
+        on: .computerUseCompleted(
+            runID: "run-1",
+            callID: "call-1",
+            .success("Opened Safari")
+        )
+    )
+    guard case let .sendToolResponse(name, callID, response) =
+        completed.effects.first
+    else {
+        Issue.record("Expected a tool response")
+        return
+    }
+    #expect(name == "computer_use")
+    #expect(callID == "call-1")
+    #expect(response.contains("Opened Safari"))
+}
+
+@Test
+func liveComputerUseRejectsAnEmptyGoal() {
+    let listening = LiveConversationMachine.State.listening(context())
+    let toolCall = LiveConversationMachine.transition(
+        from: listening,
+        on: .relayFrame(
+            runID: "run-1",
+            Data(
+                #"{"type":"tool_call","name":"computer_use","callId":"call-1","arguments":{}}"#
+                    .utf8
+            )
+        )
+    )
+    guard case let .sendToolResponse(name, _, response) =
+        toolCall.effects.first
+    else {
+        Issue.record("Expected an error tool response")
+        return
+    }
+    #expect(name == "computer_use")
+    #expect(response.contains("requires a non-empty goal"))
+}
+
+@Test
 func liveVisualFramesOnlySendWhileActive() {
     let listening = LiveConversationMachine.State.listening(context())
     let starting = LiveConversationMachine.transition(

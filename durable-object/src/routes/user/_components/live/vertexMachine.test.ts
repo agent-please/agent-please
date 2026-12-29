@@ -23,6 +23,11 @@ import {
   SEARCH_TOOL_NAME,
   SEARCH_TOOL_PARAMETERS
 } from '../searchTool.js';
+import {
+  COMPUTER_USE_TOOL_DESCRIPTION,
+  COMPUTER_USE_TOOL_NAME,
+  COMPUTER_USE_TOOL_PARAMETERS
+} from '../computerUseTool.js';
 import { FILE_TOOL_DECLARATIONS } from '../fileTool.js';
 
 function encodePcm16(samples: Int16Array): string {
@@ -604,6 +609,42 @@ describe('Vertex protocol mapping', () => {
         ]
       }
     ]);
+  });
+
+  test('adds computer use only when the client advertises the capability', () => {
+    const { setup } = buildVertexSetup({
+      projectId: 'project',
+      location: 'eu',
+      model: 'gemini-live',
+      capabilities: ['computer_use']
+    });
+    const declarations = (
+      setup.tools as {
+        functionDeclarations: { name: string }[];
+      }[]
+    )[0].functionDeclarations;
+    expect(
+      declarations.find((tool) => tool.name === COMPUTER_USE_TOOL_NAME)
+    ).toMatchObject({
+      name: COMPUTER_USE_TOOL_NAME,
+      description: COMPUTER_USE_TOOL_DESCRIPTION,
+      parameters: COMPUTER_USE_TOOL_PARAMETERS
+    });
+
+    const withoutComputerUse = buildVertexSetup({
+      projectId: 'project',
+      location: 'eu',
+      model: 'gemini-live'
+    });
+    expect(
+      (
+        withoutComputerUse.setup.tools as {
+          functionDeclarations: { name: string }[];
+        }[]
+      )[0].functionDeclarations.some(
+        (tool) => tool.name === COMPUTER_USE_TOOL_NAME
+      )
+    ).toBe(false);
   });
 
   test('parses bounded video frames and rejects unsupported payloads', () => {

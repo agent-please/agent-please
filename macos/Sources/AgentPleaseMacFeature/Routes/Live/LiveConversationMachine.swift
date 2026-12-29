@@ -225,6 +225,11 @@ public actor LiveConversationMachine {
             callID: String,
             Result<String, DesktopFeatureError>
         )
+        case computerUseCompleted(
+            runID: String,
+            callID: String,
+            Result<String, DesktopFeatureError>
+        )
     }
 
     public nonisolated enum Effect: Equatable, Sendable {
@@ -243,6 +248,12 @@ public actor LiveConversationMachine {
         case stopVisual
         case sendToolResponse(name: String, callID: String, responseJSON: String)
         case runSearch(runID: String, callID: String, query: String)
+        case runComputerUse(
+            runID: String,
+            callID: String,
+            goal: String,
+            inputs: [String: String]
+        )
     }
 
     public nonisolated struct Transition: Equatable, Sendable {
@@ -272,6 +283,8 @@ public actor LiveConversationMachine {
                 String
             ) async throws -> VisualCaptureHandle
         public var search: @Sendable (String) async throws -> String
+        public var runComputerUse:
+            @Sendable (String, [String: String]) async throws -> String
 
         public init(
             requestPermission: @escaping @Sendable () async throws -> Void,
@@ -293,7 +306,13 @@ public actor LiveConversationMachine {
                 @escaping @Sendable (Event) -> Void,
                 String
             ) async throws -> VisualCaptureHandle,
-            search: @escaping @Sendable (String) async throws -> String
+            search: @escaping @Sendable (String) async throws -> String,
+            runComputerUse: @escaping @Sendable (String, [String: String])
+                async throws -> String = { _, _ in
+                    throw DesktopFeatureError(
+                        "Computer use is not available in this session."
+                    )
+                }
         ) {
             self.requestPermission = requestPermission
             self.createSession = createSession
@@ -302,6 +321,7 @@ public actor LiveConversationMachine {
             self.saveConversation = saveConversation
             self.startVisual = startVisual
             self.search = search
+            self.runComputerUse = runComputerUse
         }
     }
 
@@ -550,6 +570,31 @@ public actor LiveConversationMachine {
                     )
                 ]
             )
+        case let (.listening(context), .computerUseCompleted(runID, callID, result)),
+             let (.thinking(context), .computerUseCompleted(runID, callID, result)),
+             let (.speaking(context), .computerUseCompleted(runID, callID, result)):
+            guard runID == context.runID else {
+                return Transition(state: state)
+            }
+            let responseJSON: String
+            switch result {
+            case let .success(message):
+                responseJSON = "{\"status\":\"ok\",\"result\":\(jsonEscaped(message))}"
+            case let .failure(error):
+                responseJSON = """
+                    {"status":"error","error":\(jsonEscaped(error.message))}
+                    """
+            }
+            return Transition(
+                state: state,
+                effects: [
+                    .sendToolResponse(
+                        name: "computer_use",
+                        callID: callID,
+                        responseJSON: responseJSON
+                    )
+                ]
+            )
         case let (.listening(context), .endRequested),
              let (.thinking(context), .endRequested),
              let (.speaking(context), .endRequested):
@@ -775,6 +820,25 @@ public actor LiveConversationMachine {
                     )
                 )
             }
+        case let .runComputerUse(runID, callID, goal, inputs):
+            do {
+                let result = try await actors.runComputerUse(goal, inputs)
+                send(
+                    .computerUseCompleted(
+                        runID: runID,
+                        callID: callID,
+                        .success(result)
+                    )
+                )
+            } catch {
+                send(
+                    .computerUseCompleted(
+                        runID: runID,
+                        callID: callID,
+                        .failure(DesktopFeatureError(error.localizedDescription))
+                    )
+                )
+            }
         }
     }
 }
@@ -841,6 +905,35 @@ private func relayFrameTransition(
     case "tool_call":
         let name = value["name"] as? String ?? ""
         let callID = value["callId"] as? String ?? ""
+        let arguments = value["arguments"] as? [String: Any]
+        if name == "computer_use" {
+            let goal = arguments?["goal"] as? String ?? ""
+            let inputs = arguments?["inputs"] as? [String: String] ?? [:]
+            guard !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return Transition(
+                    state: state,
+                    effects: [
+                        .sendToolResponse(
+                            name: name,
+                            callID: callID,
+                            responseJSON:
+                                "{\"status\":\"error\",\"error\":\"computer_use requires a non-empty goal.\"}"
+                        )
+                    ]
+                )
+            }
+            return Transition(
+                state: .thinking(context),
+                effects: [
+                    .runComputerUse(
+                        runID: context.runID,
+                        callID: callID,
+                        goal: goal,
+                        inputs: inputs
+                    )
+                ]
+            )
+        }
         guard name == "web_search" else {
             return Transition(
                 state: state,
@@ -855,7 +948,6 @@ private func relayFrameTransition(
                 ]
             )
         }
-        let arguments = value["arguments"] as? [String: Any]
         let query = arguments?["query"] as? String ?? ""
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return Transition(
@@ -921,7 +1013,8 @@ private func jsonEscaped(_ value: String) -> String {
 extension LiveConversationMachine.Actors {
     public static func live(
         api: DesktopAPIClient,
-        store: any ConversationStore
+        store: any ConversationStore,
+        userID: String
     ) -> LiveConversationMachine.Actors {
         LiveConversationMachine.Actors(
             requestPermission: {
@@ -1007,6 +1100,47 @@ extension LiveConversationMachine.Actors {
             },
             search: { query in
                 try await LiveWebSearch.search(query: query)
+            },
+            runComputerUse: { goal, inputs in
+                let machine = ComputerUseMachine(
+                    actors: .live(api: api, userID: userID)
+                )
+                let ownBundleID = Bundle.main.bundleIdentifier ?? ""
+                let request = ComputerUseMachine.Request(
+                    goal: goal,
+                    inputs: inputs,
+                    allowedBundleIDs:
+                        ownBundleID.isEmpty ? [] : [ownBundleID]
+                )
+                await machine.send(.start(request))
+                for await state in machine.states {
+                    switch state {
+                    case let .completed(message):
+                        return message
+                    case let .failed(message):
+                        throw DesktopFeatureError(message)
+                    case let .escalated(reason):
+                        throw DesktopFeatureError(reason)
+                    case let .needsInput(question):
+                        throw DesktopFeatureError(question)
+                    case .stopped:
+                        throw DesktopFeatureError(
+                            "Computer use was stopped."
+                        )
+                    case let .confirming(run, _):
+                        await machine.send(
+                            .confirmationResolved(
+                                runID: run.request.id,
+                                false
+                            )
+                        )
+                    default:
+                        break
+                    }
+                }
+                throw DesktopFeatureError(
+                    "Computer use ended unexpectedly."
+                )
             }
         )
     }
@@ -1059,7 +1193,12 @@ private final class LiveRelayConnection: @unchecked Sendable {
         guard case let .relayWebSocket(url) = session.transport else {
             throw DesktopFeatureError("The live session transport is not supported.")
         }
-        let task = URLSession.shared.webSocketTask(with: url)
+        var request = URLRequest(url: url)
+        request.setValue(
+            "computer_use",
+            forHTTPHeaderField: "x-agent-please-live-capabilities"
+        )
+        let task = URLSession.shared.webSocketTask(with: request)
         let resource = LiveRelayConnection(
             task: task,
             emit: emit,

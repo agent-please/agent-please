@@ -39,6 +39,14 @@ is not the chosen baseline for this new app.
   conversation storage-location selection and migration, conversation handoff
   import/export, support/legal links, and confirmed account deletion. A
   successful delete clears the local desktop session.
+- `Sources/AgentPleaseMacFeature/Routes/ComputerUse/` — accessibility-first
+  desktop control. `ComputerUseMachine` owns the observe/decide/act/verify
+  lifecycle, native AXUIElement and ScreenCaptureKit actors, app permission
+  gates, and risk confirmation. The decision client uses the backend
+  `decision.requested` contract; simple commands have a deterministic fast
+  path. The DEBUG screen is a test harness only. The live agent exposes a
+  `computer_use` tool only when the relay connection advertises the
+  `computer_use` capability.
 - `Sources/AgentPleaseMacFeature/Shared/` — macOS-local transport, theme, and
   persistence. Do not move code here from iOS.
 - `Shared/Transport/DesktopAPIClient.swift` — generated OpenAPI client with a
