@@ -24,6 +24,11 @@ pub fn render(state: &AuthState, context: &mut ViewContext<HomeScreen>) -> View 
                 Button::new()
                     .content("Sign in with browser")
                     .on_click(context.message(Message::Auth(AuthEvent::SignInRequested))),
+                Button::new()
+                    .content("Link this device")
+                    .on_click(context.message(Message::Auth(
+                        AuthEvent::LinkDeviceRequested,
+                    ))),
             ))
             .into(),
         AuthState::Preparing => StackPanel::new()

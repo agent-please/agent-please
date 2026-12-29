@@ -69,6 +69,21 @@ struct DesktopAuthMachineTests {
         #expect(query["code_challenge"] == "challenge")
         #expect(query["code_challenge_method"] == "S256")
         #expect(query["redirect_uri"] == "agentplease://auth/callback")
+        #expect(query["link"] == nil)
+
+        let linkURL = Self.configuration.signInURL(
+            state: "state value",
+            codeChallenge: "challenge",
+            linkDevice: true
+        )
+        let linkQuery = Dictionary(
+            uniqueKeysWithValues:
+                (URLComponents(
+                    url: linkURL,
+                    resolvingAgainstBaseURL: false
+                )?.queryItems ?? []).map { ($0.name, $0.value) }
+        )
+        #expect(linkQuery["link"] == "1")
         #expect(
             Self.configuration.exchangeURL.absoluteString
                 == "https://api.agentp.test/desktop/session/exchange"
@@ -303,6 +318,39 @@ struct DesktopAuthMachineTests {
         #expect(recorder.exchangedCode == "code-123")
         #expect(recorder.exchangedVerifier == "verifier-123")
         #expect(recorder.writtenCredentials == Self.credentials)
+    }
+
+    @Test
+    func link_device_opens_browser_in_link_mode() async {
+        let recorder = ActorRecorder()
+        let machine = DesktopAuthMachine(
+            state: .signedOut,
+            configuration: Self.configuration,
+            actors: recorder.actors(
+                session: Self.session,
+                user: Self.user
+            ),
+            pkceGenerator: {
+                DesktopPKCE(state: "state-123", verifier: "verifier-123")
+            }
+        )
+
+        machine.send(.linkDeviceRequested)
+
+        #expect(
+            await waitForState(machine) { state in
+                state == .authenticated(Self.user)
+            }
+        )
+        let components = recorder.openedURL.flatMap {
+            URLComponents(url: $0, resolvingAgainstBaseURL: false)
+        }
+        let query = Dictionary(
+            uniqueKeysWithValues: (components?.queryItems ?? []).map {
+                ($0.name, $0.value)
+            }
+        )
+        #expect(query["link"] == "1")
     }
 
     @Test

@@ -83,6 +83,7 @@ impl From<&AuthSession> for StoredSession {
 pub struct PreparedSignIn {
     pub state: String,
     pub verifier: String,
+    pub link_device: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,6 +114,7 @@ pub enum State {
 pub enum Event {
     Started,
     SignInRequested,
+    LinkDeviceRequested,
     SignInPrepared(Result<PreparedSignIn, String>),
     BrowserCallbackReceived(Result<BrowserCallback, String>),
     SessionExchanged(Result<AuthSession, String>),
@@ -125,10 +127,13 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    PrepareSignIn,
+    PrepareSignIn {
+        link_device: bool,
+    },
     WaitForBrowser {
         state: String,
         verifier: String,
+        link_device: bool,
     },
     ExchangeCode {
         code: String,
@@ -147,9 +152,10 @@ pub struct Transition {
     pub effects: Vec<Effect>,
 }
 
-pub type PrepareSignInActor = dyn Fn() -> Result<PreparedSignIn, String> + Send + Sync + 'static;
+pub type PrepareSignInActor =
+    dyn Fn(bool) -> Result<PreparedSignIn, String> + Send + Sync + 'static;
 pub type WaitForBrowserActor =
-    dyn Fn(String, String) -> Result<BrowserCallback, String> + Send + Sync + 'static;
+    dyn Fn(String, String, bool) -> Result<BrowserCallback, String> + Send + Sync + 'static;
 pub type ExchangeCodeActor =
     dyn Fn(String, String, String) -> Result<AuthSession, String> + Send + Sync + 'static;
 pub type RestoreSessionActor =
@@ -180,8 +186,13 @@ impl DesktopAuthMachine {
         let sign_out_configuration = configuration.clone();
         let actors = Actors {
             prepare_sign_in: Arc::new(prepare_sign_in),
-            wait_for_browser: Arc::new(move |state, verifier| {
-                wait_for_browser(&wait_configuration.web_base_url, &state, &verifier)
+            wait_for_browser: Arc::new(move |state, verifier, link_device| {
+                wait_for_browser(
+                    &wait_configuration.web_base_url,
+                    &state,
+                    &verifier,
+                    link_device,
+                )
             }),
             exchange_code: Arc::new(move |code, verifier, redirect_uri| {
                 exchange_code(
@@ -236,7 +247,11 @@ impl DesktopAuthMachine {
             },
             (State::SignedOut | State::Failed { .. }, Event::SignInRequested) => Transition {
                 state: State::Preparing,
-                effects: vec![Effect::PrepareSignIn],
+                effects: vec![Effect::PrepareSignIn { link_device: false }],
+            },
+            (State::SignedOut | State::Failed { .. }, Event::LinkDeviceRequested) => Transition {
+                state: State::Preparing,
+                effects: vec![Effect::PrepareSignIn { link_device: true }],
             },
             (State::Preparing, Event::SignInPrepared(Ok(prepared))) => Transition {
                 state: State::WaitingForBrowser {
@@ -246,6 +261,7 @@ impl DesktopAuthMachine {
                 effects: vec![Effect::WaitForBrowser {
                     state: prepared.state.clone(),
                     verifier: prepared.verifier.clone(),
+                    link_device: prepared.link_device,
                 }],
             },
             (State::Preparing, Event::SignInPrepared(Err(message))) => Transition {
@@ -347,16 +363,24 @@ impl DesktopAuthMachine {
     fn run_effect(&self, effect: Effect) {
         let sender = self.sender.clone();
         match effect {
-            Effect::PrepareSignIn => {
+            Effect::PrepareSignIn { link_device } => {
                 let actor = Arc::clone(&self.actors.prepare_sign_in);
                 thread::spawn(move || {
-                    let _ = sender.send(Event::SignInPrepared(actor()));
+                    let _ = sender.send(Event::SignInPrepared(actor(link_device)));
                 });
             }
-            Effect::WaitForBrowser { state, verifier } => {
+            Effect::WaitForBrowser {
+                state,
+                verifier,
+                link_device,
+            } => {
                 let actor = Arc::clone(&self.actors.wait_for_browser);
                 thread::spawn(move || {
-                    let _ = sender.send(Event::BrowserCallbackReceived(actor(state, verifier)));
+                    let _ = sender.send(Event::BrowserCallbackReceived(actor(
+                        state,
+                        verifier,
+                        link_device,
+                    )));
                 });
             }
             Effect::ExchangeCode {
@@ -400,11 +424,12 @@ pub fn transition(state: &State, event: &Event) -> Transition {
     DesktopAuthMachine::transition(state, event)
 }
 
-pub fn prepare_sign_in() -> Result<PreparedSignIn, String> {
+pub fn prepare_sign_in(link_device: bool) -> Result<PreparedSignIn, String> {
     let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     Ok(PreparedSignIn {
         state: Uuid::new_v4().to_string(),
         verifier,
+        link_device,
     })
 }
 
@@ -417,20 +442,26 @@ pub fn build_sign_in_url(
     state: &str,
     verifier: &str,
     redirect_uri: &str,
+    link_device: bool,
 ) -> String {
-    format!(
+    let mut url = format!(
         "{}/desktop/sign-in?state={}&code_challenge={}&code_challenge_method=S256&redirect_uri={}",
         web_base_url.trim_end_matches('/'),
         encode_query_component(state),
         encode_query_component(&code_challenge(verifier)),
         encode_query_component(redirect_uri),
-    )
+    );
+    if link_device {
+        url.push_str("&link=1");
+    }
+    url
 }
 
 fn wait_for_browser(
     web_base_url: &str,
     state: &str,
     verifier: &str,
+    link_device: bool,
 ) -> Result<BrowserCallback, String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|error| format!("Couldn't listen for the browser sign-in: {error}"))?;
@@ -439,7 +470,7 @@ fn wait_for_browser(
         .map_err(|error| format!("Couldn't determine the browser callback address: {error}"))?
         .port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
-    let sign_in_url = build_sign_in_url(web_base_url, state, verifier, &redirect_uri);
+    let sign_in_url = build_sign_in_url(web_base_url, state, verifier, &redirect_uri, link_device);
 
     webbrowser::open(&sign_in_url)
         .map_err(|error| format!("Couldn't open the system browser: {error}"))?;

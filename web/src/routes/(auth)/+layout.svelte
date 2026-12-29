@@ -28,7 +28,11 @@
   );
   const { snapshot, send } = useMachine(passkeyMachine, {
     input: untrack(() => ({
-      autoLink: interactive && page.url.pathname === '/link',
+      autoLink:
+        interactive &&
+        (page.url.pathname === '/link' ||
+          (page.url.pathname === '/desktop/sign-in' &&
+            page.url.searchParams.get('link') === '1')),
       initialLinkCode:
         interactive && page.url.pathname === '/link' && browser
           ? (new URLSearchParams(window.location.hash.slice(1)).get('code') ?? undefined)

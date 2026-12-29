@@ -29,6 +29,7 @@ fn prepared() -> PreparedSignIn {
     PreparedSignIn {
         state: "state-123".to_string(),
         verifier: "verifier-123".to_string(),
+        link_device: false,
     }
 }
 
@@ -42,8 +43,8 @@ fn callback() -> BrowserCallback {
 
 fn idle_actors() -> Actors {
     Actors {
-        prepare: Arc::new(|| Ok(prepared())),
-        wait_for_browser: Arc::new(|_, _| Err("not used".to_string())),
+        prepare: Arc::new(|_| Ok(prepared())),
+        wait_for_browser: Arc::new(|_, _, _| Err("not used".to_string())),
         exchange: Arc::new(|_, _, _| Err("not used".to_string())),
         restore: Arc::new(|| Ok(None)),
         sign_out: Arc::new(|| Ok(())),
@@ -89,12 +90,23 @@ fn sign_in_url_contains_the_pkce_and_loopback_parameters() {
         "state-123",
         "verifier-123",
         "http://127.0.0.1:4321/callback",
+        false,
     )
     .expect("build sign-in URL");
     assert!(url.starts_with("https://agentp.lease/desktop/sign-in?"));
     assert!(url.contains("state=state-123"));
     assert!(url.contains("code_challenge_method=S256"));
     assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fcallback"));
+
+    let link_url = sign_in_url(
+        "https://agentp.lease",
+        "state-123",
+        "verifier-123",
+        "http://127.0.0.1:4321/callback",
+        true,
+    )
+    .expect("build link URL");
+    assert!(link_url.contains("link=1"));
 }
 
 #[test]
@@ -161,8 +173,14 @@ fn sign_in_prepares_and_then_waits_for_the_browser() {
         requested,
         Transition {
             state: State::Preparing,
-            effects: vec![Effect::PrepareSignIn],
+            effects: vec![Effect::PrepareSignIn { link_device: false }],
         }
+    );
+
+    let link_requested = AuthMachine::transition(&State::SignedOut, &Event::LinkDeviceRequested);
+    assert_eq!(
+        link_requested.effects,
+        vec![Effect::PrepareSignIn { link_device: true }]
     );
 
     let waiting =
@@ -179,6 +197,22 @@ fn sign_in_prepares_and_then_waits_for_the_browser() {
         vec![Effect::WaitForBrowser {
             state: "state-123".to_string(),
             verifier: "verifier-123".to_string(),
+            link_device: false,
+        }]
+    );
+}
+
+#[test]
+fn link_device_preparation_carries_link_mode_to_the_browser() {
+    let mut linked = prepared();
+    linked.link_device = true;
+    let waiting = AuthMachine::transition(&State::Preparing, &Event::PrepareCompleted(Ok(linked)));
+    assert_eq!(
+        waiting.effects,
+        vec![Effect::WaitForBrowser {
+            state: "state-123".to_string(),
+            verifier: "verifier-123".to_string(),
+            link_device: true,
         }]
     );
 }

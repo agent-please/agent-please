@@ -56,6 +56,15 @@ public struct DesktopAuthScreen: View {
                 .controlSize(.large)
                 .tint(DesktopAuthTheme.accent)
 
+                Button {
+                    machine.send(.linkDeviceRequested)
+                } label: {
+                    Text("Link this device")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+
                 Text(
                     "Use your fingerprint, face, screen lock, or security key. No password needed."
                 )

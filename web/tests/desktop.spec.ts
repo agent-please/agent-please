@@ -71,6 +71,17 @@ test('desktop sign-in waits for passkey authentication after a 401', async ({
   await expect(page).toHaveURL(/\/desktop\/sign-in\?/);
 });
 
+test('desktop sign-in link mode opens pairing-code entry', async ({ page }) => {
+  await page.route('**/desktop/handoff', async (route) => {
+    await route.fulfill({ status: 401, body: '' });
+  });
+
+  await page.goto(`${desktopSignInUrl()}&link=1`);
+
+  await expect(page.locator('input[name="code"]')).toBeVisible();
+  await expect(page.getByTestId('link-code-submit')).toBeVisible();
+});
+
 test('desktop sign-in returns the handoff code and state to the loopback callback', async ({
   page
 }) => {

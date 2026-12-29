@@ -573,15 +573,24 @@ impl AppScreen {
         context: &ComponentContext<Self>,
     ) {
         match effect {
-            AuthEffect::PrepareSignIn => {
+            AuthEffect::PrepareSignIn { link_device } => {
                 let actor = Arc::clone(&auth.actors().prepare_sign_in);
-                context
-                    .spawn_background(move |_| Message::Auth(AuthEvent::SignInPrepared(actor())));
+                context.spawn_background(move |_| {
+                    Message::Auth(AuthEvent::SignInPrepared(actor(link_device)))
+                });
             }
-            AuthEffect::WaitForBrowser { state, verifier } => {
+            AuthEffect::WaitForBrowser {
+                state,
+                verifier,
+                link_device,
+            } => {
                 let actor = Arc::clone(&auth.actors().wait_for_browser);
                 context.spawn_background(move |_| {
-                    Message::Auth(AuthEvent::BrowserCallbackReceived(actor(state, verifier)))
+                    Message::Auth(AuthEvent::BrowserCallbackReceived(actor(
+                        state,
+                        verifier,
+                        link_device,
+                    )))
                 });
             }
             AuthEffect::ExchangeCode {

@@ -42,6 +42,9 @@ pub fn auth_screen(
                 if ui.button("Sign in with Browser").clicked() {
                     machine.send(Event::SignInRequested);
                 }
+                if ui.button("Link this device").clicked() {
+                    machine.send(Event::LinkDeviceRequested);
+                }
             }
             State::Preparing => {
                 ui.horizontal(|ui| {

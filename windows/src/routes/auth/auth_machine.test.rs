@@ -36,13 +36,14 @@ fn configuration() -> AuthConfiguration {
 
 fn idle_actors() -> Actors {
     Actors {
-        prepare_sign_in: Arc::new(|| {
+        prepare_sign_in: Arc::new(|_| {
             Ok(PreparedSignIn {
                 state: "state-1".to_string(),
                 verifier: "verifier-1".to_string(),
+                link_device: false,
             })
         }),
-        wait_for_browser: Arc::new(|_, _| Err("not used".to_string())),
+        wait_for_browser: Arc::new(|_, _, _| Err("not used".to_string())),
         exchange_code: Arc::new(|_, _, _| Err("not used".to_string())),
         restore_session: Arc::new(|| Ok(None)),
         sign_out: Arc::new(|| Ok(())),
@@ -67,8 +68,8 @@ fn wait_for_state(machine: &mut DesktopAuthMachine, predicate: impl Fn(&State) -
 
 #[test]
 fn pkce_verifier_is_two_uuid_simple_strings_and_state_is_a_uuid() {
-    let first = prepare_sign_in().expect("prepare sign-in");
-    let second = prepare_sign_in().expect("prepare sign-in");
+    let first = prepare_sign_in(false).expect("prepare sign-in");
+    let second = prepare_sign_in(false).expect("prepare sign-in");
 
     assert_eq!(first.verifier.len(), 64);
     assert!(first.verifier.bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -93,6 +94,7 @@ fn sign_in_url_carries_the_loopback_pkce_contract() {
         "state-1",
         "verifier",
         "http://127.0.0.1:49152/callback",
+        false,
     );
 
     assert!(url.starts_with("https://agentp.lease/desktop/sign-in?"));
@@ -100,6 +102,15 @@ fn sign_in_url_carries_the_loopback_pkce_contract() {
     assert!(url.contains(&format!("code_challenge={}", code_challenge("verifier"))));
     assert!(url.contains("code_challenge_method=S256"));
     assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback"));
+
+    let link_url = build_sign_in_url(
+        "https://agentp.lease/",
+        "state-1",
+        "verifier",
+        "http://127.0.0.1:49152/callback",
+        true,
+    );
+    assert!(link_url.contains("link=1"));
 }
 
 #[test]
@@ -181,14 +192,25 @@ fn sign_in_preparation_moves_to_waiting_for_browser() {
     ] {
         let requested = DesktopAuthMachine::transition(&state, &Event::SignInRequested);
         assert_eq!(requested.state, State::Preparing);
-        assert_eq!(requested.effects, vec![Effect::PrepareSignIn]);
+        assert_eq!(
+            requested.effects,
+            vec![Effect::PrepareSignIn { link_device: false }]
+        );
     }
+
+    let link_requested =
+        DesktopAuthMachine::transition(&State::SignedOut, &Event::LinkDeviceRequested);
+    assert_eq!(
+        link_requested.effects,
+        vec![Effect::PrepareSignIn { link_device: true }]
+    );
 
     let prepared = DesktopAuthMachine::transition(
         &State::Preparing,
         &Event::SignInPrepared(Ok(PreparedSignIn {
             state: "state-1".to_string(),
             verifier: "verifier-1".to_string(),
+            link_device: false,
         })),
     );
     assert_eq!(
@@ -203,6 +225,24 @@ fn sign_in_preparation_moves_to_waiting_for_browser() {
         vec![Effect::WaitForBrowser {
             state: "state-1".to_string(),
             verifier: "verifier-1".to_string(),
+            link_device: false,
+        }]
+    );
+
+    let link_prepared = DesktopAuthMachine::transition(
+        &State::Preparing,
+        &Event::SignInPrepared(Ok(PreparedSignIn {
+            state: "state-1".to_string(),
+            verifier: "verifier-1".to_string(),
+            link_device: true,
+        })),
+    );
+    assert_eq!(
+        link_prepared.effects,
+        vec![Effect::WaitForBrowser {
+            state: "state-1".to_string(),
+            verifier: "verifier-1".to_string(),
+            link_device: true,
         }]
     );
 
@@ -367,18 +407,20 @@ fn actor_completions_drive_the_complete_browser_flow() {
     let prepared = PreparedSignIn {
         state: "state-1".to_string(),
         verifier: "verifier-1".to_string(),
+        link_device: false,
     };
     let exchange_calls = Arc::new(Mutex::new(Vec::new()));
     let actors = Actors {
         prepare_sign_in: Arc::new({
             let prepared = prepared.clone();
-            move || Ok(prepared.clone())
+            move |_| Ok(prepared.clone())
         }),
         wait_for_browser: Arc::new({
             let prepared = prepared.clone();
-            move |state, verifier| {
+            move |state, verifier, link_device| {
                 assert_eq!(state, prepared.state);
                 assert_eq!(verifier, prepared.verifier);
+                assert!(!link_device);
                 Ok(BrowserCallback {
                     code: "authorization-code".to_string(),
                     state: prepared.state.clone(),

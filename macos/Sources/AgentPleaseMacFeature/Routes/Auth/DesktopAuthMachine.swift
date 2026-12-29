@@ -33,7 +33,11 @@ public struct DesktopAuthConfiguration: Equatable, Sendable {
         )
     }
 
-    public func signInURL(state: String, codeChallenge: String) -> URL {
+    public func signInURL(
+        state: String,
+        codeChallenge: String,
+        linkDevice: Bool = false
+    ) -> URL {
         var components = URLComponents(
             url: webBaseURL.appending(path: "desktop/sign-in"),
             resolvingAgainstBaseURL: false
@@ -44,6 +48,11 @@ public struct DesktopAuthConfiguration: Equatable, Sendable {
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
         ]
+        if linkDevice {
+            components?.queryItems?.append(
+                URLQueryItem(name: "link", value: "1")
+            )
+        }
         return components?.url ?? webBaseURL
     }
 
@@ -457,6 +466,7 @@ public final class DesktopAuthMachine {
     public enum Event: Equatable, Sendable {
         case appeared
         case signInRequested
+        case linkDeviceRequested
         case authorizationPrepared(pkce: DesktopPKCE, url: URL)
         case browserCallbackReceived(URL)
         case browserFailed(String)
@@ -676,11 +686,12 @@ public final class DesktopAuthMachine {
 
     private func resolve(_ event: Event) -> Event {
         switch event {
-        case .signInRequested:
+        case .signInRequested, .linkDeviceRequested:
             let pkce = pkceGenerator()
             let url = configuration.signInURL(
                 state: pkce.state,
-                codeChallenge: pkce.codeChallenge
+                codeChallenge: pkce.codeChallenge,
+                linkDevice: event == .linkDeviceRequested
             )
             return .authorizationPrepared(pkce: pkce, url: url)
         default:

@@ -65,6 +65,7 @@ pub struct AuthSession {
 pub struct PreparedSignIn {
     pub state: String,
     pub verifier: String,
+    pub link_device: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +105,7 @@ impl State {
 pub enum Event {
     Started,
     SignInRequested,
+    LinkDeviceRequested,
     PrepareCompleted(Result<PreparedSignIn, String>),
     CallbackReceived(Result<BrowserCallback, String>),
     ExchangeCompleted(Result<AuthSession, String>),
@@ -116,10 +118,13 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    PrepareSignIn,
+    PrepareSignIn {
+        link_device: bool,
+    },
     WaitForBrowser {
         state: String,
         verifier: String,
+        link_device: bool,
     },
     ExchangeCode {
         code: String,
@@ -138,9 +143,9 @@ pub struct Transition {
     pub effects: Vec<Effect>,
 }
 
-pub type PrepareActor = dyn Fn() -> Result<PreparedSignIn, String> + Send + Sync + 'static;
+pub type PrepareActor = dyn Fn(bool) -> Result<PreparedSignIn, String> + Send + Sync + 'static;
 pub type WaitForBrowserActor =
-    dyn Fn(String, String) -> Result<BrowserCallback, String> + Send + Sync + 'static;
+    dyn Fn(String, String, bool) -> Result<BrowserCallback, String> + Send + Sync + 'static;
 pub type ExchangeActor =
     dyn Fn(String, String, String) -> Result<AuthSession, String> + Send + Sync + 'static;
 pub type RestoreActor = dyn Fn() -> Result<Option<AuthSession>, String> + Send + Sync + 'static;
@@ -169,8 +174,8 @@ impl AuthMachine {
         let sign_out_configuration = configuration;
         let actors = Actors {
             prepare: Arc::new(prepare_sign_in),
-            wait_for_browser: Arc::new(move |state, verifier| {
-                wait_for_browser(&wait_configuration, &state, &verifier)
+            wait_for_browser: Arc::new(move |state, verifier, link_device| {
+                wait_for_browser(&wait_configuration, &state, &verifier, link_device)
             }),
             exchange: Arc::new(move |code, verifier, redirect_uri| {
                 exchange_code(&exchange_configuration, &code, &verifier, &redirect_uri)
@@ -212,16 +217,24 @@ impl AuthMachine {
     fn run_effect(&self, effect: Effect) {
         let sender = self.sender.clone();
         match effect {
-            Effect::PrepareSignIn => {
+            Effect::PrepareSignIn { link_device } => {
                 let prepare = Arc::clone(&self.actors.prepare);
                 thread::spawn(move || {
-                    let _ = sender.send(Event::PrepareCompleted(prepare()));
+                    let _ = sender.send(Event::PrepareCompleted(prepare(link_device)));
                 });
             }
-            Effect::WaitForBrowser { state, verifier } => {
+            Effect::WaitForBrowser {
+                state,
+                verifier,
+                link_device,
+            } => {
                 let wait_for_browser = Arc::clone(&self.actors.wait_for_browser);
                 thread::spawn(move || {
-                    let _ = sender.send(Event::CallbackReceived(wait_for_browser(state, verifier)));
+                    let _ = sender.send(Event::CallbackReceived(wait_for_browser(
+                        state,
+                        verifier,
+                        link_device,
+                    )));
                 });
             }
             Effect::ExchangeCode {
@@ -290,7 +303,11 @@ pub fn transition(state: &State, event: &Event) -> Transition {
         },
         (State::SignedOut | State::Failed { .. }, Event::SignInRequested) => Transition {
             state: State::Preparing,
-            effects: vec![Effect::PrepareSignIn],
+            effects: vec![Effect::PrepareSignIn { link_device: false }],
+        },
+        (State::SignedOut | State::Failed { .. }, Event::LinkDeviceRequested) => Transition {
+            state: State::Preparing,
+            effects: vec![Effect::PrepareSignIn { link_device: true }],
         },
         (State::Preparing, Event::PrepareCompleted(Ok(prepared))) => Transition {
             state: State::WaitingForBrowser {
@@ -300,6 +317,7 @@ pub fn transition(state: &State, event: &Event) -> Transition {
             effects: vec![Effect::WaitForBrowser {
                 state: prepared.state.clone(),
                 verifier: prepared.verifier.clone(),
+                link_device: prepared.link_device,
             }],
         },
         (State::Preparing, Event::PrepareCompleted(Err(message))) => Transition {
@@ -387,10 +405,11 @@ fn generate_pkce_verifier() -> String {
     verifier
 }
 
-fn prepare_sign_in() -> Result<PreparedSignIn, String> {
+fn prepare_sign_in(link_device: bool) -> Result<PreparedSignIn, String> {
     Ok(PreparedSignIn {
         state: Uuid::new_v4().to_string(),
         verifier: generate_pkce_verifier(),
+        link_device,
     })
 }
 
@@ -413,13 +432,20 @@ pub fn sign_in_url(
     state: &str,
     verifier: &str,
     redirect_uri: &str,
+    link_device: bool,
 ) -> Result<String, String> {
     let mut url = append_path(web_base_url, &["desktop", "sign-in"])?;
-    url.query_pairs_mut()
-        .append_pair("state", state)
-        .append_pair("code_challenge", &pkce_challenge(verifier))
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("redirect_uri", redirect_uri);
+    {
+        let mut query = url.query_pairs_mut();
+        query
+            .append_pair("state", state)
+            .append_pair("code_challenge", &pkce_challenge(verifier))
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("redirect_uri", redirect_uri);
+        if link_device {
+            query.append_pair("link", "1");
+        }
+    }
     Ok(url.into())
 }
 
@@ -427,6 +453,7 @@ fn wait_for_browser(
     configuration: &AuthConfiguration,
     state: &str,
     verifier: &str,
+    link_device: bool,
 ) -> Result<BrowserCallback, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .map_err(|error| format!("Couldn't start the local sign-in callback: {error}"))?;
@@ -435,7 +462,13 @@ fn wait_for_browser(
         .map_err(|error| format!("Couldn't inspect the local sign-in callback: {error}"))?
         .port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
-    let sign_in_url = sign_in_url(&configuration.web_base_url, state, verifier, &redirect_uri)?;
+    let sign_in_url = sign_in_url(
+        &configuration.web_base_url,
+        state,
+        verifier,
+        &redirect_uri,
+        link_device,
+    )?;
     webbrowser::open(&sign_in_url)
         .map_err(|error| format!("Couldn't open your web browser: {error}"))?;
     let (mut stream, _) = accept_callback(&listener)?;
