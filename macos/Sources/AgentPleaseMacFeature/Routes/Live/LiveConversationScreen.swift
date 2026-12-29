@@ -192,6 +192,55 @@ public struct LiveConversationScreen: View {
             }
         }
         .padding()
+        .confirmationDialog(
+            "Allow this computer action?",
+            isPresented: Binding(
+                get: { context.computerUseConfirmation != nil },
+                set: { isPresented in
+                    if !isPresented,
+                        let confirmation = context.computerUseConfirmation
+                    {
+                        controller.send(
+                            .computerUseConfirmationResolved(
+                                runID: context.runID,
+                                confirmationID: confirmation.id,
+                                approved: false
+                            )
+                        )
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Allow") {
+                if let confirmation = context.computerUseConfirmation {
+                    controller.send(
+                        .computerUseConfirmationResolved(
+                            runID: context.runID,
+                            confirmationID: confirmation.id,
+                            approved: true
+                        )
+                    )
+                }
+            }
+            Button("Deny", role: .cancel) {
+                if let confirmation = context.computerUseConfirmation {
+                    controller.send(
+                        .computerUseConfirmationResolved(
+                            runID: context.runID,
+                            confirmationID: confirmation.id,
+                            approved: false
+                        )
+                    )
+                }
+            }
+        } message: {
+            if let confirmation = context.computerUseConfirmation {
+                Text(
+                    "Agent P needs approval for a \(confirmation.risk.rawValue) action while working on: \(confirmation.goal)"
+                )
+            }
+        }
     }
 
     private func transcript(

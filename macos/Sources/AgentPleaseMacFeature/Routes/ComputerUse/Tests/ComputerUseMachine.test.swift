@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import OpenAPIRuntime
 import Testing
@@ -14,6 +15,7 @@ private func element(
     id: String = "0.1",
     title: String? = nil,
     value: String? = nil,
+    frame: ComputerUseMachine.Rect? = nil,
     secure: Bool = false
 ) -> ComputerUseMachine.Element {
     ComputerUseMachine.Element(
@@ -21,7 +23,7 @@ private func element(
         role: "AXButton",
         title: title,
         value: value,
-        frame: nil,
+        frame: frame,
         actions: ["AXPress"],
         isSecure: secure
     )
@@ -29,14 +31,15 @@ private func element(
 
 private func observation(
     elements: [ComputerUseMachine.Element] = [],
-    focusedElementID: String? = nil
+    focusedElementID: String? = nil,
+    screenshotJPEG: Data? = nil
 ) -> ComputerUseMachine.Observation {
     ComputerUseMachine.Observation(
         app: testApp,
         windowTitle: "Document",
         focusedElementID: focusedElementID,
         elements: elements,
-        screenshotJPEG: nil
+        screenshotJPEG: screenshotJPEG
     )
 }
 
@@ -101,11 +104,12 @@ func startingObservesTheTargetApplication() {
     #expect(run.request.goal == "Save the document")
     #expect(
         started.effects == [
+            .startMonitoring(runID: "run-1"),
             .observe(
                 runID: "run-1",
                 targetBundleID: nil,
                 includeScreenshot: false
-            )
+            ),
         ]
     )
 }
@@ -227,18 +231,46 @@ func safeActionsExecuteAndReobserve() {
         from: acting.state,
         on: .actionPerformed(runID: "run-1", .success(true))
     )
-    guard case let .running(run) = acted.state else {
-        Issue.record("Expected the session to continue")
+    guard case let .verifying(run) = acted.state else {
+        Issue.record("Expected the action to be verified")
         return
     }
     #expect(run.step == 1)
     #expect(run.observation == nil)
     #expect(
         acted.effects == [
-            .observe(
+            .verify(
                 runID: "run-1",
+                .press(elementID: "0.1"),
                 targetBundleID: nil,
                 includeScreenshot: false
+            )
+        ]
+    )
+
+    let verifiedObservation = observation(
+        elements: [element(title: "Saved")]
+    )
+    let verified = ComputerUseMachine.transition(
+        from: acted.state,
+        on: .actionVerified(
+            runID: "run-1",
+            .success(verifiedObservation)
+        )
+    )
+    guard case let .running(verifiedRun) = verified.state else {
+        Issue.record("Expected the session to continue")
+        return
+    }
+    #expect(verifiedRun.observation?.elements == [element(title: "Saved")])
+    #expect(
+        verified.effects == [
+            .decide(
+                runID: "run-1",
+                request(),
+                verifiedObservation,
+                1,
+                .press(elementID: "0.1")
             )
         ]
     )
@@ -294,11 +326,15 @@ func stopAndUserInterventionEndTheSession() {
             on: .stopRequested
         ).state == .stopped
     )
+    let intervention = ComputerUseMachine.transition(
+        from: running.state,
+        on: .userIntervened(runID: "run-1")
+    )
+    #expect(intervention.state == .stopped)
     #expect(
-        ComputerUseMachine.transition(
-            from: running.state,
-            on: .userIntervened
-        ).state == .stopped
+        intervention.effects == [
+            .stopMonitoring(runID: "run-1")
+        ]
     )
 }
 
@@ -346,11 +382,12 @@ func terminalStatesCanStartAnotherRun() {
     }
     #expect(
         restarted.effects == [
+            .startMonitoring(runID: "run-1"),
             .observe(
                 runID: "run-1",
                 targetBundleID: nil,
                 includeScreenshot: false
-            )
+            ),
         ]
     )
 }
@@ -381,6 +418,156 @@ func typingIntoSecureFieldsRequiresCredentialApproval() {
         return
     }
     #expect(pending.risk == .credentials)
+}
+
+@Test
+func instantNavigationWaitsForTheTargetApplication() {
+    let safari = ComputerUseMachine.AppIdentity(
+        bundleID: "com.apple.Safari",
+        name: "Safari",
+        processIdentifier: 99
+    )
+    let safariObservation = ComputerUseMachine.Observation(
+        app: safari,
+        windowTitle: "Start Page",
+        focusedElementID: nil,
+        elements: [],
+        screenshotJPEG: nil
+    )
+    let request = ComputerUseMachine.Request(
+        id: "run-1",
+        goal: "open Safari",
+        sourceBundleID: "com.example.agent"
+    )
+    #expect(
+        ComputerUseMachine.instantDecision(
+            for: request,
+            step: 1,
+            observation: safariObservation
+        ) == .done("Opened Safari")
+    )
+    #expect(
+        ComputerUseMachine.instantDecision(
+            for: request,
+            step: 1,
+            observation: observation()
+        ) == .act(.openApplication(bundleID: "com.apple.Safari"))
+    )
+    guard case .escalate = ComputerUseMachine.instantDecision(
+        for: request,
+        step: 3,
+        observation: observation()
+    ) else {
+        Issue.record("Expected repeated navigation failure to escalate")
+        return
+    }
+}
+
+@Test
+func accessibilityPoorScreensRequestOneVisionObservationPerStep() {
+    let running = ComputerUseMachine.transition(
+        from: .idle,
+        on: .start(request())
+    )
+    let observed = ComputerUseMachine.transition(
+        from: running.state,
+        on: .observationCaptured(
+            runID: "run-1",
+            .success(observation())
+        )
+    )
+    guard case let .running(run) = observed.state else {
+        Issue.record("Expected a vision fallback observation")
+        return
+    }
+    #expect(run.visionRequestedStep == 0)
+    #expect(
+        observed.effects == [
+            .observe(
+                runID: "run-1",
+                targetBundleID: nil,
+                includeScreenshot: true
+            )
+        ]
+    )
+
+    let screenshot = Data([0xFF, 0xD8, 0xFF])
+    let visionObservation = observation(screenshotJPEG: screenshot)
+    let observedWithVision = ComputerUseMachine.transition(
+        from: observed.state,
+        on: .observationCaptured(
+            runID: "run-1",
+            .success(visionObservation)
+        )
+    )
+    guard case .running = observedWithVision.state else {
+        Issue.record("Expected a decision after the vision observation")
+        return
+    }
+    #expect(
+        observedWithVision.effects == [
+            .decide(
+                runID: "run-1",
+                request(),
+                visionObservation,
+                0,
+                nil
+            )
+        ]
+    )
+}
+
+@Test
+func visionClickChoicesMapToScreenCoordinates() {
+    let decision = ComputerUseDecisionClient.decision(
+        forChoice: "click:500,250",
+        request: request(),
+        observation: observation()
+    )
+    guard case let .act(.clickPoint(x, y)) = decision else {
+        Issue.record("Expected a click action")
+        return
+    }
+    let bounds = CGDisplayBounds(CGMainDisplayID())
+    #expect(abs(x - (bounds.minX + bounds.width / 2)) < 0.001)
+    #expect(abs(y - (bounds.minY + bounds.height / 4)) < 0.001)
+}
+
+@Test
+func clickingAConsequentialControlRequiresConfirmation() {
+    let frame = ComputerUseMachine.Rect(
+        x: 10,
+        y: 10,
+        width: 100,
+        height: 40
+    )
+    let running = ComputerUseMachine.transition(
+        from: .idle,
+        on: .start(request())
+    )
+    let observed = ComputerUseMachine.transition(
+        from: running.state,
+        on: .observationCaptured(
+            runID: "run-1",
+            .success(
+                observation(
+                    elements: [element(title: "Send", frame: frame)]
+                )
+            )
+        )
+    )
+    let decided = ComputerUseMachine.transition(
+        from: observed.state,
+        on: .decisionMade(
+            runID: "run-1",
+            .success(.act(.clickPoint(x: 50, y: 20)))
+        )
+    )
+    guard case let .confirming(_, pending) = decided.state else {
+        Issue.record("Expected click confirmation")
+        return
+    }
+    #expect(pending.risk == .send)
 }
 
 @Test

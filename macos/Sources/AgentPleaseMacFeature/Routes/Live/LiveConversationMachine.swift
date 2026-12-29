@@ -72,6 +72,25 @@ public actor LiveConversationMachine {
         case failed(kind: VisualKind, message: String)
     }
 
+    public nonisolated struct PendingComputerUse: Equatable, Sendable {
+        public let id: String
+        public let callID: String
+        public let goal: String
+        public let risk: ComputerUseMachine.Risk
+
+        public init(
+            id: String,
+            callID: String,
+            goal: String,
+            risk: ComputerUseMachine.Risk
+        ) {
+            self.id = id
+            self.callID = callID
+            self.goal = goal
+            self.risk = risk
+        }
+    }
+
     public nonisolated struct LiveContext: Equatable, Sendable {
         public let runID: String
         public let conversationID: String
@@ -81,6 +100,7 @@ public actor LiveConversationMachine {
         public var transcript: [TranscriptMessage]
         public var muted: Bool
         public var visual: VisualState
+        public var computerUseConfirmation: PendingComputerUse?
 
         public init(
             pending: PendingConversation,
@@ -94,6 +114,7 @@ public actor LiveConversationMachine {
             transcript = []
             muted = false
             visual = .off
+            computerUseConfirmation = nil
         }
 
         public var conversationRecord: ConversationRecord {
@@ -230,6 +251,15 @@ public actor LiveConversationMachine {
             callID: String,
             Result<String, DesktopFeatureError>
         )
+        case computerUseConfirmationRequested(
+            runID: String,
+            confirmation: PendingComputerUse
+        )
+        case computerUseConfirmationResolved(
+            runID: String,
+            confirmationID: String,
+            approved: Bool
+        )
     }
 
     public nonisolated enum Effect: Equatable, Sendable {
@@ -284,7 +314,11 @@ public actor LiveConversationMachine {
             ) async throws -> VisualCaptureHandle
         public var search: @Sendable (String) async throws -> String
         public var runComputerUse:
-            @Sendable (String, [String: String]) async throws -> String
+            @Sendable (
+                String,
+                [String: String],
+                @escaping @Sendable (ComputerUseMachine.Risk) async -> Bool
+            ) async throws -> String
 
         public init(
             requestPermission: @escaping @Sendable () async throws -> Void,
@@ -307,12 +341,15 @@ public actor LiveConversationMachine {
                 String
             ) async throws -> VisualCaptureHandle,
             search: @escaping @Sendable (String) async throws -> String,
-            runComputerUse: @escaping @Sendable (String, [String: String])
-                async throws -> String = { _, _ in
-                    throw DesktopFeatureError(
-                        "Computer use is not available in this session."
-                    )
-                }
+            runComputerUse: @escaping @Sendable (
+                String,
+                [String: String],
+                @escaping @Sendable (ComputerUseMachine.Risk) async -> Bool
+            ) async throws -> String = { _, _, _ in
+                throw DesktopFeatureError(
+                    "Computer use is not available in this session."
+                )
+            }
         ) {
             self.requestPermission = requestPermission
             self.createSession = createSession
@@ -332,6 +369,8 @@ public actor LiveConversationMachine {
     private var connection: ConnectionHandle?
     private var audio: AudioHandle?
     private var visual: VisualCaptureHandle?
+    private var computerUseConfirmationContinuations:
+        [String: CheckedContinuation<Bool, Never>] = [:]
 
     public init(actors: Actors) {
         var capturedContinuation: AsyncStream<State>.Continuation?
@@ -576,6 +615,19 @@ public actor LiveConversationMachine {
             guard runID == context.runID else {
                 return Transition(state: state)
             }
+            var clearedContext = context
+            clearedContext.computerUseConfirmation = nil
+            let nextState: State
+            switch state {
+            case .listening:
+                nextState = .listening(clearedContext)
+            case .thinking:
+                nextState = .thinking(clearedContext)
+            case .speaking:
+                nextState = .speaking(clearedContext)
+            default:
+                nextState = state
+            }
             let responseJSON: String
             switch result {
             case let .success(message):
@@ -586,7 +638,7 @@ public actor LiveConversationMachine {
                     """
             }
             return Transition(
-                state: state,
+                state: nextState,
                 effects: [
                     .sendToolResponse(
                         name: "computer_use",
@@ -595,6 +647,21 @@ public actor LiveConversationMachine {
                     )
                 ]
             )
+        case let (
+            .thinking(context),
+            .computerUseConfirmationRequested(runID, confirmation)
+        ) where runID == context.runID:
+            var context = context
+            context.computerUseConfirmation = confirmation
+            return Transition(state: .thinking(context))
+        case let (
+            .thinking(context),
+            .computerUseConfirmationResolved(runID, confirmationID, _)
+        ) where runID == context.runID
+            && context.computerUseConfirmation?.id == confirmationID:
+            var context = context
+            context.computerUseConfirmation = nil
+            return Transition(state: .thinking(context))
         case let (.listening(context), .endRequested),
              let (.thinking(context), .endRequested),
              let (.speaking(context), .endRequested):
@@ -629,6 +696,19 @@ public actor LiveConversationMachine {
         default:
             preparedEvent = event
         }
+                switch preparedEvent {
+                case let .computerUseConfirmationResolved(_, confirmationID, approved):
+                    computerUseConfirmationContinuations
+            .removeValue(forKey: confirmationID)?
+            .resume(returning: approved)
+                case .endRequested:
+                    for continuation in computerUseConfirmationContinuations.values {
+            continuation.resume(returning: false)
+                    }
+                    computerUseConfirmationContinuations.removeAll()
+                default:
+                    break
+                }
         if let runID = runID(for: preparedEvent), runID == currentRunID {
             switch preparedEvent {
             case let .connectionEstablished(_, .success(handle)):
@@ -681,7 +761,10 @@ public actor LiveConversationMachine {
              let .audioFailed(runID, _),
              let .visualCaptureStarted(runID, _, _),
              let .visualFrameCaptured(runID, _, _),
-             let .searchCompleted(runID, _, _):
+             let .searchCompleted(runID, _, _),
+             let .computerUseCompleted(runID, _, _),
+             let .computerUseConfirmationRequested(runID, _),
+             let .computerUseConfirmationResolved(runID, _, _):
             runID
         default:
             nil
@@ -693,6 +776,21 @@ public actor LiveConversationMachine {
             Task {
                 await self?.send(event)
             }
+        }
+    }
+
+    private func requestComputerUseConfirmation(
+        runID: String,
+        confirmation: PendingComputerUse
+    ) async -> Bool {
+        await withCheckedContinuation { continuation in
+            computerUseConfirmationContinuations[confirmation.id] = continuation
+            send(
+                .computerUseConfirmationRequested(
+                    runID: runID,
+                    confirmation: confirmation
+                )
+            )
         }
     }
 
@@ -822,7 +920,24 @@ public actor LiveConversationMachine {
             }
         case let .runComputerUse(runID, callID, goal, inputs):
             do {
-                let result = try await actors.runComputerUse(goal, inputs)
+                let result = try await actors.runComputerUse(
+                    goal,
+                    inputs
+                ) { [weak self] risk in
+                    guard let self else {
+                        return false
+                    }
+                    let confirmation = PendingComputerUse(
+                        id: UUID().uuidString,
+                        callID: callID,
+                        goal: goal,
+                        risk: risk
+                    )
+                    return await self.requestComputerUseConfirmation(
+                        runID: runID,
+                        confirmation: confirmation
+                    )
+                }
                 send(
                     .computerUseCompleted(
                         runID: runID,
@@ -1101,7 +1216,7 @@ extension LiveConversationMachine.Actors {
             search: { query in
                 try await LiveWebSearch.search(query: query)
             },
-            runComputerUse: { goal, inputs in
+            runComputerUse: { goal, inputs, confirm in
                 let machine = ComputerUseMachine(
                     actors: .live(api: api, userID: userID)
                 )
@@ -1109,6 +1224,7 @@ extension LiveConversationMachine.Actors {
                 let request = ComputerUseMachine.Request(
                     goal: goal,
                     inputs: inputs,
+                    sourceBundleID: ownBundleID.isEmpty ? nil : ownBundleID,
                     allowedBundleIDs:
                         ownBundleID.isEmpty ? [] : [ownBundleID]
                 )
@@ -1127,11 +1243,12 @@ extension LiveConversationMachine.Actors {
                         throw DesktopFeatureError(
                             "Computer use was stopped."
                         )
-                    case let .confirming(run, _):
+                    case let .confirming(run, pending):
+                        let approved = await confirm(pending.risk)
                         await machine.send(
                             .confirmationResolved(
                                 runID: run.request.id,
-                                false
+                                approved
                             )
                         )
                     default:

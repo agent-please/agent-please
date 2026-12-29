@@ -27,6 +27,7 @@ public final class ComputerUseController {
                 .start(
                     ComputerUseMachine.Request(
                         goal: goal,
+                        sourceBundleID: Bundle.main.bundleIdentifier,
                         allowedBundleIDs: Set(
                             [Bundle.main.bundleIdentifier].compactMap { $0 }
                         )
@@ -124,6 +125,13 @@ public struct ComputerUseScreen: View {
         case .acting:
             VStack(alignment: .leading, spacing: 8) {
                 ProgressView("Performing the action…")
+                Button("Stop") {
+                    controller.stop()
+                }
+            }
+        case .verifying:
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView("Verifying the result…")
                 Button("Stop") {
                     controller.stop()
                 }

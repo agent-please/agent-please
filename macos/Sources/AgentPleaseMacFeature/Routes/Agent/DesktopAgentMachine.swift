@@ -354,13 +354,60 @@ private struct DesktopAgentThinkingSessionClient: Sendable {
 }
 
 extension AgentProviderSession {
-    fileprivate init(_ response: Components.Schemas.ThinkingSessionResponse)
-        throws
-    {
+    init(_ response: Components.Schemas.ThinkingSessionResponse) throws {
         guard let provider = AgentProvider(rawValue: response.provider.rawValue)
         else {
             throw DesktopAgentError(
                 message: "The thinking provider is not supported."
+            )
+        }
+        switch response.transport {
+        case let .aws_period_bedrock(transport):
+            self.init(
+                provider: provider,
+                transport: .aws(
+                    region: transport.region,
+                    modelId: transport.modelId,
+                    accessKeyId: transport.credentials.accessKeyId,
+                    secretAccessKey: transport.credentials.secretAccessKey,
+                    sessionToken: transport.credentials.sessionToken,
+                    expiresAt: transport.credentials.expiresAt
+                )
+            )
+        case let .google_period_vertex(transport):
+            self.init(
+                provider: provider,
+                transport: .google(
+                    projectId: transport.projectId,
+                    location: transport.location,
+                    modelId: transport.modelId,
+                    accessToken: transport.accessToken,
+                    expiresAt: transport.expiresAt
+                )
+            )
+        case let .azure_period_responses(transport):
+            guard let endpoint = URL(string: transport.endpoint) else {
+                throw DesktopAgentError(
+                    message: "The Azure endpoint is invalid."
+                )
+            }
+            self.init(
+                provider: provider,
+                transport: .azure(
+                    endpoint: endpoint,
+                    deployment: transport.deployment,
+                    accessToken: transport.accessToken,
+                    expiresAt: transport.expiresAt
+                )
+            )
+        }
+    }
+
+    init(_ response: Components.Schemas.VisionSessionResponse) throws {
+        guard let provider = AgentProvider(rawValue: response.provider.rawValue)
+        else {
+            throw DesktopAgentError(
+                message: "The vision provider is not supported."
             )
         }
         switch response.transport {
@@ -630,6 +677,29 @@ struct DesktopAgentAWSProviderClient: Sendable {
                 "role": .string("user"),
                 "content": .array([.object(["text": .string(text)])])
             ])
+        case let .userContent(content):
+            return .object([
+                "role": .string("user"),
+                "content": .array(
+                    content.map { item in
+                        switch item {
+                        case let .text(text):
+                            return .object(["text": .string(text)])
+                        case let .image(base64, mimeType):
+                            return .object([
+                                "image": .object([
+                                    "format": .string(
+                                        mimeType == "image/png" ? "png" : "jpeg"
+                                    ),
+                                    "source": .object([
+                                        "bytes": .string(base64)
+                                    ]),
+                                ])
+                            ])
+                        }
+                    }
+                ),
+            ])
         case let .assistant(text):
             return .object([
                 "role": .string("assistant"),
@@ -877,6 +947,25 @@ struct DesktopAgentGoogleProviderClient: Sendable {
                 "role": .string("user"),
                 "parts": .array([.object(["text": .string(text)])])
             ])
+        case let .userContent(content):
+            return .object([
+                "role": .string("user"),
+                "parts": .array(
+                    content.map { item in
+                        switch item {
+                        case let .text(text):
+                            return .object(["text": .string(text)])
+                        case let .image(base64, mimeType):
+                            return .object([
+                                "inlineData": .object([
+                                    "mimeType": .string(mimeType),
+                                    "data": .string(base64),
+                                ])
+                            ])
+                        }
+                    }
+                ),
+            ])
         case let .assistant(text):
             return .object([
                 "role": .string("model"),
@@ -1062,6 +1151,30 @@ struct DesktopAgentAzureProviderClient: Sendable {
                             "text": .string(text)
                         ])
                     ])
+                ])
+            ]
+        case let .userContent(content):
+            return [
+                .object([
+                    "role": .string("user"),
+                    "content": .array(
+                        content.map { item in
+                            switch item {
+                            case let .text(text):
+                                return .object([
+                                    "type": .string("input_text"),
+                                    "text": .string(text),
+                                ])
+                            case let .image(base64, mimeType):
+                                return .object([
+                                    "type": .string("input_image"),
+                                    "image_url": .string(
+                                        "data:\(mimeType);base64,\(base64)"
+                                    ),
+                                ])
+                            }
+                        }
+                    ),
                 ])
             ]
         case let .assistant(text):
@@ -1474,6 +1587,7 @@ public enum AgentModelTurn: Equatable, Sendable {
 
 public enum AgentMessage: Equatable, Sendable {
     case user(String)
+    case userContent([AgentToolContent])
     case assistant(String)
     case toolCalls([AgentToolCall])
     case toolResults([AgentToolResult])

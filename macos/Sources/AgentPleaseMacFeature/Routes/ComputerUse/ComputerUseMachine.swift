@@ -122,29 +122,35 @@ public actor ComputerUseMachine {
         public let id: String
         public let goal: String
         public let inputs: [String: String]
+        public let sourceBundleID: String?
         public let allowedRisks: Set<Risk>
         public let allowedBundleIDs: Set<String>
         public let targetBundleID: String?
         public let includeScreenshot: Bool
+        public let preferVision: Bool
         public let maxSteps: Int
 
         public init(
             id: String = UUID().uuidString,
             goal: String,
             inputs: [String: String] = [:],
+            sourceBundleID: String? = nil,
             allowedRisks: Set<Risk> = [],
             allowedBundleIDs: Set<String> = [],
             targetBundleID: String? = nil,
             includeScreenshot: Bool = false,
+            preferVision: Bool = false,
             maxSteps: Int = 30
         ) {
             self.id = id
             self.goal = goal
             self.inputs = inputs
+            self.sourceBundleID = sourceBundleID
             self.allowedRisks = allowedRisks
             self.allowedBundleIDs = allowedBundleIDs
             self.targetBundleID = targetBundleID
             self.includeScreenshot = includeScreenshot
+            self.preferVision = preferVision
             self.maxSteps = maxSteps
         }
     }
@@ -165,19 +171,22 @@ public actor ComputerUseMachine {
         public var approvedBundleIDs: Set<String>
         public var step: Int
         public var lastAction: Action?
+        public var visionRequestedStep: Int?
 
         public init(
             request: Request,
             observation: Observation? = nil,
             approvedBundleIDs: Set<String>,
             step: Int = 0,
-            lastAction: Action? = nil
+            lastAction: Action? = nil,
+            visionRequestedStep: Int? = nil
         ) {
             self.request = request
             self.observation = observation
             self.approvedBundleIDs = approvedBundleIDs
             self.step = step
             self.lastAction = lastAction
+            self.visionRequestedStep = visionRequestedStep
         }
     }
 
@@ -185,6 +194,7 @@ public actor ComputerUseMachine {
         case idle
         case running(Run)
         case acting(Run)
+        case verifying(Run)
         case requestingAppPermission(Run, AppIdentity)
         case confirming(Run, PendingAction)
         case needsInput(String)
@@ -192,6 +202,19 @@ public actor ComputerUseMachine {
         case completed(String)
         case failed(String)
         case stopped
+
+        public var activeRunID: String? {
+            switch self {
+            case let .running(run),
+                let .acting(run),
+                let .verifying(run),
+                let .requestingAppPermission(run, _),
+                let .confirming(run, _):
+                run.request.id
+            default:
+                nil
+            }
+        }
     }
 
     public nonisolated enum Event: Equatable, Sendable {
@@ -201,11 +224,15 @@ public actor ComputerUseMachine {
             Result<Observation, DesktopFeatureError>
         )
         case decisionMade(runID: String, Result<Decision, DesktopFeatureError>)
+        case actionVerified(
+            runID: String,
+            Result<Observation, DesktopFeatureError>
+        )
         case confirmationResolved(runID: String, Bool)
         case actionPerformed(runID: String, Result<Bool, DesktopFeatureError>)
         case appPermissionResolved(runID: String, Bool)
         case stopRequested
-        case userIntervened
+        case userIntervened(runID: String)
     }
 
     public nonisolated enum Effect: Equatable, Sendable {
@@ -216,7 +243,15 @@ public actor ComputerUseMachine {
         )
         case decide(runID: String, Request, Observation, Int, Action?)
         case perform(runID: String, Action)
+        case verify(
+            runID: String,
+            Action,
+            targetBundleID: String?,
+            includeScreenshot: Bool
+        )
         case requestAppPermission(runID: String, AppIdentity)
+        case startMonitoring(runID: String)
+        case stopMonitoring(runID: String)
     }
 
     public nonisolated struct Transition: Equatable, Sendable {
@@ -236,7 +271,12 @@ public actor ComputerUseMachine {
             @Sendable (Request, Observation, Int, Action?) async throws
                 -> Decision
         public var perform: @Sendable (Action) async throws -> Void
+        public var settleAndObserve:
+            @Sendable (Action, String?, Bool) async throws -> Observation
         public var requestAppPermission: @Sendable (AppIdentity) async -> Bool
+        public var monitorUserIntervention:
+            @Sendable (@escaping @Sendable () -> Void) async
+                -> @Sendable () -> Void
 
         public init(
             observe: @escaping @Sendable (String?, Bool) async throws
@@ -244,12 +284,24 @@ public actor ComputerUseMachine {
             decide: @escaping @Sendable (Request, Observation, Int, Action?) async throws
                 -> Decision,
             perform: @escaping @Sendable (Action) async throws -> Void,
-            requestAppPermission: @escaping @Sendable (AppIdentity) async -> Bool
+            settleAndObserve: (@Sendable (Action, String?, Bool) async throws
+                -> Observation)? = nil,
+            requestAppPermission: @escaping @Sendable (AppIdentity) async -> Bool,
+            monitorUserIntervention: @escaping @Sendable (
+                @escaping @Sendable () -> Void
+            ) async -> @Sendable () -> Void = { _ in
+                let stop: @Sendable () -> Void = {}
+                return stop
+            }
         ) {
             self.observe = observe
             self.decide = decide
             self.perform = perform
+            self.settleAndObserve = settleAndObserve ?? { _, target, screenshot in
+                try await observe(target, screenshot)
+            }
             self.requestAppPermission = requestAppPermission
+            self.monitorUserIntervention = monitorUserIntervention
         }
     }
 
@@ -257,6 +309,8 @@ public actor ComputerUseMachine {
     private let continuation: AsyncStream<State>.Continuation
     private let actors: Actors
     public private(set) var state: State = .idle
+    private var monitoredRunID: String?
+    private var stopUserInterventionMonitoring: (@Sendable () -> Void)?
 
     public init(actors: Actors) {
         var capturedContinuation: AsyncStream<State>.Continuation?
@@ -269,7 +323,8 @@ public actor ComputerUseMachine {
 
     public nonisolated static func instantDecision(
         for request: Request,
-        step: Int
+        step: Int,
+        observation: Observation? = nil
     ) -> Decision? {
         let goal = request.goal
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -310,9 +365,59 @@ public actor ComputerUseMachine {
             return nil
         }
         if step > 0 {
-            return .done("Completed \(goal)")
+            switch action {
+            case let .openApplication(bundleID):
+                guard let observation else {
+                    return .done("Completed \(goal)")
+                }
+                if observation.app.bundleID == bundleID {
+                    return .done("Opened \(observation.app.name)")
+                }
+                guard step < 3 else {
+                    return .escalate(
+                        "\(observation.app.name) did not become active."
+                    )
+                }
+                return .act(action)
+            case .openURL:
+                guard
+                    let observation,
+                    let sourceBundleID = request.sourceBundleID
+                else {
+                    return .done("Completed \(goal)")
+                }
+                if observation.app.bundleID != sourceBundleID {
+                    return .done("Opened the requested page")
+                }
+                guard step < 3 else {
+                    return .escalate(
+                        "The requested page did not open in a browser."
+                    )
+                }
+                return .act(action)
+            default:
+                return .done("Completed \(goal)")
+            }
         }
         return .act(action)
+    }
+
+    private nonisolated static func needsVisionFallback(
+        run: Run,
+        observation: Observation
+    ) -> Bool {
+        guard observation.screenshotJPEG == nil,
+            run.visionRequestedStep != run.step
+        else {
+            return false
+        }
+        return !observation.elements.contains { element in
+            element.actions.contains("AXPress")
+                || element.role.contains("Button")
+                || element.role.contains("TextField")
+                || element.role.contains("TextArea")
+                || element.role == "AXLink"
+        }
     }
 
     private nonisolated static func risk(
@@ -323,6 +428,16 @@ public actor ComputerUseMachine {
         switch action {
         case let .press(elementID), let .setValue(elementID, _):
             element = observation?.elements.first { $0.id == elementID }
+        case let .clickPoint(x, y):
+            element = observation?.elements.first { element in
+                guard let frame = element.frame else {
+                    return false
+                }
+                return x >= frame.x
+                    && x <= frame.x + frame.width
+                    && y >= frame.y
+                    && y <= frame.y + frame.height
+            }
         default:
             element = nil
         }
@@ -370,12 +485,13 @@ public actor ComputerUseMachine {
             return Transition(
                 state: .running(run),
                 effects: [
-                .observe(
-                    runID: request.id,
-                    targetBundleID: request.targetBundleID,
-                    includeScreenshot: request.includeScreenshot
-                )
-            ]
+                    .startMonitoring(runID: request.id),
+                    .observe(
+                        runID: request.id,
+                        targetBundleID: request.targetBundleID,
+                        includeScreenshot: request.includeScreenshot
+                    ),
+                ]
             )
         case let (.running(run), .observationCaptured(runID, .success(observation)))
             where runID == run.request.id:
@@ -388,6 +504,20 @@ public actor ComputerUseMachine {
                         .requestAppPermission(
                             runID: runID,
                             observation.app
+                        )
+                    ]
+                )
+            }
+            if Self.needsVisionFallback(run: run, observation: observation) {
+                var run = run
+                run.visionRequestedStep = run.step
+                return Transition(
+                    state: .running(run),
+                    effects: [
+                        .observe(
+                            runID: runID,
+                            targetBundleID: run.request.targetBundleID,
+                            includeScreenshot: true
                         )
                     ]
                 )
@@ -406,14 +536,18 @@ public actor ComputerUseMachine {
             )
         case let (.running(run), .observationCaptured(runID, .failure(error)))
             where runID == run.request.id:
-            return Transition(state: .failed(error.message))
+            return Transition(
+                state: .failed(error.message),
+                effects: [.stopMonitoring(runID: runID)]
+            )
         case let (
             .requestingAppPermission(run, app),
             .appPermissionResolved(runID, granted)
         ) where runID == run.request.id:
             guard granted else {
                 return Transition(
-                    state: .failed("Permission to control \(app.name) was declined.")
+                    state: .failed("Permission to control \(app.name) was declined."),
+                    effects: [.stopMonitoring(runID: runID)]
                 )
             }
             var run = run
@@ -426,6 +560,20 @@ public actor ComputerUseMachine {
                             runID: runID,
                             targetBundleID: run.request.targetBundleID,
                             includeScreenshot: run.request.includeScreenshot
+                        )
+                    ]
+                )
+            }
+            if Self.needsVisionFallback(run: run, observation: observation) {
+                var run = run
+                run.visionRequestedStep = run.step
+                return Transition(
+                    state: .running(run),
+                    effects: [
+                        .observe(
+                            runID: runID,
+                            targetBundleID: run.request.targetBundleID,
+                            includeScreenshot: true
                         )
                     ]
                 )
@@ -446,11 +594,20 @@ public actor ComputerUseMachine {
             where runID == run.request.id:
             switch decision {
             case let .done(message):
-                return Transition(state: .completed(message))
+                return Transition(
+                    state: .completed(message),
+                    effects: [.stopMonitoring(runID: runID)]
+                )
             case let .needsInput(question):
-                return Transition(state: .needsInput(question))
+                return Transition(
+                    state: .needsInput(question),
+                    effects: [.stopMonitoring(runID: runID)]
+                )
             case let .escalate(reason):
-                return Transition(state: .escalated(reason))
+                return Transition(
+                    state: .escalated(reason),
+                    effects: [.stopMonitoring(runID: runID)]
+                )
             case let .act(action):
                 let risk = risk(for: action, observation: run.observation)
                 if let risk, !run.request.allowedRisks.contains(risk) {
@@ -470,14 +627,18 @@ public actor ComputerUseMachine {
             }
         case let (.running(run), .decisionMade(runID, .failure(error)))
             where runID == run.request.id:
-            return Transition(state: .failed(error.message))
+            return Transition(
+                state: .failed(error.message),
+                effects: [.stopMonitoring(runID: runID)]
+            )
         case let (.confirming(run, pending), .confirmationResolved(runID, approved))
             where runID == run.request.id:
             guard approved else {
                 return Transition(
                     state: .failed(
                         "The \(pending.risk.rawValue) action was not approved."
-                    )
+                    ),
+                    effects: [.stopMonitoring(runID: runID)]
                 )
             }
             var run = run
@@ -493,35 +654,99 @@ public actor ComputerUseMachine {
             run.observation = nil
             guard run.step < run.request.maxSteps else {
                 return Transition(
-                    state: .failed("The computer-use step limit was reached.")
+                    state: .failed("The computer-use step limit was reached."),
+                    effects: [.stopMonitoring(runID: runID)]
+                )
+            }
+            guard let lastAction = run.lastAction else {
+                return Transition(
+                    state: .failed("The completed action is unknown."),
+                    effects: [.stopMonitoring(runID: runID)]
                 )
             }
             return Transition(
-                state: .running(run),
+                state: .verifying(run),
                 effects: [
-                    .observe(
+                    .verify(
                         runID: runID,
+                        lastAction,
                         targetBundleID: run.request.targetBundleID,
                         includeScreenshot: run.request.includeScreenshot
                     )
                 ]
             )
+        case let (.verifying(run), .actionVerified(runID, .success(observation)))
+            where runID == run.request.id:
+            var run = run
+            run.observation = observation
+            return Transition(
+                state: .running(run),
+                effects: [
+                    .decide(
+                        runID: runID,
+                        run.request,
+                        observation,
+                        run.step,
+                        run.lastAction
+                    )
+                ]
+            )
+        case let (.verifying(run), .actionVerified(runID, .failure(error)))
+            where runID == run.request.id:
+            return Transition(
+                state: .failed(error.message),
+                effects: [.stopMonitoring(runID: runID)]
+            )
         case let (.acting(run), .actionPerformed(runID, .failure(error)))
             where runID == run.request.id:
-            return Transition(state: .failed(error.message))
+            return Transition(
+                state: .failed(error.message),
+                effects: [.stopMonitoring(runID: runID)]
+            )
         case (.idle, .stopRequested),
             (.running, .stopRequested),
             (.acting, .stopRequested),
+            (.verifying, .stopRequested),
             (.requestingAppPermission, .stopRequested),
             (.confirming, .stopRequested),
             (.needsInput, .stopRequested),
             (.escalated, .stopRequested):
-            return Transition(state: .stopped)
-        case (.running, .userIntervened),
-            (.acting, .userIntervened),
-            (.requestingAppPermission, .userIntervened),
-            (.confirming, .userIntervened):
-            return Transition(state: .stopped)
+            return Transition(
+                state: .stopped,
+                effects: state.activeRunID.map {
+                    [.stopMonitoring(runID: $0)]
+                } ?? []
+            )
+        case let (.running(run), .userIntervened(runID))
+            where runID == run.request.id:
+            return Transition(
+                state: .stopped,
+                effects: [.stopMonitoring(runID: runID)]
+            )
+        case let (.acting(run), .userIntervened(runID))
+            where runID == run.request.id:
+            return Transition(
+                state: .stopped,
+                effects: [.stopMonitoring(runID: runID)]
+            )
+        case let (.verifying(run), .userIntervened(runID))
+            where runID == run.request.id:
+            return Transition(
+                state: .stopped,
+                effects: [.stopMonitoring(runID: runID)]
+            )
+        case let (.requestingAppPermission(run, _), .userIntervened(runID))
+            where runID == run.request.id:
+            return Transition(
+                state: .stopped,
+                effects: [.stopMonitoring(runID: runID)]
+            )
+        case let (.confirming(run, _), .userIntervened(runID))
+            where runID == run.request.id:
+            return Transition(
+                state: .stopped,
+                effects: [.stopMonitoring(runID: runID)]
+            )
         default:
             return Transition(state: state)
         }
@@ -596,10 +821,100 @@ public actor ComputerUseMachine {
                     )
                 )
             }
+        case let .verify(runID, action, targetBundleID, includeScreenshot):
+            do {
+                let observation = try await actors.settleAndObserve(
+                    action,
+                    targetBundleID,
+                    includeScreenshot
+                )
+                send(
+                    .actionVerified(
+                        runID: runID,
+                        .success(observation)
+                    )
+                )
+            } catch {
+                send(
+                    .actionVerified(
+                        runID: runID,
+                        .failure(DesktopFeatureError(error.localizedDescription))
+                    )
+                )
+            }
         case let .requestAppPermission(runID, app):
             let granted = await actors.requestAppPermission(app)
             send(.appPermissionResolved(runID: runID, granted))
+        case let .startMonitoring(runID):
+            guard case let .running(run) = state,
+                run.request.id == runID
+            else {
+                return
+            }
+            stopUserInterventionMonitoring?()
+            monitoredRunID = runID
+            let stop = await actors.monitorUserIntervention {
+                [weak self] in
+                Task {
+                    await self?.send(.userIntervened(runID: runID))
+                }
+            }
+            guard monitoredRunID == runID else {
+                stop()
+                return
+            }
+            stopUserInterventionMonitoring = stop
+        case let .stopMonitoring(runID):
+            guard monitoredRunID == runID else {
+                return
+            }
+            monitoredRunID = nil
+            stopUserInterventionMonitoring?()
+            stopUserInterventionMonitoring = nil
         }
+    }
+}
+
+private let computerUseSyntheticEventUserData: Int64 = 0x4147454E5450
+
+private final class UserInterventionMonitor: @unchecked Sendable {
+    private let onIntervention: @Sendable () -> Void
+    private var globalMonitor: Any?
+    private var hasFired = false
+
+    init(onIntervention: @escaping @Sendable () -> Void) {
+        self.onIntervention = onIntervention
+    }
+
+    func start() {
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [
+                .leftMouseDown,
+                .rightMouseDown,
+                .otherMouseDown,
+                .keyDown,
+                .scrollWheel,
+                .flagsChanged,
+            ]
+        ) { [weak self] event in
+            guard
+                event.cgEvent?.getIntegerValueField(
+                    .eventSourceUserData
+                ) != computerUseSyntheticEventUserData,
+                self?.hasFired == false
+            else {
+                return
+            }
+            self?.hasFired = true
+            self?.onIntervention()
+        }
+    }
+
+    func stop() {
+        if let globalMonitor {
+            NSEvent.removeMonitor(globalMonitor)
+        }
+        globalMonitor = nil
     }
 }
 
@@ -613,6 +928,7 @@ private final class AXElementBox: @unchecked Sendable {
 
 private actor NativeComputerUseController {
     private var elements: [String: AXElementBox] = [:]
+    private var lastKnownBundleID: String?
 
     func observe(targetBundleID: String?, includeScreenshot: Bool) async throws
         -> ComputerUseMachine.Observation
@@ -632,6 +948,7 @@ private actor NativeComputerUseController {
         else {
             throw DesktopFeatureError("No controllable application is active.")
         }
+        lastKnownBundleID = bundleID
         let applicationElement = AXUIElementCreateApplication(
             runningApplication.processIdentifier
         )
@@ -664,6 +981,69 @@ private actor NativeComputerUseController {
             elements: descriptors,
             screenshotJPEG: screenshot
         )
+    }
+
+    func monitorUserIntervention(
+        onIntervention: @escaping @Sendable () -> Void
+    ) async -> @Sendable () -> Void {
+        await MainActor.run {
+            let monitor = UserInterventionMonitor(
+                onIntervention: onIntervention
+            )
+            monitor.start()
+            return { monitor.stop() }
+        }
+    }
+
+    func settle(after action: ComputerUseMachine.Action) async {
+        switch action {
+        case let .openApplication(bundleID):
+            guard await frontmostBundleID() != bundleID else {
+                return
+            }
+            await waitForApplicationActivation { $0 == bundleID }
+        case .openURL:
+            guard let sourceBundleID = lastKnownBundleID,
+                await frontmostBundleID() == sourceBundleID
+            else {
+                return
+            }
+            await waitForApplicationActivation { activatedBundleID in
+                activatedBundleID != nil && activatedBundleID != sourceBundleID
+            }
+        default:
+            return
+        }
+    }
+
+    private func frontmostBundleID() async -> String? {
+        await MainActor.run {
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        }
+    }
+
+    private func waitForApplicationActivation(
+        matching predicate: @escaping @Sendable (String?) -> Bool
+    ) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await _ in NotificationCenter.default.notifications(
+                    named: NSWorkspace.didActivateApplicationNotification
+                ) {
+                    let bundleID = await MainActor.run {
+                        NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                    }
+                    if predicate(bundleID) {
+                        return
+                    }
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+            await group.next()
+            group.cancelAll()
+        }
     }
 
     func perform(_ action: ComputerUseMachine.Action) async throws {
@@ -901,6 +1281,14 @@ private actor NativeComputerUseController {
             mouseCursorPosition: point,
             mouseButton: .left
         )
+        down?.setIntegerValueField(
+            .eventSourceUserData,
+            value: computerUseSyntheticEventUserData
+        )
+        up?.setIntegerValueField(
+            .eventSourceUserData,
+            value: computerUseSyntheticEventUserData
+        )
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
     }
@@ -929,6 +1317,14 @@ private actor NativeComputerUseController {
                     unicodeString: buffer.baseAddress
                 )
             }
+            down?.setIntegerValueField(
+                .eventSourceUserData,
+                value: computerUseSyntheticEventUserData
+            )
+            up?.setIntegerValueField(
+                .eventSourceUserData,
+                value: computerUseSyntheticEventUserData
+            )
             down?.post(tap: .cghidEventTap)
             up?.post(tap: .cghidEventTap)
         }
@@ -978,6 +1374,14 @@ private actor NativeComputerUseController {
         )
         down?.flags = flags
         up?.flags = flags
+        down?.setIntegerValueField(
+            .eventSourceUserData,
+            value: computerUseSyntheticEventUserData
+        )
+        up?.setIntegerValueField(
+            .eventSourceUserData,
+            value: computerUseSyntheticEventUserData
+        )
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
     }
@@ -1008,6 +1412,10 @@ private actor NativeComputerUseController {
             wheel2: horizontal,
             wheel3: 0
         )
+        event?.setIntegerValueField(
+            .eventSourceUserData,
+            value: computerUseSyntheticEventUserData
+        )
         event?.post(tap: .cghidEventTap)
     }
 }
@@ -1019,7 +1427,11 @@ extension ComputerUseMachine.Actors {
     ) -> ComputerUseMachine.Actors {
         let decisionClient = ComputerUseDecisionClient(
             api: api,
-            userID: userID
+            userID: userID,
+            vision: ComputerUseVisionSessionClient(
+                api: api,
+                userID: userID
+            )
         )
         return live { request, observation, step, lastAction in
             try await decisionClient.decide(
@@ -1050,7 +1462,8 @@ extension ComputerUseMachine.Actors {
             decide: { request, observation, step, lastAction in
                 if let decision = ComputerUseMachine.instantDecision(
                     for: request,
-                    step: step
+                    step: step,
+                    observation: observation
                 ) {
                     return decision
                 }
@@ -1064,6 +1477,13 @@ extension ComputerUseMachine.Actors {
             perform: { action in
                 try await controller.perform(action)
             },
+            settleAndObserve: { action, targetBundleID, includeScreenshot in
+                await controller.settle(after: action)
+                return try await controller.observe(
+                    targetBundleID: targetBundleID,
+                    includeScreenshot: includeScreenshot
+                )
+            },
             requestAppPermission: { app in
                 await MainActor.run {
                     let alert = NSAlert()
@@ -1073,14 +1493,200 @@ extension ComputerUseMachine.Actors {
                     alert.addButton(withTitle: "Deny")
                     return alert.runModal() == .alertFirstButtonReturn
                 }
+            },
+            monitorUserIntervention: { onIntervention in
+                await controller.monitorUserIntervention(
+                    onIntervention: onIntervention
+                )
             }
         )
+    }
+}
+
+actor ComputerUseVisionSessionClient {
+    private static let systemPrompt = """
+        You are a precise macOS computer-use controller. Choose exactly one next
+        action for the user's goal using the screenshot and accessibility data.
+        Return only the action identifier. Prefer an accessibility action when
+        one matches the visible control. Use click:x,y with coordinates from 0 to
+        1000 relative to the screenshot only when no accessibility action fits.
+        Return done only when the goal is visibly complete.
+        """
+
+    private let api: DesktopAPIClient
+    private let userID: String
+    private var session: AgentProviderSession?
+
+    init(api: DesktopAPIClient, userID: String) {
+        self.api = api
+        self.userID = userID
+    }
+
+    func decide(
+        request: ComputerUseMachine.Request,
+        observation: ComputerUseMachine.Observation,
+        step: Int,
+        lastAction: ComputerUseMachine.Action?
+    ) async throws -> ComputerUseMachine.Decision {
+        guard let screenshot = observation.screenshotJPEG else {
+            throw DesktopFeatureError(
+                "A screenshot is required for visual computer use."
+            )
+        }
+        let session = try await activeSession()
+        let criteria = ComputerUseDecisionClient.criteria(
+            for: observation,
+            inputKeys: request.inputs.keys.sorted()
+        )
+        let prompt = """
+            Goal: \(request.goal)
+            Step: \(step)
+            Last action: \(lastAction.map { String(describing: $0) } ?? "none")
+            App: \(observation.app.name)
+            Window: \(observation.windowTitle ?? "")
+            Available actions:
+            \(
+                criteria
+                    .map { "\($0.key): \($0.value)" }
+                    .sorted()
+                    .joined(separator: "\n")
+            )
+            click:x,y: click normalized screenshot coordinates from 0 to 1000
+            scroll:down: scroll down
+            scroll:up: scroll up
+            done: the goal is complete
+            escalate: the screen is ambiguous
+            """
+        let messages: [AgentMessage] = [
+            .userContent([
+                .text(prompt),
+                .image(
+                    base64: screenshot.base64EncodedString(),
+                    mimeType: "image/jpeg"
+                ),
+            ])
+        ]
+        let turn = try await respond(session: session, messages: messages)
+        switch turn {
+        case let .message(text):
+            let choice = text
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+                .first
+                .map(String.init)?
+                .trimmingCharacters(in: CharacterSet(charactersIn: "` "))
+                ?? ""
+            guard !choice.isEmpty else {
+                return .escalate("The vision model returned no action.")
+            }
+            return ComputerUseDecisionClient.decision(
+                forChoice: choice,
+                request: request,
+                observation: observation
+            )
+        case .toolCalls:
+            throw DesktopFeatureError(
+                "The vision model unexpectedly requested tools."
+            )
+        }
+    }
+
+    private func activeSession() async throws -> AgentProviderSession {
+        if let session, session.expiresAt.timeIntervalSinceNow > 60 {
+            return session
+        }
+        let request = Components.Schemas.VisionSessionRequestedRequest(
+            _type: .vision_period_session_period_requested,
+            payload: .init(excludedProviders: nil)
+        )
+        let response = try await api.userTransition(
+            .vision_period_session_period_requested(request),
+            userID: userID
+        )
+        let session: AgentProviderSession
+        switch response {
+        case let .vision_period_session_period_created(created):
+            session = try AgentProviderSession(created.payload)
+        case let .vision_period_session_period_failed(failed):
+            throw DesktopFeatureError(failed.payload.error.message)
+        default:
+            throw DesktopFeatureError(
+                "The Agent Please service returned an unexpected vision response."
+            )
+        }
+        self.session = session
+        return session
+    }
+
+    private func respond(
+        session: AgentProviderSession,
+        messages: [AgentMessage]
+    ) async throws -> AgentModelTurn {
+        switch session.transport {
+        case let .aws(
+            region,
+            modelId,
+            accessKeyId,
+            secretAccessKey,
+            sessionToken,
+            _
+        ):
+            return try await DesktopAgentAWSProviderClient(
+                region: region,
+                modelId: modelId,
+                accessKeyId: accessKeyId,
+                secretAccessKey: secretAccessKey,
+                sessionToken: sessionToken
+            ).respond(
+                messages: messages,
+                tools: [],
+                systemPrompt: Self.systemPrompt
+            )
+        case let .google(
+            projectId,
+            location,
+            modelId,
+            accessToken,
+            _
+        ):
+            return try await DesktopAgentGoogleProviderClient(
+                projectId: projectId,
+                location: location,
+                modelId: modelId,
+                accessToken: accessToken
+            ).respond(
+                messages: messages,
+                tools: [],
+                systemPrompt: Self.systemPrompt
+            )
+        case let .azure(endpoint, deployment, accessToken, _):
+            return try await DesktopAgentAzureProviderClient(
+                endpoint: endpoint,
+                deployment: deployment,
+                accessToken: accessToken
+            ).respond(
+                messages: messages,
+                tools: [],
+                systemPrompt: Self.systemPrompt
+            )
+        }
     }
 }
 
 struct ComputerUseDecisionClient {
     let api: DesktopAPIClient
     let userID: String
+    let vision: ComputerUseVisionSessionClient?
+
+    init(
+        api: DesktopAPIClient,
+        userID: String,
+        vision: ComputerUseVisionSessionClient? = nil
+    ) {
+        self.api = api
+        self.userID = userID
+        self.vision = vision
+    }
 
     func decide(
         request: ComputerUseMachine.Request,
@@ -1092,6 +1698,22 @@ struct ComputerUseDecisionClient {
             for: observation,
             inputKeys: request.inputs.keys.sorted()
         )
+        let hasAccessibilityActions = criteria.keys.contains { choice in
+            choice.hasPrefix("press:") || choice.hasPrefix("set:")
+        }
+        if let vision,
+            observation.screenshotJPEG != nil,
+            (request.preferVision || !hasAccessibilityActions),
+            !observation.elements.contains(where: { $0.isSecure }),
+            let decision = try? await vision.decide(
+                request: request,
+                observation: observation,
+                step: step,
+                lastAction: lastAction
+            )
+        {
+            return decision
+        }
         let question = Components.Schemas.DecisionRequestPayload
             .questionsPayload.additionalPropertiesPayload(
                 _type: .choice,
@@ -1262,6 +1884,28 @@ struct ComputerUseDecisionClient {
             }
             return .act(
                 .setValue(elementID: elementID, value: value)
+            )
+        }
+        if choice.hasPrefix("click:") {
+            let coordinates = choice.dropFirst("click:".count).split(
+                separator: ",",
+                maxSplits: 1,
+                omittingEmptySubsequences: false
+            )
+            guard coordinates.count == 2,
+                let x = Double(coordinates[0]),
+                let y = Double(coordinates[1]),
+                (0...1000).contains(x),
+                (0...1000).contains(y)
+            else {
+                return .escalate("The vision model returned an invalid point.")
+            }
+            let bounds = CGDisplayBounds(CGMainDisplayID())
+            return .act(
+                .clickPoint(
+                    x: bounds.minX + bounds.width * x / 1000,
+                    y: bounds.minY + bounds.height * y / 1000
+                )
             )
         }
         return .escalate("The decision model returned an unknown action.")

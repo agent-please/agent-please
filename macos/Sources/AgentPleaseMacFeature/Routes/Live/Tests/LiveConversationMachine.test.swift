@@ -184,6 +184,67 @@ func liveComputerUseToolCallRunsAndReturnsResult() {
 }
 
 @Test
+func liveComputerUseConfirmationPausesAndResumes() {
+    let listening = LiveConversationMachine.State.listening(context())
+    let toolCall = LiveConversationMachine.transition(
+        from: listening,
+        on: .relayFrame(
+            runID: "run-1",
+            Data(
+                #"{"type":"tool_call","name":"computer_use","callId":"call-1","arguments":{"goal":"send the email"}}"#
+                    .utf8
+            )
+        )
+    )
+    let confirmation = LiveConversationMachine.PendingComputerUse(
+        id: "confirmation-1",
+        callID: "call-1",
+        goal: "send the email",
+        risk: .send
+    )
+    let requested = LiveConversationMachine.transition(
+        from: toolCall.state,
+        on: .computerUseConfirmationRequested(
+            runID: "run-1",
+            confirmation: confirmation
+        )
+    )
+    guard case let .thinking(requestedContext) = requested.state else {
+        Issue.record("Expected the live session to wait for confirmation")
+        return
+    }
+    #expect(requestedContext.computerUseConfirmation == confirmation)
+
+    let resolved = LiveConversationMachine.transition(
+        from: requested.state,
+        on: .computerUseConfirmationResolved(
+            runID: "run-1",
+            confirmationID: "confirmation-1",
+            approved: true
+        )
+    )
+    guard case let .thinking(resolvedContext) = resolved.state else {
+        Issue.record("Expected the live session to resume")
+        return
+    }
+    #expect(resolvedContext.computerUseConfirmation == nil)
+
+    let completed = LiveConversationMachine.transition(
+        from: requested.state,
+        on: .computerUseCompleted(
+            runID: "run-1",
+            callID: "call-1",
+            .failure(DesktopFeatureError("The send action was not approved."))
+        )
+    )
+    guard case let .thinking(completedContext) = completed.state else {
+        Issue.record("Expected completion to clear confirmation")
+        return
+    }
+    #expect(completedContext.computerUseConfirmation == nil)
+}
+
+@Test
 func liveComputerUseRejectsAnEmptyGoal() {
     let listening = LiveConversationMachine.State.listening(context())
     let toolCall = LiveConversationMachine.transition(

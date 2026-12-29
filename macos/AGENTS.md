@@ -44,7 +44,10 @@ is not the chosen baseline for this new app.
   lifecycle, native AXUIElement and ScreenCaptureKit actors, app permission
   gates, and risk confirmation. The decision client uses the backend
   `decision.requested` contract; simple commands have a deterministic fast
-  path. The DEBUG screen is a test harness only. The live agent exposes a
+  path. Accessibility-poor screens fall back to the direct vision-session
+  contract and can return normalized click coordinates. Risky actions surface
+  a live confirmation dialog, and physical input in the controlled app stops
+  the run. The DEBUG screen is a test harness only. The live agent exposes a
   `computer_use` tool only when the relay connection advertises the
   `computer_use` capability.
 - `Sources/AgentPleaseMacFeature/Shared/` — macOS-local transport, theme, and
