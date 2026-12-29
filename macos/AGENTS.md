@@ -111,12 +111,37 @@ persistence/synchronization.
 Keep offline state in `~/Library/Application Support/agent-please/` and use the
 platform-native persistence layer. Do not write inside the signed `.app` bundle.
 
-## Updates
+## Direct distribution
 
-Updates are user-initiated and built into the app. Download a signed/notarized
-installer or use a native updater, verify its signature, and let macOS handle
-any administrator authorization. Never bypass Gatekeeper or silently replace
-the running bundle.
+macOS ships directly, not through the Mac App Store. App Sandbox is disabled:
+Apple's App Sandbox rules forbid assistive apps from using Accessibility APIs,
+so a sandboxed App Store build cannot provide `computer_use`. Developer ID
+signing, hardened runtime, and notarization preserve the normal Gatekeeper
+trust flow without that restriction.
+
+- Debug uses `com.atmzaiinformationtechnologyltd.agentplease.macos.debug` and
+  the display name `Agent Please Debug`; Xcode's Run action installs it beside
+  the released app.
+- Release uses `com.atmzaiinformationtechnologyltd.agentplease.macos` and
+  `Agent Please`. Release signing uses `Developer ID Application`; the release
+  machine needs that certificate and an App Store Connect API key for
+  notarization. `MACOS_DEVELOPER_ID_IDENTITY` overrides the certificate name.
+- `mise run agent-please-macos-release` archives, exports, notarizes, staples,
+  and packages `AgentPlease-macOS-<version>.dmg` under
+  `macos/.build/release/`. Set `AGENT_PLEASE_RELEASE_DRY_RUN=true` to stop after
+  the archive. Restore the notarization key with
+  `mise run agent-please-ios-signing-restore`.
+- Publishing a `macos-v<VERSION>` GitHub Release runs `release-macos.yml`,
+  which imports the Developer ID certificate, runs the same release task, and
+  attaches the DMG to that release. It needs
+  `APPSTORE_CERTIFICATES_FILE_BASE64`, `APPSTORE_CERTIFICATES_PASSWORD`, and the
+  existing `APP_STORE_CONNECT_API_*` repository secrets.
+- Direct distribution does not use TestFlight or StoreKit. Billing remains the
+  authenticated web top-up flow. Test with a notarized beta build, not
+  TestFlight.
+- Updates are user-initiated until a native updater is added. Download the
+  signed/notarized installer, verify its signature, and never bypass
+  Gatekeeper or silently replace the running bundle.
 
 ## Desktop agent preview
 
@@ -197,6 +222,7 @@ From the repository root:
   and the local Durable Object on port 8787; the app's default auth base URLs
   depend on both)
 - `mise run agent-please-macos-package`
+- `mise run agent-please-macos-release`
 
 `AgentPleaseMacFeature` can also be built directly with `swift build` and
 `swift test` from this directory.
