@@ -6,10 +6,12 @@ This is the standalone home for Agent Please:
 - `durable-object/` — Worker and Durable Object backend.
 - `ios/` — native iOS shell.
 - `android/` — native Android shell.
-- `macos/` — native Swift/SwiftUI macOS app with its own Xcode project and feature package.
+- `macos-desktop/` — native Swift/SwiftUI macOS app with its own Xcode project and feature package.
 - `swift-shared-packages/` — shared Swift packages for Apple apps, including the direct-device WebRTC transport.
-- `windows/` — native Rust/WinUI Reactor app.
-- `linux/` — native Rust egui/eframe app.
+- `windows-desktop/` — native Rust/WinUI Reactor app.
+- `linux-desktop/` — native Rust egui/eframe app.
+- `macos-daemon/`, `linux-daemon/`, `windows-daemon/` — platform-specific Rust daemon projects. Each has its own Cargo manifest, lockfile, service integration, and OS actors.
+- `daemon-shared/` — platform-neutral daemon protocol, state machines, runtime, transport, and auth. Code lives here only when it is genuinely identical across all three platforms.
 - `brand/` — cross-platform brand strategy, design tokens, source artwork, motion contracts, and generation prompts.
 - `store/` — store-submission assets and release automation.
 
@@ -35,9 +37,85 @@ Android release builds use the AGP 9.3+ `optimization { enable = true }` DSL wit
 
 The iOS production draft sets Apple's [`releaseType: AFTER_APPROVAL`](https://developer.apple.com/documentation/appstoreconnectapi/appstoreversionupdaterequest/data-data.dictionary/attributes-data.dictionary) on new and existing editable App Store versions. The operator still submits the draft for review, but Apple releases the version automatically after approval. Versions already in review or awaiting manual release are not changed by the workflow.
 
-macOS is distributed directly with Developer ID signing and notarization, not the Mac App Store or TestFlight. App Sandbox stays disabled because Apple forbids assistive apps from using Accessibility APIs in a sandbox, which would remove `computer_use`. `mise run agent-please-macos-release` builds the notarized DMG; the macOS app uses the same `VERSION` and web billing as the other clients. A published `macos-v<VERSION>` GitHub Release runs `release-macos.yml`, which imports `APPSTORE_CERTIFICATES_FILE_BASE64`/`APPSTORE_CERTIFICATES_PASSWORD`, uses the existing `APP_STORE_CONNECT_API_*` notarization secrets, and attaches the DMG. Debug is a separate `.debug` app named `Agent Please Debug`.
+The target macOS distribution is a Store-listed SwiftUI app with full web/mobile feature parity, plus the separately installed Agent Please Daemon described below. The Store app uses StoreKit; the daemon uses web billing and Developer ID signing/notarization. The current combined app and `macos-v<VERSION>` direct-release workflow are a migration baseline, not the target product. Do not ship them as the long-term Store app.
 
 Local release tooling: `ruby store/android-production-draft.test.rb`, `node --test store/store-release.test.mjs`, `mise run agent-please-release-notes`, `mise run agent-please-android-production-draft`, and `mise run agent-please-ios-production-draft`. The production draft tasks require a completed build for the same version and the same credentials as the release workflows. Play permits only one open edit per service account: do not run Play upload or validation tasks concurrently with another release job, because opening one edit expires the other and fails its upload.
+
+## Rust test organization
+
+Colocate Rust unit tests with the code they exercise in a
+`#[cfg(test)] mod tests` module in the same file. Use `tests/` only for
+integration tests that exercise a public cross-crate contract. Migrate existing
+`*.test.rs` files when their owning source file is touched.
+
+## Desktop daemons and Store clients
+
+macOS and Windows each have two products:
+
+- **Agent Please for macOS / Windows** is a Store-listed native app with full
+  web/mobile feature parity and first-party Store billing. It is useful without
+  a daemon.
+- **Agent Please Daemon** is an independently installed product for local,
+  long-running work that continues while the user is away or disconnected.
+  Documentation, download links, Store listings, and update surfaces must say
+  this explicitly; the daemon is not an installer for the Store app and the
+  Store app must not depend on it for its baseline features.
+
+The daemon has three platform-specific Rust implementations: macOS, Linux, and
+Windows. Share a crate only when the code is platform-neutral and genuinely the
+same on all three; acceptable duplication is preferable to a premature
+abstraction. Prefer plain Rust types, functions, and explicit state machines
+over custom macros or macro DSLs. Avoid platform-specific macros; use ordinary
+target-specific crates and modules. Existing derive macros are allowed only
+where the dependency makes them necessary. Every stateful lifecycle uses the
+repository's explicit state/event/effect model. Use Jiff for new Rust date/time
+code, not Chrono; migrate existing Chrono call sites when their owning file is
+touched, except the isolated OpenAPI-generated model boundary until the
+generator can emit Jiff.
+
+Daemons run with the full authority of the signed-in OS user, without an
+additional workspace or command sandbox. They are not privileged system
+services by default: macOS uses a per-user LaunchAgent, Windows a logon-session
+process, and Linux `systemd --user`. Surviving logout is optional; headless
+Linux servers may use a system service when it is useful. OS permissions such
+as macOS Accessibility/Screen Recording and Windows desktop integrity still
+apply.
+
+Daemon control is remote-first with no local IPC surface: no XPC, Unix-domain
+socket, named-pipe, or loopback-listener dependency between the UI and daemon.
+The daemon connects outbound to the authenticated control plane for identity,
+presence, device discovery, and transport. Clients on any device attach to it
+and resubscribe from their last event cursor. The first vertical slice uses the
+authenticated WebSocket relay because it is the smallest cross-platform
+implementation; the wire protocol is transport-independent so direct WebRTC
+can replace it later if privacy or latency requires. Relay payloads pass through
+the backend and must be disclosed accurately in privacy documentation. A
+running daemon task continues if every client disconnects.
+
+Do not confuse full user authority with unauthenticated control. Every control
+channel must authenticate and authorize the user/device, use replay protection
+and idempotent commands, and produce an audit trail. Model safeguards are not
+a security boundary, especially for unattended operation. Preserve the
+existing explicit confirmations for credentials/biometrics, purchases, and
+other unsafe actions.
+
+The daemon owns the canonical durable task/session journal. A client can detach
+and resume from its cursor; only one controller may issue commands for a task
+at a time, while additional clients may observe. Stop and update requests are
+idempotent and must not be reported as successful until the daemon acknowledges
+them.
+
+Daemon upgrades are user-initiated. The UI prompts when an update is available;
+the user explicitly accepts that active processes will be interrupted, then
+the daemon stops work, persists its journal, verifies and installs the update,
+and restarts. The user starts or resumes interrupted work explicitly in the
+first version; automatic resumption is deferred until there is demand.
+
+Build and own the agent runtime rather than embedding Goose, Copilot SDK, or
+an external agent engine. Narrow, maintained libraries are acceptable for
+provider transport, MCP, persistence, and similar implementation details.
+ACP may become an optional interoperability adapter later; it is not the
+daemon's internal protocol or persistence contract.
 
 ## Settings information architecture
 
@@ -71,12 +149,14 @@ Android update nudges rely on Play In-App Updates. They are available only for a
 
 ## Billing and credits
 
-Paid cloud usage is prepaid. iOS uses StoreKit 2 and Android uses Google Play
-Billing for the `$1`/`$5`/`$10`/`$100` consumable credit packs. The native
-clients never grant credits: they send the store transaction or purchase token
-to the Worker, which verifies it, records the purchase idempotently, and updates
-the per-user wallet in the Durable Object. The web app is read-only for balance
-and history.
+Paid cloud usage is prepaid. The Store-listed native clients use their
+first-party store billing: iOS and macOS use StoreKit 2, Android uses Google
+Play Billing, and Windows uses Microsoft Store commerce for the
+`$1`/`$5`/`$10`/`$100` consumable credit packs. The separately installed daemon
+uses the authenticated web top-up flow. Native clients never grant credits:
+they send the store transaction or purchase token to the Worker, which verifies
+it, records the purchase idempotently, and updates the per-user wallet in the
+Durable Object. The web app is read-only for balance and history.
 
 `durable-object/src/routes/user/_components/billing/billingMachine.ts` is a
 per-command state machine. Authentication, balance checks, product/ownership
@@ -235,13 +315,17 @@ custom transport. The Durable Object is limited to identity, enrollment, and
 batched signaling; prompts, tool calls, screen media, and audio stay direct
 between devices. Keep the existing newline-delimited control protocol over a
 reliable ordered data channel until the WebRTC path is validated end to end.
-The Apple clients use a loopback TCP pipe so the existing client and server
-machines remain unchanged while WebRTC carries the direct control channel.
-Durable Object signaling is implemented for the Apple clients: an
-authenticated per-user WebSocket carries presence and SDP offer/answer messages
-between the desktop and controller, while prompts, tool calls, and media stay on
-the peer connection. Stateful socket wrappers are child machines, not resource
-objects with their own lifecycle state.
+The Apple clients currently use a loopback TCP pipe so the existing client and
+server machines remain unchanged while WebRTC carries the direct control
+channel. That loopback pipe is migration scaffolding only; the target daemon
+has no local IPC dependency. Durable Object signaling is implemented for the
+Apple clients: an authenticated per-user WebSocket carries presence and SDP
+offer/answer messages between the desktop and controller, while prompts, tool
+calls, and media stay on the peer connection. The daemon's initial control
+transport instead uses the authenticated relay for the smallest
+cross-platform implementation; it must not be described as direct WebRTC until
+that transport is implemented. Stateful socket wrappers are child
+machines, not resource objects with their own lifecycle state.
 
 Remote task lifetime is independent of transport lifetime. Losing WebRTC,
 signaling, or voice connectivity must never stop a desktop task; only an

@@ -1,0 +1,16 @@
+[package]
+name = "agent-please-linux-daemon"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+agent-please-daemon-auth = { path = "../daemon-shared/auth" }
+agent-please-daemon-protocol = { path = "../daemon-shared/protocol" }
+agent-please-daemon-runtime = { path = "../daemon-shared/runtime" }
+agent-please-daemon-transport = { path = "../daemon-shared/transport" }
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
+uuid = { version = "1.29", features = ["serde", "v4"] }
+
+[workspace]

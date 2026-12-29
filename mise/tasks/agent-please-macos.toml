@@ -1,27 +1,27 @@
 [agent-please-macos-build]
 description = "Build the Agent Please macOS app"
-dir = "macos"
+dir = "macos-desktop"
 run = "xcodebuild -project agent-please-macos.xcodeproj -scheme agent-please-macos -configuration Debug -derivedDataPath .build/xcode -destination \"platform=macOS\" -skipPackagePluginValidation -skipMacroValidation build CODE_SIGNING_ALLOWED=NO"
 
 [agent-please-macos-test]
 description = "Run Agent Please macOS state machine tests"
-dir = "macos"
+dir = "macos-desktop"
 run = "swift test"
 
 [agent-please-macos-checks]
 description = "Build the macOS app and run its Swift tests"
-dir = "macos"
+dir = "macos-desktop"
 run = "swift test && xcodebuild -project agent-please-macos.xcodeproj -scheme agent-please-macos -configuration Debug -derivedDataPath .build/xcode -destination \"platform=macOS\" -skipPackagePluginValidation -skipMacroValidation build CODE_SIGNING_ALLOWED=NO"
 
 [agent-please-macos-run]
 description = "Build and launch Agent Please macOS"
-dir = "macos"
+dir = "macos-desktop"
 daemons = ["agent-please-web-dev", "agent-please-durable-object"]
 run = "xcodebuild -project agent-please-macos.xcodeproj -scheme agent-please-macos -configuration Debug -derivedDataPath .build/xcode -destination \"platform=macOS\" -skipPackagePluginValidation -skipMacroValidation build CODE_SIGNING_ALLOWED=NO && open .build/xcode/Build/Products/Debug/agent-please-macos.app"
 
 [agent-please-macos-package]
 description = "Build a release Agent Please macOS app in ~/Applications"
-dir = "macos"
+dir = "macos-desktop"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -40,7 +40,7 @@ echo "Installed $APP_DIR"
 
 [agent-please-macos-release]
 description = "Build, notarize, and package the direct-download macOS app"
-dir = "macos"
+dir = "macos-desktop"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -129,4 +129,38 @@ xcrun stapler validate "$dmg_path"
 spctl --assess --type execute --verbose=2 "$app_path"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg_path"
 echo "Notarized installer: $dmg_path"
+'''
+
+[agent-please-macos-signing-restore]
+description = "Restore and import the encrypted Developer ID identity"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+p12_path="$HOME/.config/agent-please/ATMZ-Developer-ID.p12"
+mkdir -p "$(dirname "$p12_path")"
+chmod 700 "$(dirname "$p12_path")"
+export SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-$HOME/.config/agent-please/sops-age.key}"
+if [[ ! -f "$SOPS_AGE_KEY_FILE" ]]; then
+  echo "SOPS age key not found. Run: mise run agent-please-signing-key-restore" >&2
+  exit 1
+fi
+sops --decrypt --input-type binary --output-type binary \
+  macos-desktop/signing/ATMZ-Developer-ID.p12.sops \
+  > "$p12_path"
+chmod 600 "$p12_path"
+echo "Restored Developer ID identity to $p12_path"
+identities="$(security find-identity -v -p codesigning)"
+printf '%s\n' "$identities"
+if [[ "$identities" == *"Developer ID Application: ATMZ AI INFORMATION TECHNOLOGY LTD"* ]]; then
+  exit 0
+fi
+if [[ -z "${AGENT_PLEASE_MACOS_DEVELOPER_ID_P12_PASSWORD:-}" ]]; then
+  echo "Set AGENT_PLEASE_MACOS_DEVELOPER_ID_P12_PASSWORD in the cluster mise.toml, then rerun this task." >&2
+  exit 1
+fi
+security import "$p12_path" \
+  -k "$HOME/Library/Keychains/login.keychain-db" \
+  -P "$AGENT_PLEASE_MACOS_DEVELOPER_ID_P12_PASSWORD" \
+  -T /usr/bin/codesign \
+  -T /usr/bin/security
 '''

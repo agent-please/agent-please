@@ -1,0 +1,27 @@
+[package]
+name = "agent-please-daemon-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+agent-please-daemon-protocol.workspace = true
+agent-please-daemon-transport.workspace = true
+hmac.workspace = true
+jiff.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+url.workspace = true
+uuid.workspace = true
+wait-timeout.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+tempfile = "3.27"
+tokio = { workspace = true, features = ["net"] }
+tokio-tungstenite.workspace = true

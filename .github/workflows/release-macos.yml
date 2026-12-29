@@ -67,6 +67,6 @@ jobs:
         run: |
           version="${RELEASE_TAG#macos-v}"
           gh release upload "$RELEASE_TAG" \
-            "apps/agent-please/macos/.build/release/AgentPlease-macOS-$version.dmg" \
+            "apps/agent-please/macos-desktop/.build/release/AgentPlease-macOS-$version.dmg" \
             --repo "$GITHUB_REPOSITORY" \
             --clobber

@@ -13,15 +13,11 @@ import {
   type BillingResult,
   type BillingStore
 } from './_components/billing/billingMachine.js';
-
-type SignalingRole = 'desktop' | 'controller';
-
-type SignalingAttachment = {
-  userId: string;
-  deviceId: string;
-  role: SignalingRole;
-  name: string;
-};
+import {
+  routeSignalingMessage,
+  shouldDeliverSignalingMessage,
+  type SignalingAttachment
+} from './signaling.js';
 
 const signalingPathPattern = /^\/user\/([^/]{1,200})\/signaling$/;
 
@@ -349,22 +345,11 @@ export class User extends DurableObject<WorkerEnvironment> {
       webSocket.send(JSON.stringify({ type: 'pong' }));
       return;
     }
-    if (record.type !== 'signal') {
+    const routed = routeSignalingMessage(record, attachment.role);
+    if (!routed) {
       return;
     }
 
-    const payload = record.payload;
-    if (typeof payload !== 'object' || payload === null) {
-      return;
-    }
-    const kind = (payload as Record<string, unknown>).kind;
-    if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice') {
-      return;
-    }
-    const targetDeviceId =
-      typeof record.to === 'string' ? record.to : null;
-    const targetRole =
-      attachment.role === 'desktop' ? 'controller' : 'desktop';
     const from = {
       id: attachment.deviceId,
       role: attachment.role,
@@ -375,14 +360,14 @@ export class User extends DurableObject<WorkerEnvironment> {
       if (socket === webSocket) continue;
       const recipient = readSignalingAttachment(socket);
       if (!recipient) continue;
-      if (targetDeviceId) {
-        if (recipient.deviceId !== targetDeviceId) continue;
-      } else if (recipient.role !== targetRole) {
-        continue;
-      }
+      if (!shouldDeliverSignalingMessage(recipient, routed)) continue;
       try {
         socket.send(
-          JSON.stringify({ type: 'signal', from, payload })
+          JSON.stringify({
+            type: routed.type,
+            from,
+            payload: routed.payload
+          })
         );
         delivered = true;
       } catch {

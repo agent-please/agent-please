@@ -15,7 +15,7 @@
     ],
     "ios": "apps/agent-please/ios/agent-please-ios/Assets.xcassets/AppIcon.appiconset",
     "android": "apps/agent-please/android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground_image.png",
-    "macos": "apps/agent-please/macos/agent-please-macos/Assets.xcassets/AppIcon.appiconset",
+    "macos": "apps/agent-please/macos-desktop/agent-please-macos/Assets.xcassets/AppIcon.appiconset",
     "android_splash": "apps/agent-please/android/app/src/main/res/drawable-xxxhdpi/ic_splash_foreground_image.png"
   },
   "sizing": {

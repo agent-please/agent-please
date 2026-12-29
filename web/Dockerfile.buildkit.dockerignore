@@ -4,11 +4,11 @@ android/
 swift-shared-packages/
 durable-object/
 ios/
-linux/
-macos/
+linux-desktop/
+macos-desktop/
 mise/
 store/
-windows/
+windows-desktop/
 web/node_modules/
 web/.svelte-kit/
 web/build/

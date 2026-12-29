@@ -64,10 +64,14 @@ The repository is public so you can inspect how Agent Please works, from passkey
 | `durable-object/` | Worker, Durable Objects, OpenAPI contract, and backend tests |
 | `ios/` | Native iOS app and feature package |
 | `android/` | Native Android app |
-| `macos/` | Native macOS app and feature package |
+| `macos-desktop/` | Native macOS app and feature package |
 | `swift-shared-packages/` | Shared Swift packages for Apple apps |
-| `windows/` | Native Windows app in Rust |
-| `linux/` | Native Linux app in Rust |
+| `windows-desktop/` | Native Windows app in Rust |
+| `linux-desktop/` | Native Linux app in Rust |
+| `macos-daemon/` | macOS per-user agent daemon |
+| `windows-daemon/` | Windows per-user agent daemon |
+| `linux-daemon/` | Linux per-user agent daemon |
+| `daemon-shared/` | Platform-neutral daemon protocol, runtime, transport, and auth |
 | `brand/` | Brand rules, tokens, source artwork, motion contracts, and generation provenance |
 | `store/` | Store release automation, privacy declarations, and submission notes |
 

@@ -7,6 +7,16 @@ Windows or Apple clients; platform-specific behavior belongs here.
 Read `../AGENTS.md` and `../../AGENTS.md` before changing the app. Read
 `../brand/AGENTS.md` before changing product UI.
 
+## Target architecture
+
+The current combined app is a migration baseline and development/admin client.
+The target is a separately installed Rust daemon for long-running local work,
+with the shared web/mobile control surfaces used for monitoring. It runs with
+the signed-in user's authority, connects outbound to the remote control plane,
+and has no local IPC dependency. Use `systemd --user` for desktop sessions;
+a system service is optional for headless servers that must run without an
+interactive login. Follow the cross-platform daemon rules in `../AGENTS.md`.
+
 ## Source layout
 
 Follow the same route/feature-folder convention as the other clients:
@@ -41,10 +51,10 @@ Follow the same route/feature-folder convention as the other clients:
   platform installer handoff.
 - `main.rs` composes the machines and their platform actors at the eframe entry
   point.
-- `*.test.rs` files sit beside the code they test and are included with an
-  explicit `#[path]` test module, because Cargo does not discover that suffix
-  automatically. Drive machines through their public event entry points with
-  actor closures local to each test file.
+- Colocate new unit tests with the code they exercise in a
+  `#[cfg(test)] mod tests` module in the same file. Existing `*.test.rs` files
+  migrate when their owning source file is touched. Drive machines through
+  their public event entry points with actor closures local to each test.
 
 ## State and persistence
 

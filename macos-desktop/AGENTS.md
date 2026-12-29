@@ -111,37 +111,33 @@ persistence/synchronization.
 Keep offline state in `~/Library/Application Support/agent-please/` and use the
 platform-native persistence layer. Do not write inside the signed `.app` bundle.
 
-## Direct distribution
+## Distribution split
 
-macOS ships directly, not through the Mac App Store. App Sandbox is disabled:
-Apple's App Sandbox rules forbid assistive apps from using Accessibility APIs,
-so a sandboxed App Store build cannot provide `computer_use`. Developer ID
-signing, hardened runtime, and notarization preserve the normal Gatekeeper
-trust flow without that restriction.
+The target is two products:
 
-- Debug uses `com.atmzaiinformationtechnologyltd.agentplease.macos.debug` and
-  the display name `Agent Please Debug`; Xcode's Run action installs it beside
-  the released app.
-- Release uses `com.atmzaiinformationtechnologyltd.agentplease.macos` and
-  `Agent Please`. Release signing uses `Developer ID Application`; the release
-  machine needs that certificate and an App Store Connect API key for
-  notarization. `MACOS_DEVELOPER_ID_IDENTITY` overrides the certificate name.
-- `mise run agent-please-macos-release` archives, exports, notarizes, staples,
-  and packages `AgentPlease-macOS-<version>.dmg` under
-  `macos/.build/release/`. Set `AGENT_PLEASE_RELEASE_DRY_RUN=true` to stop after
-  the archive. Restore the notarization key with
-  `mise run agent-please-ios-signing-restore`.
-- Publishing a `macos-v<VERSION>` GitHub Release runs `release-macos.yml`,
-  which imports the Developer ID certificate, runs the same release task, and
-  attaches the DMG to that release. It needs
-  `APPSTORE_CERTIFICATES_FILE_BASE64`, `APPSTORE_CERTIFICATES_PASSWORD`, and the
-  existing `APP_STORE_CONNECT_API_*` repository secrets.
-- Direct distribution does not use TestFlight or StoreKit. Billing remains the
-  authenticated web top-up flow. Test with a notarized beta build, not
-  TestFlight.
-- Updates are user-initiated until a native updater is added. Download the
-  signed/notarized installer, verify its signature, and never bypass
-  Gatekeeper or silently replace the running bundle.
+- **Agent Please for macOS** is the Store-listed, sandboxed SwiftUI app. It has
+  full web/mobile feature parity, uses StoreKit for credit purchases, and works
+  without the daemon. The daemon is an optional separately installed product
+  for long-running local work; the app must not install or update it.
+- **Agent Please Daemon for macOS** is a Developer ID signed and notarized Rust
+  binary running in the user's login session. It has the user's full authority,
+  including Accessibility and Screen Recording once the user grants those
+  permissions. It is not sandboxed and does not depend on the Store app.
+
+Documentation, download pages, and Store metadata must distinguish these
+products: the Store app is the full interactive client; the daemon is for
+long-running or unattended work while the user is away or disconnected.
+
+The current combined app, `macos-v<VERSION>` direct-release workflow, and
+`mise run agent-please-macos-release` are migration scaffolding for the daemon's
+signing/notarization path. They are not the target Store app distribution.
+Debug uses `com.atmzaiinformationtechnologyltd.agentplease.macos.debug` and
+`Agent Please Debug`; Release uses
+`com.atmzaiinformationtechnologyltd.agentplease.macos` and `Agent Please`.
+
+The encrypted Developer ID identity and its restore/import procedure live in
+`macos-desktop/signing/AGENTS.md`. Both release paths require an App Store Connect API
+key for notarization.
 
 ## Desktop agent preview
 

@@ -4,6 +4,7 @@
 *.aab
 *.apk
 *.idsig
+/*.p12
 **/.gradle/
 **/DerivedData/
 **/.build/

@@ -9,6 +9,16 @@ share code with the Linux or Apple clients.
 Read `../AGENTS.md` and `../../AGENTS.md` before changing the app. Read
 `../brand/AGENTS.md` before changing product UI.
 
+## Target architecture
+
+The current combined app is a migration baseline. The target is a Store-listed
+native Windows client with full web/mobile feature parity, plus a separately
+installed Rust daemon for long-running local work. The daemon runs with the
+signed-in user's authority, connects outbound to the remote control plane, and
+has no local IPC dependency. It is not an NT service by default and does not
+require logout survival. The Store app remains useful without it. Follow the
+cross-platform daemon and distribution rules in `../AGENTS.md`.
+
 ## Source layout
 
 Follow the same route/feature-folder convention as the other clients:
@@ -45,8 +55,9 @@ Follow the same route/feature-folder convention as the other clients:
   installer handoff. Portable tests also run on non-Windows hosts.
 - `main.rs` starts the Reactor application on Windows. `build.rs` stages the
   Windows App Runtime only on Windows.
-- `*.test.rs` files sit beside the code they test and are included with an
-  explicit `#[path]` test module.
+- Colocate new unit tests with the code they exercise in a
+  `#[cfg(test)] mod tests` module in the same file. Existing `*.test.rs` files
+  migrate when their owning source file is touched.
 
 Reactor and its runtime-staging dependency are target-specific
 `[target.'cfg(target_os = "windows")'.dependencies]`, so rust-analyzer on macOS
