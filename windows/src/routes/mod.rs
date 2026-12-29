@@ -1,6 +1,7 @@
 pub mod app;
 pub mod auth;
 pub mod billing;
+pub mod computer_use;
 pub mod conversations;
 pub mod device_enrollment;
 pub mod home;

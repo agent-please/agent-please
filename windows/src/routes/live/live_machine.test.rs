@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{
@@ -40,6 +41,7 @@ fn context() -> LiveContext {
         }],
         muted: false,
         visual: super::VisualState::Off,
+        computer_use_confirmation: None,
     }
 }
 
@@ -164,6 +166,77 @@ fn relay_audio_transcript_and_end_drive_the_live_state() {
             .iter()
             .any(|effect| matches!(effect, Effect::SaveConversation { .. }))
     );
+}
+
+#[test]
+fn computer_use_tool_call_runs_and_returns_result() {
+    let listening = State::Listening { context: context() };
+    let tool_call = super::LiveMachine::transition(
+        &listening,
+        &Event::RelayFrame {
+            run_id: "run-1".to_string(),
+            data: serde_json::to_vec(&serde_json::json!({
+                "type": "tool_call",
+                "name": "computer_use",
+                "callId": "call-1",
+                "arguments": {
+                    "goal": "search",
+                    "inputs": { "query": "swift" }
+                }
+            }))
+            .expect("tool call JSON"),
+        },
+    );
+    assert!(matches!(tool_call.state, State::Thinking { .. }));
+    assert_eq!(
+        tool_call.effects,
+        vec![Effect::RunComputerUse {
+            run_id: "run-1".to_string(),
+            call_id: "call-1".to_string(),
+            goal: "search".to_string(),
+            inputs: BTreeMap::from([("query".to_string(), "swift".to_string())]),
+        }]
+    );
+
+    let confirmation = super::PendingComputerUseConfirmation {
+        id: "confirmation-1".to_string(),
+        call_id: "call-1".to_string(),
+        goal: "search".to_string(),
+        risk: "send".to_string(),
+    };
+    let (responder, _receiver) = std::sync::mpsc::channel();
+    let requested = super::LiveMachine::transition(
+        &tool_call.state,
+        &Event::ComputerUseConfirmationRequested {
+            run_id: "run-1".to_string(),
+            confirmation: confirmation.clone(),
+            responder,
+        },
+    );
+    let State::Thinking { context } = &requested.state else {
+        panic!("expected thinking state");
+    };
+    assert_eq!(
+        context.computer_use_confirmation.as_ref(),
+        Some(&confirmation)
+    );
+
+    let completed = super::LiveMachine::transition(
+        &requested.state,
+        &Event::ComputerUseCompleted {
+            run_id: "run-1".to_string(),
+            call_id: "call-1".to_string(),
+            result: Ok("Opened".to_string()),
+        },
+    );
+    let State::Thinking { context } = &completed.state else {
+        panic!("expected thinking state");
+    };
+    assert!(context.computer_use_confirmation.is_none());
+    assert!(matches!(
+        completed.effects.as_slice(),
+        [Effect::SendToolResponse { name, .. }] if name == "computer_use"
+    ));
 }
 
 #[test]

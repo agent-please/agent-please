@@ -61,6 +61,41 @@ pub fn render(state: &State, user: &AuthUser, context: &mut ViewContext<AppScree
             if live.muted {
                 children.push(TextBlock::new().text("Muted").into());
             }
+            if let Some(confirmation) = &live.computer_use_confirmation {
+                children.push(
+                    TextBlock::new()
+                        .text(format!(
+                            "Allow the {} action while working on: {}?",
+                            confirmation.risk, confirmation.goal
+                        ))
+                        .text_wrapping(TextWrapping::Wrap)
+                        .into(),
+                );
+                children.push(
+                    Button::new()
+                        .content("Allow")
+                        .on_click(context.message(Message::Live(
+                            Event::ComputerUseConfirmationResolved {
+                                run_id: live.run_id.clone(),
+                                confirmation_id: confirmation.id.clone(),
+                                approved: true,
+                            },
+                        )))
+                        .into(),
+                );
+                children.push(
+                    Button::new()
+                        .content("Deny")
+                        .on_click(context.message(Message::Live(
+                            Event::ComputerUseConfirmationResolved {
+                                run_id: live.run_id.clone(),
+                                confirmation_id: confirmation.id.clone(),
+                                approved: false,
+                            },
+                        )))
+                        .into(),
+                );
+            }
             children.extend(transcript(live));
             children.push(
                 Button::new()

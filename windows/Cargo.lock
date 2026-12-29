@@ -48,6 +48,7 @@ dependencies = [
  "url",
  "uuid",
  "webbrowser",
+ "windows 0.62.2",
  "windows-reactor",
  "windows-reactor-setup",
  "xcap",
