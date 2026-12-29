@@ -61,12 +61,12 @@ pub struct AuthSession {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoredSession {
-    pub token: String,
+pub(crate) struct StoredSession {
+    pub(crate) token: String,
     #[serde(rename = "userId")]
-    pub user_id: String,
+    pub(crate) user_id: String,
     #[serde(rename = "expiresAt")]
-    pub expires_at: i64,
+    pub(crate) expires_at: i64,
 }
 
 impl From<&AuthSession> for StoredSession {
@@ -119,6 +119,7 @@ pub enum Event {
     SessionRestored(Result<Option<AuthSession>, String>),
     SignOutRequested,
     SessionEnded(Result<(), String>),
+    LocalSessionEnded,
     AccountSettingsRequested,
 }
 
@@ -136,6 +137,7 @@ pub enum Effect {
     },
     RestoreSession,
     SignOut,
+    ClearLocalSession,
     OpenAccountSettings,
 }
 
@@ -303,6 +305,10 @@ impl DesktopAuthMachine {
                 state: state.clone(),
                 effects: vec![Effect::OpenAccountSettings],
             },
+            (State::Authenticated { .. }, Event::LocalSessionEnded) => Transition {
+                state: State::SignedOut,
+                effects: vec![Effect::ClearLocalSession],
+            },
             (State::SignedOut, Event::SessionEnded(Ok(()))) => Transition {
                 state: State::SignedOut,
                 effects: Vec::new(),
@@ -379,6 +385,11 @@ impl DesktopAuthMachine {
             Effect::OpenAccountSettings => {
                 thread::spawn(move || {
                     let _ = webbrowser::open("https://agentp.lease/settings");
+                });
+            }
+            Effect::ClearLocalSession => {
+                thread::spawn(move || {
+                    let _ = clear_stored_session();
                 });
             }
         }
@@ -609,7 +620,7 @@ pub fn parse_exchange_response(json: &str) -> Result<AuthSession, String> {
 }
 
 fn restore_session(api_base_url: &str) -> Result<Option<AuthSession>, String> {
-    let Some(stored) = read_stored_session()? else {
+    let Some(stored) = read_api_session()? else {
         return Ok(None);
     };
     let url = session_transition_url(api_base_url, &stored.user_id);
@@ -664,7 +675,7 @@ fn parse_session_read_response(json: &str) -> Result<AuthUser, String> {
 }
 
 fn sign_out(api_base_url: &str) -> Result<(), String> {
-    let Some(stored) = read_stored_session()? else {
+    let Some(stored) = read_api_session()? else {
         return Ok(());
     };
     let url = session_transition_url(api_base_url, &stored.user_id);
@@ -762,7 +773,7 @@ fn post_json(
     Ok(response_body)
 }
 
-fn read_stored_session() -> Result<Option<StoredSession>, String> {
+pub(crate) fn read_api_session() -> Result<Option<StoredSession>, String> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
         .map_err(|error| format!("Couldn't open the desktop session credential: {error}"))?;
     match entry.get_password() {
@@ -787,7 +798,7 @@ fn store_session(session: &AuthSession) -> Result<(), String> {
         .map_err(|error| format!("Couldn't store the desktop session credential: {error}"))
 }
 
-fn clear_stored_session() -> Result<(), String> {
+pub(crate) fn clear_stored_session() -> Result<(), String> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
         .map_err(|error| format!("Couldn't open the desktop session credential: {error}"))?;
     match entry.delete_credential() {

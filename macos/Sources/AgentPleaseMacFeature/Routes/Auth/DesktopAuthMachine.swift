@@ -472,6 +472,8 @@ public final class DesktopAuthMachine {
         case signOutFailed(String)
         case keychainWriteSucceeded
         case keychainWriteFailed(String)
+        case userUpdated(DesktopAuthUser)
+        case localSessionEnded
         case retryRequested
     }
 
@@ -624,6 +626,10 @@ public final class DesktopAuthMachine {
             )
         case (.authenticated, .signOutSucceeded),
              (.authenticated, .signOutFailed):
+            Transition(state: .signedOut, effect: .deleteKeychain)
+        case let (.authenticated, .userUpdated(user)):
+            Transition(state: .authenticated(user))
+        case (.authenticated, .localSessionEnded):
             Transition(state: .signedOut, effect: .deleteKeychain)
         case (.authenticated, .keychainWriteSucceeded):
             Transition(state: state)

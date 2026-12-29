@@ -13,22 +13,27 @@ Read `../AGENTS.md` and `../../AGENTS.md` before changing the app. Read
 
 Follow the same route/feature-folder convention as the other clients:
 
-- `routes/home/home_machine.rs` owns the local-first home lifecycle, SQLite
-  store, transactional outbox, and pure transitions. It is platform-independent
-  and its tests run on every host.
-- `routes/home/home_screen.rs` is the Reactor component, compiled only for
-  `target_os = "windows"`. It renders state and sends typed messages; background
-  store operations return completion messages.
+- `src/models/` is generated from `durable-object/openapi.yaml` by
+  `mise run agent-please-rust-openapi-generate`. The task emits the full model
+  surface and applies compiler fixes; do not hand-edit these files or maintain
+  parallel API DTOs.
+- `routes/app/app_screen.rs` is the Reactor composition root. It owns
+  destination selection, authenticated feature creation, browser handoff, and
+  maps machine effects onto `spawn_background` completion messages.
+- `routes/home/home_dashboard_screen.rs` renders the signed-in dashboard and
+  recent conversations. `routes/conversations/` owns the SQLite conversation
+  store, transactional outbox, history machine, and transcript UI.
+  `routes/billing/` owns the read-only wallet/history and browser top-up
+  handoff. `routes/settings/` owns account editing, storage-location migration,
+  handoff import/export, and confirmed deletion.
 - `routes/auth/auth_machine.rs` owns the system-browser PKCE sign-in, session
   exchange, keyring persistence, and pure auth transitions. Its tests run on
-  every host.
-- `routes/auth/auth_screen.rs` is the Windows-only auth UI, rendered inside
-  `HomeScreen` so the notes UI stays behind the authenticated state. Auth base
-  URLs come from `AGENT_PLEASE_WEB_BASE_URL` and
+  every host. Auth base URLs come from `AGENT_PLEASE_WEB_BASE_URL` and
   `AGENT_PLEASE_API_BASE_URL`, defaulting to the production services.
-- `shared/updates/update_machine.rs` owns the user-initiated update lifecycle,
-  manifest verification, download, and installer handoff. Portable tests also
-  run on non-Windows hosts.
+- `shared/transport.rs` reads the stored desktop session and performs generated
+  user-transition requests. `shared/updates/update_machine.rs` owns the
+  user-initiated update lifecycle, manifest verification, download, and
+  installer handoff. Portable tests also run on non-Windows hosts.
 - `main.rs` starts the Reactor application on Windows. `build.rs` stages the
   Windows App Runtime only on Windows.
 - `*.test.rs` files sit beside the code they test and are included with an

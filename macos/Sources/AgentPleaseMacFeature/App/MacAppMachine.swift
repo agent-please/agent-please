@@ -5,6 +5,11 @@ import Foundation
 public final class MacAppMachine {
     public enum Destination: String, CaseIterable, Hashable {
         case home
+        case live
+        case history
+        case billing
+        case settings
+        case linkDevice
         #if DEBUG
         case agent
         #endif
@@ -46,6 +51,16 @@ extension MacAppMachine.Destination {
         switch self {
         case .home:
             "Home"
+        case .live:
+            "Live conversation"
+        case .history:
+            "History"
+        case .billing:
+            "Credits and billing"
+        case .settings:
+            "Settings"
+        case .linkDevice:
+            "Link a device"
         #if DEBUG
         case .agent:
             "Agent"
@@ -57,6 +72,16 @@ extension MacAppMachine.Destination {
         switch self {
         case .home:
             "house"
+        case .live:
+            "waveform"
+        case .history:
+            "clock.arrow.circlepath"
+        case .billing:
+            "creditcard"
+        case .settings:
+            "gearshape"
+        case .linkDevice:
+            "link"
         #if DEBUG
         case .agent:
             "sparkles"

@@ -110,6 +110,7 @@ pub enum Event {
     RestoreCompleted(Result<Option<AuthSession>, String>),
     SignOutRequested,
     SignOutCompleted(Result<(), String>),
+    LocalSessionEnded,
     AccountSettingsRequested,
 }
 
@@ -127,6 +128,7 @@ pub enum Effect {
     },
     RestoreSession,
     SignOut,
+    ClearLocalSession,
     OpenAccountSettings,
 }
 
@@ -253,6 +255,13 @@ impl AuthMachine {
                     let _ = webbrowser::open("https://agentp.lease/settings");
                 });
             }
+            Effect::ClearLocalSession => {
+                thread::spawn(move || {
+                    if let Ok(entry) = session_entry() {
+                        let _ = delete_credential(&entry);
+                    }
+                });
+            }
         }
     }
 }
@@ -343,6 +352,10 @@ pub fn transition(state: &State, event: &Event) -> Transition {
         (State::Authenticated { .. }, Event::AccountSettingsRequested) => Transition {
             state: state.clone(),
             effects: vec![Effect::OpenAccountSettings],
+        },
+        (State::Authenticated { .. }, Event::LocalSessionEnded) => Transition {
+            state: State::SignedOut,
+            effects: vec![Effect::ClearLocalSession],
         },
         (State::Loading, Event::SignOutCompleted(Ok(()))) => Transition {
             state: State::SignedOut,
@@ -579,12 +592,11 @@ fn parse_exchange_response(body: &[u8]) -> Result<AuthSession, String> {
 }
 
 #[derive(Serialize, Deserialize)]
-struct StoredSession {
-    token: String,
+pub(crate) struct StoredSession {
+    pub(crate) token: String,
     #[serde(rename = "userId")]
-    user_id: String,
-    #[serde(rename = "expiresAt")]
-    expires_at: i64,
+    pub(crate) user_id: String,
+    pub(crate) expires_at: i64,
 }
 
 #[derive(Deserialize)]
@@ -721,6 +733,22 @@ fn read_session(
         return Err(api_error("Couldn't read your session", status, &body));
     }
     parse_session_read_response(&body).map(Some)
+}
+
+pub(crate) fn read_api_session() -> Result<Option<StoredSession>, String> {
+    let entry = session_entry()?;
+    let json = match entry.get_password() {
+        Ok(json) => json,
+        Err(keyring::v1::Error::NoEntry) => return Ok(None),
+        Err(error) => return Err(format!("Couldn't read the saved session: {error}")),
+    };
+    match serde_json::from_str(&json) {
+        Ok(stored) => Ok(Some(stored)),
+        Err(_) => {
+            delete_credential(&entry)?;
+            Ok(None)
+        }
+    }
 }
 
 fn restore_session(configuration: &AuthConfiguration) -> Result<Option<AuthSession>, String> {

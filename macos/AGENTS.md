@@ -28,8 +28,29 @@ is not the chosen baseline for this new app.
   screens, mirroring the other native clients.
 - `Sources/AgentPleaseMacFeature/Routes/Auth/` — system-browser desktop
   sign-in (`DesktopAuthMachine`), the auth gate, and the sign-in screen.
+- `Sources/AgentPleaseMacFeature/Routes/Conversations/` — SwiftData-backed
+  conversation history and transcript detail. `ConversationHistoryMachine`
+  is an actor with a pure transition kernel; the screen's `@MainActor`
+  controller is a thin `AsyncStream` mirror, not a second state owner.
+- `Sources/AgentPleaseMacFeature/Routes/Billing/` — read-only wallet and
+  purchase/session history. Desktop top-ups open the authenticated web billing
+  page; the app never grants credits.
+- `Sources/AgentPleaseMacFeature/Routes/Settings/` — account editing,
+  conversation storage-location selection and migration, conversation handoff
+  import/export, support/legal links, and confirmed account deletion. A
+  successful delete clears the local desktop session.
 - `Sources/AgentPleaseMacFeature/Shared/` — macOS-local transport, theme, and
   persistence. Do not move code here from iOS.
+- `Shared/Transport/DesktopAPIClient.swift` — generated OpenAPI client with a
+  Keychain-backed bearer middleware. Feature actors build
+  `Components.Schemas.UserTransitionRequest` values from the generated full
+  contract; do not add parallel hand-written API DTOs.
+- `Shared/Persistence/ConversationStore.swift` — the `ConversationStorage`
+  actor shared by history, live, and settings, plus its SwiftData managed store
+  under `~/Library/Application Support/agent-please/` and the optional
+  working-directory store under `AgentPlease/conversations/`. Handoff packages
+  use the canonical `userId`, `messageCount`, and per-message `id`/`timestamp`
+  contract.
 - Tests are colocated in each feature's `Tests/` directory with `.test.swift` names. Package.swift gives each test directory its own test target and excludes it from the production target.
 
 ## Desktop authentication

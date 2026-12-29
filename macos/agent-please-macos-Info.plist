@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Agent Please uses the microphone for live conversations with Agent P.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Agent Please uses the camera when you choose to share visual context in a live conversation.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Agent Please shares your screen only when you choose screen sharing in a live conversation.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

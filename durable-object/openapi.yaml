@@ -580,8 +580,10 @@ components:
           type: integer
         starterGrantedAt:
           type: integer
+          format: int64
         updatedAt:
           type: integer
+          format: int64
     BillingPurchase:
       type: object
       required:
@@ -605,8 +607,10 @@ components:
           enum: [completed, refunded]
         purchasedAt:
           type: integer
+          format: int64
         refundedAt:
           type: integer
+          format: int64
           nullable: true
     BillingSessionReceipt:
       type: object
@@ -624,8 +628,10 @@ components:
           enum: [charged, refunded]
         createdAt:
           type: integer
+          format: int64
         refundedAt:
           type: integer
+          format: int64
           nullable: true
     PublicKeyCredentialDescriptor:
       type: object

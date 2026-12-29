@@ -36,6 +36,7 @@ AGENT_PLEASE_ANDROID_UPLOAD_KEYSTORE_PASSWORD = { age = "YWdlLWVuY3J5cHRpb24ub3J
 [task_config]
 includes = [
   "mise/tasks/agent-please-android.toml",
+  "mise/tasks/agent-please-desktop.toml",
   "mise/tasks/agent-please-durable-object.toml",
   "mise/tasks/agent-please-ios.toml",
   "mise/tasks/agent-please-linux.toml",

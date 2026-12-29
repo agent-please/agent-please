@@ -9,6 +9,14 @@ public struct MacRootView: View {
     #if DEBUG
     @State private var agentMachine: DesktopAgentMachine
     #endif
+    @State private var conversationController: ConversationHistoryController?
+    @State private var billingController: BillingController?
+    @State private var settingsController: AccountSettingsController?
+    @State private var storageController: StorageController?
+    @State private var handoffController: HandoffController?
+    @State private var liveController: LiveConversationController?
+    @State private var enrollmentController: DeviceEnrollmentController?
+    @State private var featureError: String?
     private let authMachine: DesktopAuthMachine?
 
     public init(
@@ -80,26 +88,210 @@ public struct MacRootView: View {
             }
             .navigationTitle("Agent Please")
             .safeAreaInset(edge: .bottom) {
-                signedInFooter(authMachine: authMachine, user: user)
+                signedInFooter(
+                    authMachine: authMachine,
+                    user: user,
+                    onAccountSettings: {
+                        machine.send(.destinationSelected(.settings))
+                    }
+                )
             }
         } detail: {
-            switch machine.state {
-            case .browsing(.home):
-                HomeScreen()
-            #if DEBUG
-            case .browsing(.agent):
-                DesktopAgentScreen(
-                    machine: agentMachine,
-                    userID: user.id
-                )
-            #endif
-            }
+            destinationContent(authMachine: authMachine, user: user)
         }
+        .task(id: user.id) {
+            await loadFeatureControllers(for: user)
+        }
+        .onDisappear {
+            resetFeatureControllers()
+        }
+    }
+
+    @ViewBuilder
+    private func destinationContent(
+        authMachine: DesktopAuthMachine,
+        user: DesktopAuthUser
+    ) -> some View {
+        switch machine.state {
+        case .browsing(.home):
+            if let conversationController, let billingController {
+                HomeScreen(
+                    user: user,
+                    conversationController: conversationController,
+                    billingController: billingController,
+                    appMachine: machine
+                )
+            } else {
+                featureLoadingView(user: user)
+            }
+        case .browsing(.live):
+            if let liveController {
+                LiveConversationScreen(
+                    controller: liveController,
+                    user: user,
+                    appMachine: machine
+                )
+            } else {
+                featureLoadingView(user: user)
+            }
+        case .browsing(.history):
+            if let conversationController {
+                ConversationHistoryScreen(
+                    controller: conversationController,
+                    appMachine: machine
+                )
+            } else {
+                featureLoadingView(user: user)
+            }
+        case .browsing(.billing):
+            if let billingController {
+                BillingScreen(
+                    controller: billingController,
+                    webBaseURL: DesktopAuthConfiguration.live().webBaseURL
+                )
+            } else {
+                featureLoadingView(user: user)
+            }
+        case .browsing(.linkDevice):
+            if let enrollmentController {
+                DeviceEnrollmentScreen(
+                    controller: enrollmentController,
+                    onDismiss: {
+                        machine.send(.destinationSelected(.settings))
+                    }
+                )
+            } else {
+                featureLoadingView(user: user)
+            }
+        case .browsing(.settings):
+            if let settingsController,
+                let conversationController,
+                let storageController,
+                let handoffController
+            {
+                AccountSettingsScreen(
+                    controller: settingsController,
+                    conversationState: conversationController.state,
+                    storageController: storageController,
+                    handoffController: handoffController,
+                    webBaseURL: DesktopAuthConfiguration.live().webBaseURL,
+                    onUserUpdated: { updatedUser in
+                        authMachine.send(.userUpdated(updatedUser))
+                    },
+                    onConversationsChanged: {
+                        conversationController.send(.refreshRequested)
+                    },
+                    onAccountDeleted: {
+                        authMachine.send(.localSessionEnded)
+                        resetFeatureControllers()
+                    }
+                )
+            } else {
+                featureLoadingView(user: user)
+            }
+        #if DEBUG
+        case .browsing(.agent):
+            DesktopAgentScreen(
+                machine: agentMachine,
+                userID: user.id
+            )
+        #endif
+        }
+    }
+
+    @ViewBuilder
+    private func featureLoadingView(user: DesktopAuthUser) -> some View {
+        if let featureError {
+            ContentUnavailableView {
+                Label("Agent Please couldn't open its local store", systemImage: "externaldrive")
+            } description: {
+                Text(featureError)
+            } actions: {
+                Button("Try Again") {
+                    self.featureError = nil
+                    Task {
+                        await loadFeatureControllers(for: user, force: true)
+                    }
+                }
+            }
+        } else {
+            ProgressView("Opening your local space…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func loadFeatureControllers(
+        for user: DesktopAuthUser,
+        force: Bool = false
+    ) async {
+        guard force || conversationController == nil else { return }
+        featureError = nil
+        do {
+            let store = try await Task.detached(priority: .userInitiated) {
+                try await ConversationStorage.live()
+            }.value
+            let api = DesktopAPIClient()
+            conversationController = ConversationHistoryController(
+                machine: ConversationHistoryMachine(
+                    actors: .live(store: store, userID: user.id)
+                )
+            )
+            billingController = BillingController(
+                machine: BillingMachine(
+                    actors: .live(api: api, userID: user.id)
+                )
+            )
+            settingsController = AccountSettingsController(
+                machine: AccountSettingsMachine(
+                    user: user,
+                    actors: .live(api: api, userID: user.id)
+                ),
+                user: user
+            )
+            storageController = StorageController(
+                machine: StorageMachine(
+                    actors: .live(storage: store)
+                )
+            )
+            handoffController = HandoffController(
+                machine: HandoffMachine(
+                    actors: .live(storage: store)
+                )
+            )
+            liveController = LiveConversationController(
+                machine: LiveConversationMachine(
+                    actors: .live(api: api, store: store)
+                )
+            )
+            enrollmentController = DeviceEnrollmentController(
+                machine: DeviceEnrollmentMachine(
+                    actors: .live(
+                        api: api,
+                        userID: user.id,
+                        webBaseURL: DesktopAuthConfiguration.live().webBaseURL
+                    )
+                )
+            )
+        } catch {
+            featureError = error.localizedDescription
+        }
+    }
+
+    private func resetFeatureControllers() {
+        conversationController = nil
+        billingController = nil
+        settingsController = nil
+        storageController = nil
+        handoffController = nil
+        liveController = nil
+        enrollmentController = nil
+        featureError = nil
     }
 
     private func signedInFooter(
         authMachine: DesktopAuthMachine,
-        user: DesktopAuthUser
+        user: DesktopAuthUser,
+        onAccountSettings: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(user.displayName)
@@ -107,13 +299,8 @@ public struct MacRootView: View {
             Text(user.name)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Link(
-                "Account settings",
-                destination: DesktopAuthConfiguration.live()
-                    .webBaseURL
-                    .appending(path: "settings")
-            )
-            .buttonStyle(.borderless)
+            Button("Account settings", action: onAccountSettings)
+                .buttonStyle(.borderless)
             Button("Sign Out") {
                 authMachine.send(.signOutRequested)
             }

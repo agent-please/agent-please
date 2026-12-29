@@ -1,12 +1,8 @@
 use std::path::PathBuf;
 
-use agent_please_linux::routes::auth::auth_machine::{
-    AuthConfiguration, AuthMachine, Event as AuthEvent,
-};
-use agent_please_linux::routes::home::home_machine::{
-    AgentPleaseMachine, Event, default_data_directory,
-};
-use agent_please_linux::routes::home::home_screen::AgentPleaseScreen;
+use agent_please_linux::routes::app::app_screen::AgentPleaseScreen;
+use agent_please_linux::routes::auth::auth_machine::{AuthConfiguration, AuthMachine};
+use agent_please_linux::routes::home::home_machine::default_data_directory;
 use agent_please_linux::shared::updates::update_machine::{UpdateConfiguration, UpdateMachine};
 use directories::ProjectDirs;
 use eframe::egui::ViewportBuilder;
@@ -16,16 +12,8 @@ fn main() -> eframe::Result<()> {
     let cache_directory = ProjectDirs::from("", "", "agent-please")
         .map(|project_directories| project_directories.cache_dir().to_path_buf())
         .unwrap_or_else(|| PathBuf::from(".").join("agent-please-cache"));
-    let mut machine = match AgentPleaseMachine::open(data_directory) {
-        Ok(machine) => machine,
-        Err(error) => {
-            eprintln!("{error}");
-            std::process::exit(1);
-        }
-    };
-    machine.send(Event::Started);
-    let mut auth_machine = AuthMachine::new(AuthConfiguration::from_environment());
-    auth_machine.send(AuthEvent::Started);
+    let configuration = AuthConfiguration::from_environment();
+    let auth_machine = AuthMachine::new(configuration.clone());
     let update_machine = UpdateMachine::new(UpdateConfiguration::from_build(cache_directory));
     let native_options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -41,9 +29,10 @@ fn main() -> eframe::Result<()> {
         native_options,
         Box::new(|_creation_context| {
             Ok(Box::new(AgentPleaseScreen::new(
-                machine,
+                configuration,
                 update_machine,
                 auth_machine,
+                data_directory,
             )))
         }),
     )

@@ -2,11 +2,11 @@
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use agent_please_windows::routes::home::home_screen::HomeScreen;
+    use agent_please_windows::routes::app::app_screen::AppScreen;
     use windows_reactor::App;
 
     pub fn run() {
-        App::run_component::<HomeScreen>(()).unwrap();
+        App::run_component::<AppScreen>(()).unwrap();
     }
 }
 

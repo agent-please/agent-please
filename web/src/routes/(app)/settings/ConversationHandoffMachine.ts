@@ -7,7 +7,7 @@ import type {
 type HandoffManifest = {
   schemaVersion: 1;
   exportedAt: number;
-  source: 'web' | 'ios' | 'android';
+  source: 'web' | 'ios' | 'android' | 'macos' | 'windows' | 'linux';
   conversations: ConversationRecord[];
   grants: {
     shareId: string;

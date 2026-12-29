@@ -11,16 +11,24 @@ Read `../AGENTS.md` and `../../AGENTS.md` before changing the app. Read
 
 Follow the same route/feature-folder convention as the other clients:
 
-- `routes/home/home_machine.rs` owns the local-first home lifecycle, SQLite
-  store, transactional outbox, and effect actors.
-- `routes/home/home_screen.rs` renders machine state and sends typed events. It
-  does not own persistence, synchronization, or update decisions.
+- `src/models/` is generated from `durable-object/openapi.yaml` by
+  `mise run agent-please-rust-openapi-generate`. The task emits the full model
+  surface and applies compiler fixes; do not hand-edit these files or maintain
+  parallel API DTOs.
+- `routes/app/app_screen.rs` is the eframe composition root. It owns destination
+  selection, authenticated feature creation, and browser handoff. The
+  `routes/conversations/` machine owns the local-first transcript projection and
+  transactional outbox; `routes/billing/` owns read-only wallet/history and
+  browser top-ups; `routes/settings/` owns account editing, storage-location
+  migration, handoff import/export, and confirmed deletion.
 - `routes/auth/auth_machine.rs` owns the system-browser sign-in lifecycle,
   PKCE, loopback callback, keyring-backed session, and effect actors.
 - `routes/auth/auth_screen.rs` renders auth state and sends typed events. It
   does not own persistence, the browser callback, or session exchange.
-- `shared/updates/update_machine.rs` owns the user-initiated update lifecycle,
-  manifest verification, download, and platform installer handoff.
+- `shared/transport.rs` reads the stored desktop session and performs generated
+  user-transition requests. `shared/updates/update_machine.rs` owns the
+  user-initiated update lifecycle, manifest verification, download, and
+  platform installer handoff.
 - `main.rs` composes the machines and their platform actors at the eframe entry
   point.
 - `*.test.rs` files sit beside the code they test and are included with an
@@ -36,10 +44,13 @@ SQLite live beside it in `blobs/`. `AGENT_PLEASE_DATA_DIR` overrides the data
 root for development and portable installs. A sibling `agent-please/` directory
 next to the executable is used when present.
 
-Every local mutation and its durable outbox record commit in one SQLite
-transaction. UI reads come from SQLite. The network is never in the UI's write
-path. WAL sidecar files belong to the live database; use SQLite's backup or
-`VACUUM INTO` for a consistent export.
+Conversation records and their transactional outbox entries commit together in
+`routes/conversations/conversation_machine.rs`. UI reads come from SQLite. The
+network is never in the UI's write path. WAL sidecar files belong to the live
+database; use SQLite's backup or `VACUUM INTO` for a consistent export.
+The optional working-directory store writes `AgentPlease/conversations/` with
+`metadata.json` and `conversation.jsonl`; handoff packages preserve the full
+message contract, including `messageCount` and message `id`/`timestamp`.
 
 Machines use the explicit `(state, event) -> (state, effects)` model. State and
 events are Rust enums with payloads; transitions are pure and exhaustive.

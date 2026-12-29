@@ -164,10 +164,18 @@ impl UpdateMachine {
         transition(state, event)
     }
 
-    pub fn send(&mut self, event: Event) {
+    pub fn apply(&mut self, event: Event) -> Vec<Effect> {
         let next = Self::transition(&self.state, &event);
         self.state = next.state;
-        for effect in next.effects {
+        next.effects
+    }
+
+    pub fn actors(&self) -> &Actors {
+        &self.actors
+    }
+
+    pub fn send(&mut self, event: Event) {
+        for effect in self.apply(event) {
             self.run_effect(effect);
         }
     }
