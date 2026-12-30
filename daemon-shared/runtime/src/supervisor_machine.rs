@@ -5,7 +5,7 @@ use agent_please_daemon_transport::{RelayConfiguration, RelayConnection, RelayEv
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::daemon::{DaemonCore, DaemonError};
+use crate::daemon_machine::{DaemonCore, DaemonError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DaemonSupervisorState {

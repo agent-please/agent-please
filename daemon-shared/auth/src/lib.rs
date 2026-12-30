@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -16,14 +16,24 @@ use url::Url;
 use uuid::Uuid;
 
 const KEYRING_SERVICE: &str = "dev.agentp.lease.desktop.auth";
-fn credential_account() -> String {
-    let channel =
-        std::env::var("AGENT_PLEASE_DAEMON_CHANNEL").unwrap_or_else(|_| "production".to_string());
+fn credential_account_for(debug_argument: bool, configured_channel: Option<String>) -> String {
+    let channel = if debug_argument {
+        "debug".to_string()
+    } else {
+        configured_channel.unwrap_or_else(|| "production".to_string())
+    };
     if channel == "production" {
         "desktop-session".to_string()
     } else {
         format!("desktop-session-{channel}")
     }
+}
+
+fn credential_account() -> String {
+    credential_account_for(
+        std::env::args().any(|argument| argument == "--debug"),
+        std::env::var("AGENT_PLEASE_DAEMON_CHANNEL").ok(),
+    )
 }
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -245,6 +255,17 @@ pub fn parse_callback_request(request: &str) -> Option<(String, String)> {
     Some((code?, state?))
 }
 
+fn configure_callback_stream(stream: &TcpStream) -> Result<(), AuthError> {
+    stream.set_nonblocking(false).map_err(|error| AuthError {
+        message: format!("Couldn't configure the sign-in callback: {error}"),
+    })?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|error| AuthError {
+            message: format!("Couldn't configure the sign-in callback: {error}"),
+        })
+}
+
 fn wait_for_callback(listener: TcpListener) -> Result<(String, String), AuthError> {
     let deadline = Instant::now() + CALLBACK_TIMEOUT;
     loop {
@@ -252,11 +273,7 @@ fn wait_for_callback(listener: TcpListener) -> Result<(String, String), AuthErro
             Ok((mut stream, _)) => {
                 let mut request = Vec::new();
                 let mut buffer = [0_u8; 4096];
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .map_err(|error| AuthError {
-                        message: format!("Couldn't configure the sign-in callback: {error}"),
-                    })?;
+                configure_callback_stream(&stream)?;
                 loop {
                     match stream.read(&mut buffer) {
                         Ok(0) => break,
@@ -413,5 +430,33 @@ mod tests {
             parse_callback_request("GET /other?code=a&state=b HTTP/1.1"),
             None
         );
+    }
+
+    #[test]
+    fn debug_argument_uses_the_debug_credential_account() {
+        assert_eq!(credential_account_for(true, None), "desktop-session-debug");
+        assert_eq!(
+            credential_account_for(false, Some("debug".to_string())),
+            "desktop-session-debug"
+        );
+        assert_eq!(credential_account_for(false, None), "desktop-session");
+    }
+
+    #[test]
+    fn callback_stream_waits_for_request_bytes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let writer = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(address).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            stream.write_all(b"hello").unwrap();
+        });
+        let (mut reader, _) = listener.accept().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        configure_callback_stream(&reader).unwrap();
+        let mut request = [0_u8; 5];
+        reader.read_exact(&mut request).unwrap();
+        writer.join().unwrap();
+        assert_eq!(&request, b"hello");
     }
 }

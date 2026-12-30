@@ -14,7 +14,7 @@ use agent_please_daemon_transport::{PeerRole, RelayConfiguration};
 use uuid::Uuid;
 
 #[cfg(target_os = "macos")]
-mod computer_use;
+mod computer_use_actor;
 mod service;
 
 fn daemon_channel() -> String {
@@ -204,7 +204,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     };
     let local_tools = LocalToolExecutor::new("sh".to_string(), "-c".to_string());
     #[cfg(target_os = "macos")]
-    let tools = computer_use::tool_executor(local_tools);
+    let tools = computer_use_actor::tool_executor(local_tools);
     #[cfg(not(target_os = "macos"))]
     let tools = Arc::new(local_tools);
     let runtime = OwnedAgentRuntime::new(
@@ -225,6 +225,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    {
+        let mut arguments = std::env::args().skip(1);
+        if arguments.next().as_deref() == Some("permission-prompt") {
+            let header = arguments.next().unwrap_or_default();
+            let message = arguments.next().unwrap_or_default();
+            let accepted = computer_use_actor::show_permission_rationale_dialog(&header, &message);
+            std::process::exit(if accepted { 0 } else { 1 });
+        }
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

@@ -14,7 +14,7 @@ use agent_please_daemon_transport::{PeerRole, RelayConfiguration};
 use uuid::Uuid;
 
 #[cfg(target_os = "windows")]
-mod computer_use;
+mod computer_use_actor;
 mod service;
 
 fn daemon_channel() -> String {
@@ -209,7 +209,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     };
     let local_tools = LocalToolExecutor::new("cmd".to_string(), "/C".to_string());
     #[cfg(target_os = "windows")]
-    let tools = computer_use::tool_executor(local_tools);
+    let tools = computer_use_actor::tool_executor(local_tools);
     #[cfg(not(target_os = "windows"))]
     let tools = Arc::new(local_tools);
     let runtime = OwnedAgentRuntime::new(

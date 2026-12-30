@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::io;
 
+use agent_please_daemon_auth::AuthSession;
 use agent_please_daemon_protocol::{
     CommandEnvelope, ControllerCommand, DaemonEvent, TaskId, TaskState,
 };
@@ -17,15 +18,32 @@ fn required_environment(name: &str) -> io::Result<String> {
     })
 }
 
+fn development_session() -> io::Result<AuthSession> {
+    if let (Ok(token), Ok(user_id)) = (
+        std::env::var("AGENT_PLEASE_AUTH_TOKEN"),
+        std::env::var("AGENT_PLEASE_USER_ID"),
+    ) {
+        return Ok(AuthSession {
+            token,
+            user_id,
+            expires_at: i64::MAX,
+        });
+    }
+    agent_please_daemon_auth::load_session()
+        .map_err(|error| io::Error::other(error.to_string()))?
+        .ok_or_else(|| io::Error::other("Sign in with the daemon login command first."))
+}
+
 async fn run() -> Result<(), Box<dyn Error>> {
+    let session = development_session()?;
     let configuration = RelayConfiguration {
         base_url: std::env::var("AGENT_PLEASE_API_BASE_URL")
             .unwrap_or_else(|_| "https://api.agentp.lease".to_string()),
-        user_id: required_environment("AGENT_PLEASE_USER_ID")?,
+        user_id: session.user_id,
         device_id: format!("controller-{}", Uuid::new_v4()),
         device_name: "Development Controller".to_string(),
         role: PeerRole::Controller,
-        auth_token: required_environment("AGENT_PLEASE_AUTH_TOKEN")?,
+        auth_token: session.token,
     };
     let target_device_id = required_environment("AGENT_PLEASE_TARGET_DEVICE_ID")?;
     let goal = std::env::var("AGENT_PLEASE_GOAL")

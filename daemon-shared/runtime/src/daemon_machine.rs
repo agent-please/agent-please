@@ -461,7 +461,7 @@ pub async fn run_desktop_daemon(
 ) -> Result<(), DaemonError> {
     let journal = SqliteTaskJournal::open(configuration.journal_path)?;
     let core = DaemonCore::new(runtime, journal).await?;
-    crate::supervisor::run_supervisor(configuration.relay, core).await
+    crate::supervisor_machine::run_supervisor(configuration.relay, core).await
 }
 
 #[cfg(test)]

@@ -3,22 +3,31 @@ use std::mem::MaybeUninit;
 
 use accessibility::{AXAttribute, AXUIElement, AXUIElementAttributes};
 use accessibility_sys::{
-    AXIsProcessTrusted, AXUIElementGetPid, AXUIElementSetAttributeValue, AXValueGetTypeID,
-    AXValueGetValue, AXValueRef, kAXValueTypeCGPoint, kAXValueTypeCGSize,
+    AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElementGetPid,
+    AXUIElementSetAttributeValue, AXValueGetTypeID, AXValueGetValue, AXValueRef,
+    kAXTrustedCheckOptionPrompt, kAXValueTypeCGPoint, kAXValueTypeCGSize,
 };
 use agent_please_daemon_runtime::{
     ComputerUseAction as Action, ComputerUseApp as AppIdentity, ComputerUseElement as Element,
-    ComputerUseObservation as Observation, ComputerUseObserveRequest, ComputerUsePlatform,
-    ComputerUseRect as Rect, LocalToolExecutor, computer_use_executor,
+    ComputerUseObservation as Observation, ComputerUseObserveRequest, ComputerUsePermission,
+    ComputerUsePlatform, ComputerUseRect as Rect, LocalToolExecutor, computer_use_executor,
 };
 use core_foundation::base::{CFGetTypeID, CFType, TCFType};
+use core_foundation::boolean::CFBoolean;
+use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::CFString;
+use core_graphics::access::ScreenCaptureAccess;
 use core_graphics::event::{
     CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, KeyCode,
 };
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::{CGPoint, CGSize};
 use image::ImageFormat;
+use objc2::MainThreadMarker;
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicy,
+};
+use objc2_foundation::NSString;
 use screencapturekit::prelude::*;
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 
@@ -35,11 +44,43 @@ impl ComputerUsePlatform for MacComputerUsePlatform {
         true
     }
 
+    fn check_permission(&self, permission: ComputerUsePermission) -> bool {
+        match permission {
+            ComputerUsePermission::Accessibility => accessibility_enabled(),
+            ComputerUsePermission::ScreenRecording => ScreenCaptureAccess.preflight(),
+        }
+    }
+
+    fn show_permission_rationale(&self, title: &str, message: &str) -> bool {
+        std::env::current_exe()
+            .ok()
+            .and_then(|executable| {
+                std::process::Command::new(executable)
+                    .arg("permission-prompt")
+                    .arg(title)
+                    .arg(message)
+                    .status()
+                    .ok()
+            })
+            .is_some_and(|status| status.success())
+    }
+
+    fn request_permission(&self, permission: ComputerUsePermission) -> bool {
+        match permission {
+            ComputerUsePermission::Accessibility => {
+                request_accessibility_permission();
+                accessibility_enabled()
+            }
+            ComputerUsePermission::ScreenRecording => {
+                let access = ScreenCaptureAccess;
+                access.request();
+                access.preflight()
+            }
+        }
+    }
+
     fn observe(&self, request: &ComputerUseObserveRequest) -> Result<Observation, String> {
-        observe(
-            request.target_process_name.clone(),
-            request.include_screenshot,
-        )
+        observe(request.include_screenshot)
     }
 
     fn perform(&self, action: &Action) -> Result<(), String> {
@@ -55,6 +96,32 @@ pub fn tool_executor(
 
 fn accessibility_enabled() -> bool {
     unsafe { AXIsProcessTrusted() }
+}
+
+pub(crate) fn show_permission_rationale_dialog(header: &str, message: &str) -> bool {
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return false;
+    };
+    let application = NSApplication::sharedApplication(main_thread);
+    application.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    application.activate();
+    let alert = NSAlert::new(main_thread);
+    alert.setMessageText(&NSString::from_str(header));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str("Continue"));
+    alert.addButtonWithTitle(&NSString::from_str("Not Now"));
+    alert.runModal() == NSAlertFirstButtonReturn
+}
+
+fn request_accessibility_permission() {
+    unsafe {
+        let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
+        let options = CFDictionary::from_CFType_pairs(&[(
+            key.as_CFType(),
+            CFBoolean::true_value().as_CFType(),
+        )]);
+        AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
+    }
 }
 
 fn focused_application() -> Result<AXUIElement, String> {
@@ -158,16 +225,7 @@ fn element_at_path(root: &AXUIElement, path: &str) -> Result<AXUIElement, String
     Ok(current)
 }
 
-fn observe(
-    target_process_name: Option<String>,
-    include_screenshot: bool,
-) -> Result<Observation, String> {
-    if !accessibility_enabled() {
-        return Err(
-            "Accessibility permission is required. Grant Agent Please access in System Settings → Privacy & Security → Accessibility."
-                .to_string(),
-        );
-    }
+fn observe(include_screenshot: bool) -> Result<Observation, String> {
     let application = focused_application()?;
     let app_name = application
         .title()
@@ -179,11 +237,6 @@ fn observe(
         process_id: process_id(&application),
         name: app_name.clone(),
     };
-    if let Some(target) = target_process_name
-        && !app_name.to_lowercase().contains(&target.to_lowercase())
-    {
-        return Err(format!("{target} is not the active application."));
-    }
     let root = application
         .focused_window()
         .unwrap_or_else(|_| application.clone());
@@ -287,12 +340,6 @@ fn perform(action: Action) -> Result<(), String> {
             return Ok(());
         }
         _ => {}
-    }
-    if !accessibility_enabled() {
-        return Err(
-            "Accessibility permission is required. Grant Agent Please access in System Settings → Privacy & Security → Accessibility."
-                .to_string(),
-        );
     }
     let application = focused_application()?;
     let root = application

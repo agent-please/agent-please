@@ -1,4 +1,5 @@
 .DS_Store
+.daemon-debug/
 .saikat-machine-access-ed25519
 .venv/
 *.aab

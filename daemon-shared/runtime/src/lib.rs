@@ -1,13 +1,13 @@
 pub mod agent_run_machine;
 pub mod agent_runtime;
-pub mod computer_use;
-pub mod daemon;
+pub mod computer_use_machine;
+pub mod daemon_machine;
 pub mod echo_runtime;
 pub mod journal;
 pub mod local_tools;
 pub mod owned_runtime;
 pub mod providers;
-pub mod supervisor;
+pub mod supervisor_machine;
 pub mod task_machine;
 
 pub use agent_run_machine::{
@@ -17,14 +17,15 @@ pub use agent_run_machine::{
 pub use agent_runtime::{
     AgentRuntime, RuntimeEvent, RuntimeEventSink, RuntimeRequest, RuntimeSession, RuntimeStartError,
 };
-pub use computer_use::{
-    ComputerUseAction, ComputerUseActionRequest, ComputerUseApp, ComputerUseEffect,
-    ComputerUseElement, ComputerUseEvent, ComputerUseInput, ComputerUseMachine,
-    ComputerUseObservation, ComputerUseObserveRequest, ComputerUsePlatform, ComputerUseRect,
-    ComputerUseState, ComputerUseToolExecutor, ComputerUseTransition, computer_use_executor,
-    computer_use_input, computer_use_result, computer_use_tools,
+pub use computer_use_machine::{
+    ComputerUseAction, ComputerUseActionRequest, ComputerUseApp, ComputerUseContext,
+    ComputerUseEffect, ComputerUseElement, ComputerUseEvent, ComputerUseInput, ComputerUseMachine,
+    ComputerUseObservation, ComputerUseObserveRequest, ComputerUsePermission, ComputerUsePlatform,
+    ComputerUseRect, ComputerUseRequest, ComputerUseState, ComputerUseToolExecutor,
+    ComputerUseTransition, computer_use_executor, computer_use_input, computer_use_result,
+    computer_use_tools,
 };
-pub use daemon::{DaemonCore, DaemonError, DaemonNodeConfiguration, run_desktop_daemon};
+pub use daemon_machine::{DaemonCore, DaemonError, DaemonNodeConfiguration, run_desktop_daemon};
 pub use echo_runtime::EchoAgentRuntime;
 pub use journal::{JournalError, SqliteTaskJournal};
 pub use local_tools::LocalToolExecutor;
@@ -35,7 +36,7 @@ pub use providers::{
     AgentMessage, AgentTool, AgentToolCall, AgentToolResult, ModelTurn, ProviderHttpRequest,
     ProviderSession, ProviderTransport, ToolContent,
 };
-pub use supervisor::{
+pub use supervisor_machine::{
     DaemonSupervisorEffect, DaemonSupervisorEvent, DaemonSupervisorMachine, DaemonSupervisorState,
     DaemonSupervisorTransition,
 };

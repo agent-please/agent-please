@@ -68,10 +68,14 @@ abstraction. Prefer plain Rust types, functions, and explicit state machines
 over custom macros or macro DSLs. Avoid platform-specific macros; use ordinary
 target-specific crates and modules. Existing derive macros are allowed only
 where the dependency makes them necessary. Every stateful lifecycle uses the
-repository's explicit state/event/effect model. Use Jiff for new Rust date/time
-code, not Chrono; migrate existing Chrono call sites when their owning file is
-touched, except the isolated OpenAPI-generated model boundary until the
-generator can emit Jiff.
+repository's explicit state/event/effect model. The programming model is UI +
+statecharts: non-UI behavior is owned by interoperating state machines, and UI
+renders snapshots and sends events. Platform actors perform one effect and
+return an event; they never own loops, polling, counters, or lifecycle
+decisions. Pure calculations are inlined in transitions or value types. Use
+Jiff for new Rust date/time code, not Chrono; migrate existing Chrono call sites
+when their owning file is touched, except the isolated OpenAPI-generated model
+boundary until the generator can emit Jiff.
 
 Daemons run with the full authority of the signed-in OS user, without an
 additional workspace or command sandbox. macOS uses a per-user LaunchAgent,
@@ -161,9 +165,11 @@ mise run agent-please-windows-daemon-debug-install
 
 Desktop capability is detected, not configured. For each task, Linux checks for
 a Wayland session, the AT-SPI accessibility bus, and the XDG desktop portal.
-macOS runs in the logged-in user's session, with OS permission prompts gating
-Accessibility and Screen Recording access. Windows checks UI Automation and a
-foreground window. If any required capability is absent,
+macOS runs in the logged-in user's session and exposes computer-use tools because
+the accessibility and screen-capture APIs are present. The first task that uses
+them shows an Agent Please rationale dialog, then invokes the OS permission
+prompt when the user continues. Permission is re-checked before each operation.
+Windows checks UI Automation and a foreground window. If any required capability is absent,
 the same daemon runs headlessly with shell, file, and network tools. The release
 artifact is identical. Debug installs use `.daemon-debug/<platform>`, separate
 device ids, separate credential entries, and separate service labels
@@ -200,7 +206,7 @@ Android update nudges rely on Play In-App Updates. They are available only for a
 
 ## Contextual permissions
 
-**Request sensitive permissions just in time, with an explanation first (Hard Rule).** Never trigger local-network, push-notification, camera, microphone, photo-library, tracking, or similar permission prompts at app launch or while the user is doing something unrelated. Start the flow only after the user chooses the feature that needs it, show an in-app rationale that states what will happen and why, and invoke the system prompt only after the user confirms. If the OS has no explicit request API for a capability (for example local-network access), gate the first operation that triggers the system prompt behind that rationale. A denied permission must leave the rest of the app usable and offer a path to retry from the same contextual entry point. Permission lifecycle belongs in the owning state machine; the UI sends an event and renders the rationale, it does not perform the permission work itself.
+**Request sensitive permissions just in time, with an explanation first (Hard Rule).** Never trigger local-network, push-notification, camera, microphone, photo-library, tracking, or similar permission prompts at app launch or while the user is doing something unrelated. Start the flow only after the user chooses the feature that needs it, show an in-app rationale that states what will happen and why, and invoke the system prompt only after the user confirms. If the OS has no explicit request API for a capability (for example local-network access), gate the first operation that triggers the system prompt behind that rationale. A denied permission must leave the rest of the app usable and offer a path to retry from the same contextual entry point. Permission lifecycle belongs in the owning state machine; the UI sends an event and renders the rationale, it does not perform the permission work itself. The machine owns permission waits, polling intervals, retry counts, and timeouts; actors perform a single wait or check and return an event, never the retry policy.
 
 ## Compact action buttons
 

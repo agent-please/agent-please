@@ -101,11 +101,21 @@ service definition passes `--<channel>` so restarts retain the channel.
 Linux desktop capability is detected per task: the daemon finds a Wayland
 session (including one that appears after the system service starts), sets the
 session bus environment, and verifies the AT-SPI accessibility bus and XDG
-desktop portal over D-Bus. macOS uses the logged-in user's session and OS
-permission prompts; Windows checks UI Automation and a foreground window. When
-the required APIs are present, computer-use tools are exposed; otherwise the daemon
+desktop portal over D-Bus. macOS exposes computer-use tools in the logged-in
+user's session and shows an Agent Please rationale before the OS permission
+prompt when a task first needs Accessibility or Screen Recording; Windows checks
+UI Automation and a foreground window. When the required APIs are present,
+computer-use tools are exposed; otherwise the daemon
 exposes only shell, file, and network tools. The same service and binary
 therefore work on desktops and headless servers without a mode flag.
+
+**The programming model is UI + statecharts (Hard Rule).** Non-UI behavior is
+owned by interoperating state machines; UI renders snapshots and sends events.
+In `ComputerUseMachine`, permission checks, rationale prompts, OS requests,
+polling intervals, retry counts, and timeout outcomes are states, context,
+events, and effects. Platform actors execute one effect and return an event;
+they must not own loops, polling, counters, or lifecycle decisions. Pure
+calculations are inlined in transitions or value types.
 
 ## Updates and validation
 
