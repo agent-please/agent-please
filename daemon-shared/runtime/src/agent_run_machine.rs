@@ -92,6 +92,9 @@ pub enum AgentRunEvent {
         now: Timestamp,
     },
     StopRequested,
+    RemoteAccessLost {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,6 +332,9 @@ impl AgentRunMachine {
                     Err(message) => failed(context.clone(), message),
                 }
             }
+            (state, AgentRunEvent::RemoteAccessLost { message }) => {
+                failed(state.context().clone(), message)
+            }
             (state, AgentRunEvent::StopRequested) => AgentRunTransition {
                 state: AgentRunState::Stopped {
                     context: state.context().clone(),
@@ -554,6 +560,18 @@ mod tests {
                 AgentRunEffect::EmitToolStarted { .. },
                 AgentRunEffect::ExecuteTool { .. }
             ]
+        ));
+
+        let revoked = AgentRunMachine::transition(
+            &executing.state,
+            AgentRunEvent::RemoteAccessLost {
+                message: "Device grant revoked".to_string(),
+            },
+        );
+        assert!(matches!(revoked.state, AgentRunState::Failed { .. }));
+        assert!(matches!(
+            revoked.effects.as_slice(),
+            [AgentRunEffect::EmitFailed { message }] if message == "Device grant revoked"
         ));
 
         let result = AgentToolResult {

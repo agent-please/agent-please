@@ -30,14 +30,18 @@ platform logic through conditional compilation inside shared crates.
 ## Execution model
 
 Every task has a pure transition function and a durable append-only journal.
+Keep command, recovery, and runtime-event decisions inline in the daemon
+transition. A single mailbox actor owns the registry and runtime handles;
+callbacks send events, and only the actor runs persistence and runtime effects.
 Persist tool start before executing a side effect and tool completion before
 acknowledging it to the model. On recovery, non-idempotent interrupted tools
 are marked interrupted, never blindly rerun.
 
 The daemon runs in the interactive user session so it can control that user's
 desktop. macOS uses a LaunchAgent, Windows a logon-session process, and Linux
-`systemd --user`. Surviving logout is optional; headless Linux servers may use
-a system service.
+a system service that runs as the installing user. Desktop availability is
+detected at runtime rather than configured as a separate product or install
+variant.
 
 The daemon connects outbound to the authenticated control plane. Clients attach
 from any device and resume from a durable event cursor. A running task survives
@@ -45,6 +49,24 @@ client disconnects. Only one controller may issue commands for a task at a
 time; additional clients may observe.
 
 ## Owned runtime
+
+The target desktop approval flow is one explicit, revocable grant per device,
+not a prompt for each routine click or keystroke. A valid grant allows routine
+actions for authenticated user requests while the user is away. Native OS
+permission prompts still apply. Credentials and biometrics are handled by the
+user, and purchases still require separate confirmation. The runtime, not the
+model, enforces these boundaries. The device grant authorizes routine actions
+without a per-action prompt. Sensitive-action handoff is not wired up yet;
+credentials, biometrics, and purchases must not be attempted autonomously until
+it is.
+Computer-use mode keeps file tools but does not expose or dispatch shell commands.
+
+Run `agent-please-daemon login`, then `agent-please-daemon approve-remote-access`
+locally before starting the daemon. The grant is bound to the account, device,
+and API endpoint. `agent-please-daemon revoke-remote-access` and `logout`
+invalidate it. Revocation blocks new runs and stops active runs at their next
+effect boundary; it cannot undo an effect already in progress. Reapproval
+requires restarting the daemon. Routine actions do not prompt for approval.
 
 Do not embed Goose, Copilot SDK, or another agent engine. The runtime owns
 provider adapters, streaming, tool calls, MCP, compaction, retries, and
@@ -64,6 +86,26 @@ Rust unit tests are colocated with the code they exercise in a
 `#[cfg(test)] mod tests` module in the same file. Integration tests may remain
 in `tests/` only when they exercise a public cross-crate contract. Do not create
 parallel `*.test.rs` files for ordinary unit tests.
+
+## Service registration
+
+The platform crates own `agent-please-daemon install` and
+`agent-please-daemon uninstall`. macOS writes a per-user LaunchAgent, Linux a
+system service running as the installing user, and Windows an interactive
+non-elevated `ONLOGON` scheduled task. Unit files never contain auth tokens.
+The service starts the same daemon binary and reconnects through the supervisor
+when the control connection drops. `AGENT_PLEASE_DAEMON_CHANNEL=debug|production`
+selects separate data directories, credential entries, and service names. The
+service definition passes `--<channel>` so restarts retain the channel.
+
+Linux desktop capability is detected per task: the daemon finds a Wayland
+session (including one that appears after the system service starts), sets the
+session bus environment, and verifies the AT-SPI accessibility bus and XDG
+desktop portal over D-Bus. macOS uses the logged-in user's session and OS
+permission prompts; Windows checks UI Automation and a foreground window. When
+the required APIs are present, computer-use tools are exposed; otherwise the daemon
+exposes only shell, file, and network tools. The same service and binary
+therefore work on desktops and headless servers without a mode flag.
 
 ## Updates and validation
 

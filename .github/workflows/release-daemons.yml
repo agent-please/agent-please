@@ -1,0 +1,168 @@
+name: Daemon release
+
+on:
+  push:
+    tags:
+      - "daemon-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daemon-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            directory: macos-daemon
+            target: aarch64-apple-darwin
+            binary: agent-please-macos-daemon
+            asset: agent-please-daemon-macos-aarch64
+            archive: tar.gz
+          - runner: macos-15-intel
+            directory: macos-daemon
+            target: x86_64-apple-darwin
+            binary: agent-please-macos-daemon
+            asset: agent-please-daemon-macos-x86_64
+            archive: tar.gz
+          - runner: ubuntu-24.04-arm
+            directory: linux-daemon
+            target: aarch64-unknown-linux-gnu
+            binary: agent-please-linux-daemon
+            asset: agent-please-daemon-linux-aarch64
+            archive: tar.gz
+          - runner: ubuntu-latest
+            directory: linux-daemon
+            target: x86_64-unknown-linux-gnu
+            binary: agent-please-linux-daemon
+            asset: agent-please-daemon-linux-x86_64
+            archive: tar.gz
+          - runner: windows-11-arm
+            directory: windows-daemon
+            target: aarch64-pc-windows-msvc
+            binary: agent-please-windows-daemon.exe
+            asset: agent-please-daemon-windows-aarch64
+            archive: zip
+          - runner: windows-latest
+            directory: windows-daemon
+            target: x86_64-pc-windows-msvc
+            binary: agent-please-windows-daemon.exe
+            asset: agent-please-daemon-windows-x86_64
+            archive: zip
+    steps:
+      - name: Check out the daemon source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build the daemon
+        working-directory: ${{ matrix.directory }}
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Import Developer ID certificate
+        if: startsWith(matrix.runner, 'macos-')
+        id: certificates
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
+          p12-password: ${{ secrets.APPSTORE_CERTIFICATES_PASSWORD }}
+      - name: Select Developer ID identity
+        if: startsWith(matrix.runner, 'macos-')
+        id: identity
+        env:
+          IDENTITIES: ${{ steps.certificates.outputs.identities }}
+        run: |
+          identity="$(jq -r 'first(.[] | select(.name | startswith("Developer ID Application:")) | .hash)' <<<"$IDENTITIES")"
+          test -n "$identity"
+          echo "value=$identity" >> "$GITHUB_OUTPUT"
+      - name: Sign and notarize the daemon
+        if: startsWith(matrix.runner, 'macos-')
+        env:
+          MACOS_DEVELOPER_ID_IDENTITY: ${{ steps.identity.outputs.value }}
+          APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          binary="${{ matrix.directory }}/target/${{ matrix.target }}/release/${{ matrix.binary }}"
+          codesign --force --options runtime --timestamp --sign "$MACOS_DEVELOPER_ID_IDENTITY" "$binary"
+          codesign --verify --strict --verbose=2 "$binary"
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY" > "$key_path"
+          notarization_archive="$RUNNER_TEMP/agent-please-daemon-notarization.zip"
+          ditto -c -k --keepParent "$binary" "$notarization_archive"
+          xcrun notarytool submit "$notarization_archive" \
+            --key "$key_path" \
+            --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+            --issuer "$APP_STORE_CONNECT_API_ISSUER_ID" \
+            --wait
+          rm -f "$key_path" "$notarization_archive"
+      - name: Package the daemon
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          staging="$(mktemp -d)"
+          if command -v sha256sum >/dev/null 2>&1; then
+            checksum_command="sha256sum"
+          else
+            checksum_command="shasum -a 256"
+          fi
+          if [[ "$ARCHIVE" == "zip" ]]; then
+            cp "${{ matrix.directory }}/target/${{ matrix.target }}/release/${{ matrix.binary }}" "$staging/agent-please-daemon.exe"
+            7z a "$ASSET.zip" "$staging/agent-please-daemon.exe"
+            $checksum_command "$ASSET.zip" > "$ASSET.zip.sha256"
+          else
+            cp "${{ matrix.directory }}/target/${{ matrix.target }}/release/${{ matrix.binary }}" "$staging/agent-please-daemon"
+            tar -C "$staging" -czf "$ASSET.tar.gz" agent-please-daemon
+            $checksum_command "$ASSET.tar.gz" > "$ASSET.tar.gz.sha256"
+          fi
+      - name: Upload the release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}.tar.gz
+            ${{ matrix.asset }}.tar.gz.sha256
+            ${{ matrix.asset }}.zip
+            ${{ matrix.asset }}.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release assets
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#daemon-}"
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Agent Please Daemon $version" \
+            --notes "Per-user daemon for macOS, Linux, and Windows. Daemon tasks run with the installing user's OS permissions." \
+            --verify-tag
+          gh release upload "$GITHUB_REF_NAME" artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber

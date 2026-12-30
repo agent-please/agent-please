@@ -486,6 +486,45 @@ export const capabilities: Capability[] = [
     ]
   },
   {
+    slug: 'long-running-daemon',
+    shortTitle: 'Long-running daemon',
+    title: 'Leave work running on your own machine',
+    summary:
+      'Agent Please Daemon is a separate, optional install for headless servers and long-running desktop work. It keeps an authenticated task running while you are away or disconnected.',
+    metaDescription:
+      'Install Agent Please Daemon on macOS, Linux, or Windows for long-running tasks with per-user service registration, durable task journals, and remote control from your signed-in devices.',
+    status: 'preview',
+    art: 'fixingServer',
+    updatedAt: '2026-12-29',
+    highlights: [
+      {
+        title: 'Independent of the Store apps',
+        description:
+          'The daemon is a separate product for local, long-running execution. The macOS and Windows Store apps remain useful on their own and do not require it.'
+      },
+      {
+        title: 'A per-user service',
+        description:
+          'macOS uses a LaunchAgent, Linux uses a system service that runs as the signed-in user, and Windows uses a non-elevated logon task. The daemon runs with that user permissions, not as root.'
+      },
+      {
+        title: 'Durable and resumable',
+        description:
+          'Tasks are journaled locally, reconnect after network changes, and can be resumed from another signed-in device using the last event cursor.'
+      }
+    ],
+    sections: [
+      {
+        title: 'Built for unattended work',
+        body: 'The daemon owns the agent runtime and keeps tasks running when a controller disconnects. It is intended for headless servers or a desktop session you leave signed in; it is not a background service hidden inside the Store app.'
+      },
+      {
+        title: 'Install only on machines you trust',
+        body: 'The daemon can act with your OS user authority, so its control channel requires the same account authentication and idempotent commands as the rest of Agent Please. Installers are available at https://agentp.lease/install/macos, https://agentp.lease/install/linux, and https://agentp.lease/install/windows.'
+      }
+    ]
+  },
+  {
     slug: 'direct-desktop-control',
     shortTitle: 'Direct desktop control',
     title: 'Your phone, running the desktop agent',

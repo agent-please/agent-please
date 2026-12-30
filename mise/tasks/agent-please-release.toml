@@ -17,3 +17,22 @@ bundle exec ruby store/android-production-draft.rb
 [agent-please-ios-production-draft]
 description = "Create an App Store version with the uploaded build and generated release notes without submitting it"
 run = "node store/store-release.mjs ios-submit"
+
+[agent-please-daemon-release]
+description = "Tag and publish the current Agent Please version as a daemon release"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+version="$(cat VERSION)"
+[[ "$version" =~ ^[0-9]+$ ]] || { echo "VERSION must be a positive integer" >&2; exit 1; }
+tag="daemon-v$version"
+git diff --quiet || { echo "Commit or stash working tree changes before releasing." >&2; exit 1; }
+git diff --cached --quiet || { echo "Commit or stash staged changes before releasing." >&2; exit 1; }
+if git rev-parse "$tag" >/dev/null 2>&1; then
+  echo "Tag $tag already exists." >&2
+  exit 1
+fi
+git tag -a "$tag" -m "Agent Please Daemon $version"
+git push origin "$tag"
+echo "Pushed $tag. The daemon release workflow will build and publish the platform artifacts."
+'''

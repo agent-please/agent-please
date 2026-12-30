@@ -27,6 +27,7 @@ The native iOS and Android apps are live on the App Store and Google Play. The w
 | Prepaid credits with native store verification and read-only web history | In preview | Web, iOS, Android |
 | Direct phone-to-desktop control over an encrypted WebRTC channel | In development | macOS, iOS first |
 | Native macOS, Windows, and Linux desktop companions | In development | macOS, Windows, Linux |
+| Independently installed long-running daemon with desktop and headless operation | In development | macOS, Linux, Windows |
 
 “In preview” means the implementation is being exercised before it is presented as generally available. “In development” means it is not yet a shipped capability; see the [capability pages](https://agentp.lease/capabilities) for the precise scope.
 
@@ -37,6 +38,33 @@ The native iOS and Android apps are live on the App Store and Google Play. The w
 - **Keep provider choice real.** Live sessions can move between configured providers before assistant audio begins, and provider state is visible rather than hidden behind a spinner.
 - **Bring the same product to every screen.** Web, iOS, and Android share the live-session contract; macOS, Windows, and Linux companions are being built natively rather than wrapped as browser shells.
 - **Keep cloud usage prepaid and understandable.** Native store purchases are verified server-side before credits arrive; each new or resumed conversation costs one credit, authorized before the provider session and refunded if provider creation fails.
+
+## Agent Please Daemon
+
+Agent Please Daemon is a separate, optional install for long-running work on a
+machine you leave signed in. It is not required by the Store apps, and it is not
+a restricted helper sandbox: the daemon runs with the signed-in user's OS
+permissions and is controlled through an authenticated remote channel. Use it
+for headless servers or for desktop work that should continue while you are
+away or disconnected.
+
+Install the per-user daemon with:
+
+```sh
+curl -fsSL https://agentp.lease/install/macos | sh
+curl -fsSL https://agentp.lease/install/linux | sh
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "irm https://agentp.lease/install/windows | iex"
+```
+
+The installers verify the release checksum and register a macOS LaunchAgent,
+a Linux system service, or a Windows logon task. The same daemon works on
+desktops and headless servers: it detects a Wayland session for computer use
+when one is available and otherwise runs with shell, file, and network tools.
+See [AGENTS.md](AGENTS.md#daemon-installation-and-service-registration) for
+release and service details.
 
 ## How it fits together
 

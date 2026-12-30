@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 agent-please-daemon-protocol.workspace = true
 agent-please-daemon-transport.workspace = true
+base64.workspace = true
 hmac.workspace = true
 jiff.workspace = true
 rusqlite.workspace = true

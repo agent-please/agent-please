@@ -13,4 +13,14 @@ agent-please-daemon-transport = { path = "../daemon-shared/transport" }
 tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
 uuid = { version = "1.29", features = ["serde", "v4"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+accessibility = "0.2"
+accessibility-sys = "0.2"
+core-foundation = "0.10"
+core-graphics = { version = "0.25", features = ["highsierra"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+screencapturekit = { version = "12.0.2", features = ["macos_14_0"] }
+serde_json = "1.0"
+webbrowser = "1.2"
+
 [workspace]

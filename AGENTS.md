@@ -74,12 +74,12 @@ touched, except the isolated OpenAPI-generated model boundary until the
 generator can emit Jiff.
 
 Daemons run with the full authority of the signed-in OS user, without an
-additional workspace or command sandbox. They are not privileged system
-services by default: macOS uses a per-user LaunchAgent, Windows a logon-session
-process, and Linux `systemd --user`. Surviving logout is optional; headless
-Linux servers may use a system service when it is useful. OS permissions such
-as macOS Accessibility/Screen Recording and Windows desktop integrity still
-apply.
+additional workspace or command sandbox. macOS uses a per-user LaunchAgent,
+Windows a logon-session process, and Linux a system service that runs as the
+installing user and starts at boot. Desktop control is available only when a
+Wayland session exists; otherwise the same daemon runs headlessly. OS
+permissions such as macOS Accessibility/Screen Recording and Windows desktop
+integrity still apply.
 
 Daemon control is remote-first with no local IPC surface: no XPC, Unix-domain
 socket, named-pipe, or loopback-listener dependency between the UI and daemon.
@@ -110,6 +110,71 @@ the user explicitly accepts that active processes will be interrupted, then
 the daemon stops work, persists its journal, verifies and installs the update,
 and restarts. The user starts or resumes interrupted work explicitly in the
 first version; automatic resumption is deferred until there is demand.
+
+### Daemon installation and service registration
+
+The default install is per-user, never a privileged service. The public
+commands are:
+
+```sh
+curl -fsSL https://agentp.lease/install/macos | sh
+curl -fsSL https://agentp.lease/install/linux | sh
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "irm https://agentp.lease/install/windows | iex"
+```
+
+The canonical installers live in `macos-daemon/install.sh`,
+`linux-daemon/install.sh`, and `windows-daemon/install.ps1`. The web routes
+serve those same files, so the website, README, and documentation never drift
+into separate copies. Installers download versioned GitHub Release artifacts,
+verify their SHA-256 checksum, install the binary, and register the per-user
+service. `AGENT_PLEASE_DAEMON_VERSION` selects a `daemon-v<version>` release and
+`AGENT_PLEASE_INSTALL_DIR` overrides the binary directory.
+
+`agent-please-daemon install` and `agent-please-daemon uninstall` are the
+service entry points. macOS writes a LaunchAgent under
+`~/Library/LaunchAgents`, Linux writes a system service under
+`/etc/systemd/system`, and Windows creates an interactive non-elevated
+`ONLOGON` scheduled task. The Linux service runs as the installing user, starts
+at boot, and detects the user's Wayland session for desktop control when one is
+available. Service definitions never contain auth tokens.
+
+Daemon releases use `daemon-v<VERSION>` tags. The release workflow builds each
+platform/architecture natively, signs and notarizes the macOS binaries with
+Developer ID, and publishes checksummed artifacts. macOS binaries must never
+be distributed without Developer ID signing and notarization.
+
+Platform tasks live in `mise/tasks/agent-please-<platform>-daemon.toml`, next
+to the corresponding `macos-daemon/`, `linux-daemon/`, and `windows-daemon/`
+project folders. Each platform has dedicated build, test, check, run, debug, and
+production commands; its checks also validate `daemon-shared`. There is one
+daemon per platform, not separate desktop and server products. Debug and
+production commands:
+
+```
+mise run agent-please-macos-daemon-debug-install
+mise run agent-please-linux-daemon-debug-install
+mise run agent-please-windows-daemon-debug-install
+```
+
+Desktop capability is detected, not configured. For each task, Linux checks for
+a Wayland session, the AT-SPI accessibility bus, and the XDG desktop portal.
+macOS runs in the logged-in user's session, with OS permission prompts gating
+Accessibility and Screen Recording access. Windows checks UI Automation and a
+foreground window. If any required capability is absent,
+the same daemon runs headlessly with shell, file, and network tools. The release
+artifact is identical. Debug installs use `.daemon-debug/<platform>`, separate
+device ids, separate credential entries, and separate service labels
+(`*.debug`). Production uses the release channel and the public installer. Do
+not point debug and production tasks at the same data directory or service.
+
+`mise run agent-please-daemon-release` tags the current `VERSION` as
+`daemon-v<VERSION>` and pushes the tag. The release workflow then builds and
+publishes the platform artifacts; production install tasks install from those
+GitHub releases. The release task refuses to run with uncommitted changes or a
+reused tag.
 
 Build and own the agent runtime rather than embedding Goose, Copilot SDK, or
 an external agent engine. Narrow, maintained libraries are acceptable for

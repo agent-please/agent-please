@@ -372,6 +372,25 @@
               </a>
             {/each}
           </div>
+          <div class="daemon-download">
+            <p class="eyebrow">For work that keeps running</p>
+            <h3>Agent Please Daemon</h3>
+            <p>
+              The optional daemon is a separate install for headless servers
+              and long-running work on a computer you leave signed in. It runs
+              with your user permissions, so only install it on machines you
+              trust. The Store apps do not require it.
+            </p>
+            <div
+              class="download-actions"
+              role="group"
+              aria-label="Install Agent Please Daemon"
+            >
+              <a class="secondary-link" href="/install/macos">macOS installer</a>
+              <a class="secondary-link" href="/install/linux">Linux installer</a>
+              <a class="secondary-link" href="/install/windows">Windows installer</a>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -957,6 +976,22 @@
     color: var(--muted-text-color);
     font-size: 1.0625rem;
     line-height: 1.7;
+  }
+
+  .marketing-home .daemon-download {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .marketing-home .daemon-download h3 {
+    margin: 0.25rem 0 0.5rem;
+  }
+
+  .marketing-home .daemon-download p:not(.eyebrow) {
+    max-width: 42rem;
+    color: var(--muted-text-color);
+    line-height: 1.6;
   }
 
   .marketing-home .closing-cta {

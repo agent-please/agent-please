@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use agent_please_daemon_protocol::{
     CommandEnvelope, ControllerCommand, DaemonEvent, EventEnvelope, PROTOCOL_VERSION, TaskId,
     TaskSnapshot,
 };
-use agent_please_daemon_transport::{RelayConfiguration, RelayConnection, RelayEvent, connect};
-use tokio::sync::{broadcast, mpsc};
+use agent_please_daemon_transport::RelayConfiguration;
+use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::agent_runtime::{
     AgentRuntime, RuntimeEvent, RuntimeEventSink, RuntimeRequest, RuntimeSession,
@@ -44,335 +44,409 @@ impl From<agent_please_daemon_transport::RelayError> for DaemonError {
     }
 }
 
-struct TaskRecord {
-    snapshot: TaskSnapshot,
-    runtime_session: Option<RuntimeSession>,
+enum DaemonEventInput {
+    Recovered(TaskSnapshot),
+    Command {
+        envelope: CommandEnvelope,
+        generated_task_id: TaskId,
+    },
+    Runtime {
+        task_id: TaskId,
+        event: RuntimeEvent,
+    },
 }
 
-struct DaemonState {
-    journal: SqliteTaskJournal,
-    tasks: HashMap<TaskId, TaskRecord>,
+enum DaemonEffect {
+    Persist(Option<TaskId>, DaemonEvent),
+    Restore(TaskSnapshot),
+    Replay(u64),
+    Start(RuntimeRequest),
+    Stop(TaskId),
+    Release(TaskId),
 }
 
-struct DaemonCoreInner {
-    runtime: Arc<dyn AgentRuntime>,
-    state: Mutex<DaemonState>,
-    events: broadcast::Sender<EventEnvelope>,
+enum DaemonMessage {
+    Command(
+        CommandEnvelope,
+        oneshot::Sender<Result<Vec<EventEnvelope>, DaemonError>>,
+    ),
+    Runtime(
+        TaskId,
+        RuntimeEvent,
+        Option<std::sync::mpsc::SyncSender<()>>,
+    ),
 }
 
 #[derive(Clone)]
 pub struct DaemonCore {
-    inner: Arc<DaemonCoreInner>,
+    mailbox: mpsc::UnboundedSender<DaemonMessage>,
+    events: broadcast::Sender<EventEnvelope>,
 }
 
 impl DaemonCore {
-    pub fn new(runtime: Arc<dyn AgentRuntime>, journal: SqliteTaskJournal) -> Self {
+    pub async fn new(
+        runtime: Arc<dyn AgentRuntime>,
+        mut journal: SqliteTaskJournal,
+    ) -> Result<Self, DaemonError> {
+        let (mailbox, mut receiver) = mpsc::unbounded_channel();
+        let runtime_mailbox = mailbox.downgrade();
         let (events, _) = broadcast::channel(1024);
-        Self {
-            inner: Arc::new(DaemonCoreInner {
-                runtime,
-                state: Mutex::new(DaemonState {
-                    journal,
-                    tasks: HashMap::new(),
-                }),
-                events,
-            }),
-        }
+        let published_events = events.clone();
+        let (ready, readiness) = oneshot::channel();
+        tokio::task::spawn_blocking(move || {
+            let mut snapshots = HashMap::new();
+            let mut sessions = HashMap::<TaskId, RuntimeSession>::new();
+            let mut recovered = match journal.snapshots() {
+                Ok(snapshots) => snapshots.into_iter(),
+                Err(error) => {
+                    let _ = ready.send(Err(DaemonError::from(error)));
+                    return;
+                }
+            };
+            let actor_thread = std::thread::current().id();
+            let mut ready = Some(ready);
+            loop {
+                let (input, reply, runtime_acknowledgment) =
+                    if let Some(snapshot) = recovered.next() {
+                        (DaemonEventInput::Recovered(snapshot), None, None)
+                    } else {
+                        if let Some(ready) = ready.take()
+                            && ready.send(Ok(())).is_err()
+                        {
+                            break;
+                        }
+                        match receiver.blocking_recv() {
+                            Some(DaemonMessage::Command(envelope, reply)) => (
+                                DaemonEventInput::Command {
+                                    envelope,
+                                    generated_task_id: TaskId::new(),
+                                },
+                                Some(reply),
+                                None,
+                            ),
+                            Some(DaemonMessage::Runtime(task_id, event, acknowledgment)) => (
+                                DaemonEventInput::Runtime { task_id, event },
+                                None,
+                                acknowledgment,
+                            ),
+                            None => break,
+                        }
+                    };
+                let result = (|| -> Result<Vec<EventEnvelope>, DaemonError> {
+                    let command_id = match &input {
+                        DaemonEventInput::Command { envelope, .. }
+                            if envelope.version == PROTOCOL_VERSION =>
+                        {
+                            Some(envelope.command_id)
+                        }
+                        _ => None,
+                    };
+                    if let Some(command_id) = command_id
+                        && !journal.record_command_once(command_id)?
+                    {
+                        return Ok(Vec::new());
+                    }
+                    let mut response = Vec::new();
+                    for effect in DaemonMachine::transition(&snapshots, input)? {
+                        match effect {
+                            DaemonEffect::Persist(task_id, event) => {
+                                let envelope = journal.append(task_id, event)?;
+                                match &envelope.event {
+                                    DaemonEvent::TaskSnapshot(snapshot) => {
+                                        snapshots.insert(snapshot.task_id, snapshot.clone());
+                                    }
+                                    DaemonEvent::Pong => response.push(envelope.clone()),
+                                    _ => {}
+                                }
+                                let _ = published_events.send(envelope);
+                            }
+                            DaemonEffect::Restore(snapshot) => {
+                                snapshots.insert(snapshot.task_id, snapshot);
+                            }
+                            DaemonEffect::Replay(cursor) => {
+                                response.extend(journal.events_after(cursor, 1000)?)
+                            }
+                            DaemonEffect::Start(request) => {
+                                let task_id = request.task_id;
+                                let mailbox = runtime_mailbox.clone();
+                                let sink: RuntimeEventSink = Arc::new(move |event| {
+                                    if let Some(mailbox) = mailbox.upgrade() {
+                                        if std::thread::current().id() == actor_thread {
+                                            let _ = mailbox
+                                                .send(DaemonMessage::Runtime(task_id, event, None));
+                                        } else {
+                                            let (acknowledgment, processed) =
+                                                std::sync::mpsc::sync_channel(1);
+                                            if mailbox
+                                                .send(DaemonMessage::Runtime(
+                                                    task_id,
+                                                    event,
+                                                    Some(acknowledgment),
+                                                ))
+                                                .is_ok()
+                                            {
+                                                drop(mailbox);
+                                                let _ = processed.recv();
+                                            }
+                                        }
+                                    }
+                                });
+                                match runtime.start(request, Arc::clone(&sink)) {
+                                    Ok(session) => {
+                                        sessions.insert(task_id, session);
+                                    }
+                                    Err(error) => sink(RuntimeEvent::Failed {
+                                        message: error.message,
+                                    }),
+                                }
+                            }
+                            DaemonEffect::Stop(task_id) => {
+                                if let Some(session) = sessions.get(&task_id) {
+                                    session.request_stop();
+                                }
+                            }
+                            DaemonEffect::Release(task_id) => {
+                                sessions.remove(&task_id);
+                            }
+                        }
+                    }
+                    Ok(response)
+                })();
+                if let Some(reply) = reply {
+                    let _ = reply.send(result);
+                } else if let Err(error) = result {
+                    if let Some(ready) = ready.take() {
+                        let _ = ready.send(Err(error));
+                        break;
+                    }
+                    eprintln!("daemon runtime event failed: {error}");
+                }
+                if let Some(acknowledgment) = runtime_acknowledgment {
+                    let _ = acknowledgment.send(());
+                }
+            }
+            for session in sessions.into_values() {
+                session.request_stop();
+            }
+        });
+        readiness.await.map_err(|_| DaemonError {
+            message: "the daemon actor stopped during startup".to_string(),
+        })??;
+        Ok(Self { mailbox, events })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<EventEnvelope> {
-        self.inner.events.subscribe()
+        self.events.subscribe()
     }
 
-    pub fn handle_command(
+    pub async fn handle_command(
         &self,
         envelope: CommandEnvelope,
     ) -> Result<Vec<EventEnvelope>, DaemonError> {
-        if envelope.version != PROTOCOL_VERSION {
-            return Err(DaemonError {
-                message: format!("unsupported protocol version {}", envelope.version),
-            });
-        }
-        {
-            let mut state = self.inner.state.lock().map_err(|_| DaemonError {
-                message: "the daemon state lock is poisoned".to_string(),
+        let (reply, response) = oneshot::channel();
+        self.mailbox
+            .send(DaemonMessage::Command(envelope, reply))
+            .map_err(|_| DaemonError {
+                message: "the daemon actor is not running".to_string(),
             })?;
-            if !state.journal.record_command_once(envelope.command_id)? {
-                return Ok(Vec::new());
-            }
-        }
-        match envelope.command {
-            ControllerCommand::Subscribe { after_sequence } => {
-                let state = self.inner.state.lock().map_err(|_| DaemonError {
-                    message: "the daemon state lock is poisoned".to_string(),
-                })?;
-                Ok(state
-                    .journal
-                    .events_after(after_sequence.unwrap_or(0), 1000)?)
-            }
-            ControllerCommand::TaskStart { goal } => {
-                let goal = goal.trim().to_string();
-                if goal.is_empty() {
-                    return Err(DaemonError {
-                        message: "a task goal is required".to_string(),
-                    });
-                }
-                let task_id = envelope.task_id.unwrap_or_default();
-                self.start_task(task_id, goal)?;
-                Ok(Vec::new())
-            }
-            ControllerCommand::TaskStop => {
-                let task_id = envelope.task_id.ok_or_else(|| DaemonError {
-                    message: "a task id is required to stop a task".to_string(),
-                })?;
-                self.stop_task(task_id)?;
-                Ok(Vec::new())
-            }
-            ControllerCommand::Ping => {
-                let mut state = self.inner.state.lock().map_err(|_| DaemonError {
-                    message: "the daemon state lock is poisoned".to_string(),
-                })?;
-                let event =
-                    Self::append_event(&mut state, &self.inner.events, None, DaemonEvent::Pong)?;
-                Ok(vec![event])
-            }
-            ControllerCommand::TaskInput { .. } => Err(DaemonError {
-                message: "task input is not implemented yet".to_string(),
-            }),
-            ControllerCommand::PermissionDecision { .. } => Err(DaemonError {
-                message: "permission decisions are not implemented yet".to_string(),
-            }),
-        }
+        response.await.map_err(|_| DaemonError {
+            message: "the daemon actor stopped before replying".to_string(),
+        })?
     }
+}
 
-    fn start_task(&self, task_id: TaskId, goal: String) -> Result<(), DaemonError> {
-        let queued = TaskSnapshot::queued(task_id, goal);
-        let preparing = {
-            let mut state = self.inner.state.lock().map_err(|_| DaemonError {
-                message: "the daemon state lock is poisoned".to_string(),
-            })?;
-            if state.tasks.contains_key(&task_id) {
-                return Err(DaemonError {
-                    message: "a task with this id already exists".to_string(),
-                });
-            }
-            state.tasks.insert(
-                task_id,
-                TaskRecord {
-                    snapshot: queued.clone(),
-                    runtime_session: None,
-                },
-            );
-            Self::append_event(
-                &mut state,
-                &self.inner.events,
-                Some(task_id),
-                DaemonEvent::TaskSnapshot(queued),
-            )?;
-            let transition =
-                TaskMachine::transition(&state.tasks[&task_id].snapshot, TaskEvent::Start);
-            state
-                .tasks
-                .get_mut(&task_id)
-                .expect("task inserted")
-                .snapshot = transition.snapshot.clone();
-            Self::append_event(
-                &mut state,
-                &self.inner.events,
-                Some(task_id),
-                DaemonEvent::TaskSnapshot(transition.snapshot.clone()),
-            )?;
-            match transition.effects.first() {
-                Some(TaskEffect::StartRuntime { goal, .. }) => RuntimeRequest {
-                    task_id,
-                    goal: goal.clone(),
-                },
-                _ => RuntimeRequest {
-                    task_id,
-                    goal: state.tasks[&task_id].snapshot.goal.clone(),
-                },
-            }
-        };
-        let inner = Arc::clone(&self.inner);
-        let sink: RuntimeEventSink = Arc::new(move |event| {
-            Self::handle_runtime_event(Arc::clone(&inner), task_id, event);
-        });
-        match self.inner.runtime.start(preparing, sink) {
-            Ok(session) => {
-                let mut state = self.inner.state.lock().map_err(|_| DaemonError {
-                    message: "the daemon state lock is poisoned".to_string(),
-                })?;
-                if let Some(task) = state.tasks.get_mut(&task_id) {
-                    task.runtime_session = Some(session);
-                }
-            }
-            Err(error) => {
-                Self::handle_runtime_event(
-                    Arc::clone(&self.inner),
-                    task_id,
-                    RuntimeEvent::Failed {
-                        message: error.message,
-                    },
-                );
-            }
-        }
-        Ok(())
-    }
+struct DaemonMachine;
 
-    fn stop_task(&self, task_id: TaskId) -> Result<(), DaemonError> {
-        let mut state = self.inner.state.lock().map_err(|_| DaemonError {
-            message: "the daemon state lock is poisoned".to_string(),
-        })?;
-        let Some(task) = state.tasks.get_mut(&task_id) else {
-            return Err(DaemonError {
-                message: "the task does not exist".to_string(),
-            });
-        };
-        let transition = TaskMachine::transition(&task.snapshot, TaskEvent::StopRequested);
-        task.snapshot = transition.snapshot.clone();
-        if let Some(session) = &task.runtime_session {
-            session.request_stop();
-        }
-        Self::append_event(
-            &mut state,
-            &self.inner.events,
-            Some(task_id),
-            DaemonEvent::TaskSnapshot(transition.snapshot),
-        )?;
-        Ok(())
-    }
-
-    fn handle_runtime_event(inner: Arc<DaemonCoreInner>, task_id: TaskId, event: RuntimeEvent) {
-        let mut state = match inner.state.lock() {
-            Ok(state) => state,
-            Err(_) => return,
-        };
-        let Some(task) = state.tasks.get_mut(&task_id) else {
-            return;
-        };
-        if task.snapshot.is_terminal() {
-            return;
-        }
-        match event {
-            RuntimeEvent::Started {
-                provider,
-                tool_count,
-            } => {
+impl DaemonMachine {
+    fn transition(
+        snapshots: &HashMap<TaskId, TaskSnapshot>,
+        input: DaemonEventInput,
+    ) -> Result<Vec<DaemonEffect>, DaemonError> {
+        let effects = match input {
+            DaemonEventInput::Recovered(snapshot) if snapshot.is_terminal() => {
+                vec![DaemonEffect::Restore(snapshot)]
+            }
+            DaemonEventInput::Recovered(snapshot) => {
+                let task_id = Some(snapshot.task_id);
+                let message = "the daemon restarted before the task completed".to_string();
                 let transition = TaskMachine::transition(
-                    &task.snapshot,
-                    TaskEvent::RuntimeStarted {
-                        provider,
-                        tool_count,
-                    },
-                );
-                task.snapshot = transition.snapshot;
-            }
-            RuntimeEvent::Step { tool_count } => {
-                let transition =
-                    TaskMachine::transition(&task.snapshot, TaskEvent::RuntimeStep { tool_count });
-                task.snapshot = transition.snapshot;
-            }
-            RuntimeEvent::ToolStarted {
-                call_id,
-                name,
-                arguments,
-            } => {
-                let _ = Self::append_event(
-                    &mut state,
-                    &inner.events,
-                    Some(task_id),
-                    DaemonEvent::ToolStarted {
-                        call_id,
-                        name,
-                        arguments,
-                    },
-                );
-                return;
-            }
-            RuntimeEvent::ToolCompleted {
-                call_id,
-                name,
-                output,
-                is_error,
-            } => {
-                let _ = Self::append_event(
-                    &mut state,
-                    &inner.events,
-                    Some(task_id),
-                    DaemonEvent::ToolCompleted {
-                        call_id,
-                        name,
-                        output,
-                        is_error,
-                    },
-                );
-                return;
-            }
-            RuntimeEvent::Output { text } => {
-                let _ = Self::append_event(
-                    &mut state,
-                    &inner.events,
-                    Some(task_id),
-                    DaemonEvent::TaskOutput { text },
-                );
-                return;
-            }
-            RuntimeEvent::Completed { summary } => {
-                let transition = TaskMachine::transition(
-                    &task.snapshot,
-                    TaskEvent::RuntimeCompleted {
-                        summary: summary.clone(),
-                    },
-                );
-                task.snapshot = transition.snapshot;
-                task.runtime_session = None;
-                let _ = Self::append_event(
-                    &mut state,
-                    &inner.events,
-                    Some(task_id),
-                    DaemonEvent::TaskCompleted { summary },
-                );
-            }
-            RuntimeEvent::Failed { message } => {
-                let transition = TaskMachine::transition(
-                    &task.snapshot,
+                    &snapshot,
                     TaskEvent::RuntimeFailed {
                         message: message.clone(),
                     },
                 );
-                task.snapshot = transition.snapshot;
-                task.runtime_session = None;
-                let _ = Self::append_event(
-                    &mut state,
-                    &inner.events,
+                vec![
+                    DaemonEffect::Persist(task_id, DaemonEvent::TaskFailed { message }),
+                    DaemonEffect::Persist(task_id, DaemonEvent::TaskSnapshot(transition.snapshot)),
+                ]
+            }
+            DaemonEventInput::Command { envelope, .. } if envelope.version != PROTOCOL_VERSION => {
+                return Err(DaemonError {
+                    message: format!("unsupported protocol version {}", envelope.version),
+                });
+            }
+            DaemonEventInput::Command {
+                envelope,
+                generated_task_id,
+            } => match envelope.command {
+                ControllerCommand::Subscribe { after_sequence } => {
+                    vec![DaemonEffect::Replay(after_sequence.unwrap_or(0))]
+                }
+                ControllerCommand::Ping => vec![DaemonEffect::Persist(None, DaemonEvent::Pong)],
+                ControllerCommand::TaskStart { goal } => {
+                    let goal = goal.trim();
+                    if goal.is_empty() {
+                        return Err(DaemonError {
+                            message: "a task goal is required".to_string(),
+                        });
+                    }
+                    let task_id = envelope.task_id.unwrap_or(generated_task_id);
+                    if snapshots.contains_key(&task_id) {
+                        return Err(DaemonError {
+                            message: "a task with this id already exists".to_string(),
+                        });
+                    }
+                    let queued = TaskSnapshot::queued(task_id, goal.to_string());
+                    let transition = TaskMachine::transition(&queued, TaskEvent::Start);
+                    let [TaskEffect::StartRuntime { goal, .. }] = transition.effects.as_slice()
+                    else {
+                        return Err(DaemonError {
+                            message: "the queued task did not request a runtime".to_string(),
+                        });
+                    };
+                    vec![
+                        DaemonEffect::Persist(Some(task_id), DaemonEvent::TaskSnapshot(queued)),
+                        DaemonEffect::Persist(
+                            Some(task_id),
+                            DaemonEvent::TaskSnapshot(transition.snapshot),
+                        ),
+                        DaemonEffect::Start(RuntimeRequest {
+                            task_id,
+                            goal: goal.clone(),
+                        }),
+                    ]
+                }
+                ControllerCommand::TaskStop => {
+                    let task_id = envelope.task_id.ok_or_else(|| DaemonError {
+                        message: "a task id is required to stop a task".to_string(),
+                    })?;
+                    let snapshot = snapshots.get(&task_id).ok_or_else(|| DaemonError {
+                        message: "the task does not exist".to_string(),
+                    })?;
+                    let transition = TaskMachine::transition(snapshot, TaskEvent::StopRequested);
+                    if let [TaskEffect::StopRuntime { .. }] = transition.effects.as_slice() {
+                        vec![
+                            DaemonEffect::Persist(
+                                Some(task_id),
+                                DaemonEvent::TaskSnapshot(transition.snapshot),
+                            ),
+                            DaemonEffect::Stop(task_id),
+                        ]
+                    } else {
+                        Vec::new()
+                    }
+                }
+                ControllerCommand::TaskInput { .. } => {
+                    return Err(DaemonError {
+                        message: "task input is not implemented yet".to_string(),
+                    });
+                }
+                ControllerCommand::PermissionDecision { .. } => {
+                    return Err(DaemonError {
+                        message: "permission decisions are not implemented yet".to_string(),
+                    });
+                }
+            },
+            DaemonEventInput::Runtime { task_id, event } => {
+                let Some(snapshot) = snapshots
+                    .get(&task_id)
+                    .filter(|snapshot| !snapshot.is_terminal())
+                else {
+                    return Ok(Vec::new());
+                };
+                let (task_event, publication) = match event {
+                    RuntimeEvent::Started {
+                        provider,
+                        tool_count,
+                    } => (
+                        TaskEvent::RuntimeStarted {
+                            provider,
+                            tool_count,
+                        },
+                        None,
+                    ),
+                    RuntimeEvent::Step { tool_count } => {
+                        (TaskEvent::RuntimeStep { tool_count }, None)
+                    }
+                    RuntimeEvent::Completed { summary } => (
+                        TaskEvent::RuntimeCompleted {
+                            summary: summary.clone(),
+                        },
+                        Some(DaemonEvent::TaskCompleted { summary }),
+                    ),
+                    RuntimeEvent::Failed { message } => (
+                        TaskEvent::RuntimeFailed {
+                            message: message.clone(),
+                        },
+                        Some(DaemonEvent::TaskFailed { message }),
+                    ),
+                    RuntimeEvent::Stopped => (TaskEvent::RuntimeStopped, None),
+                    RuntimeEvent::Output { text } => {
+                        return Ok(vec![DaemonEffect::Persist(
+                            Some(task_id),
+                            DaemonEvent::TaskOutput { text },
+                        )]);
+                    }
+                    RuntimeEvent::ToolStarted {
+                        call_id,
+                        name,
+                        arguments,
+                    } => {
+                        return Ok(vec![DaemonEffect::Persist(
+                            Some(task_id),
+                            DaemonEvent::ToolStarted {
+                                call_id,
+                                name,
+                                arguments,
+                            },
+                        )]);
+                    }
+                    RuntimeEvent::ToolCompleted {
+                        call_id,
+                        name,
+                        output,
+                        is_error,
+                    } => {
+                        return Ok(vec![DaemonEffect::Persist(
+                            Some(task_id),
+                            DaemonEvent::ToolCompleted {
+                                call_id,
+                                name,
+                                output,
+                                is_error,
+                            },
+                        )]);
+                    }
+                };
+                let next = TaskMachine::transition(snapshot, task_event).snapshot;
+                if &next == snapshot {
+                    return Ok(Vec::new());
+                }
+                let mut effects = Vec::new();
+                if let Some(publication) = publication {
+                    effects.push(DaemonEffect::Persist(Some(task_id), publication));
+                }
+                if next.is_terminal() {
+                    effects.push(DaemonEffect::Release(task_id));
+                }
+                effects.push(DaemonEffect::Persist(
                     Some(task_id),
-                    DaemonEvent::TaskFailed { message },
-                );
+                    DaemonEvent::TaskSnapshot(next),
+                ));
+                effects
             }
-            RuntimeEvent::Stopped => {
-                let transition = TaskMachine::transition(&task.snapshot, TaskEvent::RuntimeStopped);
-                task.snapshot = transition.snapshot;
-                task.runtime_session = None;
-            }
-        }
-        let snapshot = state.tasks[&task_id].snapshot.clone();
-        let _ = Self::append_event(
-            &mut state,
-            &inner.events,
-            Some(task_id),
-            DaemonEvent::TaskSnapshot(snapshot),
-        );
-    }
-
-    fn append_event(
-        state: &mut DaemonState,
-        events: &broadcast::Sender<EventEnvelope>,
-        task_id: Option<TaskId>,
-        event: DaemonEvent,
-    ) -> Result<EventEnvelope, DaemonError> {
-        let envelope = state.journal.append(task_id, event)?;
-        let _ = events.send(envelope.clone());
-        Ok(envelope)
+        };
+        Ok(effects)
     }
 }
 
@@ -386,51 +460,8 @@ pub async fn run_desktop_daemon(
     runtime: Arc<dyn AgentRuntime>,
 ) -> Result<(), DaemonError> {
     let journal = SqliteTaskJournal::open(configuration.journal_path)?;
-    let core = DaemonCore::new(runtime, journal);
-    let (relay_events, mut relay_events_receiver) = mpsc::channel(256);
-    let relay = connect(configuration.relay, relay_events).await?;
-    run_relay_loop(core, relay, &mut relay_events_receiver).await
-}
-
-async fn run_relay_loop(
-    core: DaemonCore,
-    relay: RelayConnection,
-    relay_events: &mut mpsc::Receiver<RelayEvent>,
-) -> Result<(), DaemonError> {
-    let mut task_events = core.subscribe();
-    loop {
-        tokio::select! {
-            relay_event = relay_events.recv() => {
-                match relay_event {
-                    Some(RelayEvent::Command { from, envelope }) => {
-                        match core.handle_command(envelope) {
-                            Ok(events) => {
-                                for event in events {
-                                    let _ = relay.send_event(Some(&from.id), event);
-                                }
-                            }
-                            Err(error) => {
-                                eprintln!("command failed: {}", error.message);
-                            }
-                        }
-                    }
-                    Some(RelayEvent::Disconnected { .. }) | None => break,
-                    _ => {}
-                }
-            }
-            task_event = task_events.recv() => {
-                match task_event {
-                    Ok(event) => {
-                        let _ = relay.send_event(None, event);
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        }
-    }
-    relay.close().await;
-    Ok(())
+    let core = DaemonCore::new(runtime, journal).await?;
+    crate::supervisor::run_supervisor(configuration.relay, core).await
 }
 
 #[cfg(test)]
@@ -450,13 +481,123 @@ mod tests {
             .unwrap()
     }
 
+    #[tokio::test]
+    async fn startup_marks_interrupted_tasks_as_failed() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("daemon.sqlite3");
+        let task_id = TaskId::new();
+        {
+            let mut journal = SqliteTaskJournal::open(&path).unwrap();
+            let mut snapshot = TaskSnapshot::queued(task_id, "Finish the report".to_string());
+            snapshot.state = TaskState::Running;
+            journal
+                .append(Some(task_id), DaemonEvent::TaskSnapshot(snapshot))
+                .unwrap();
+        }
+        let core = DaemonCore::new(
+            Arc::new(crate::EchoAgentRuntime),
+            SqliteTaskJournal::open(&path).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let replay = core
+            .handle_command(CommandEnvelope::new(
+                ControllerCommand::Subscribe {
+                    after_sequence: Some(0),
+                },
+                None,
+            ))
+            .await
+            .unwrap();
+        assert!(replay.iter().any(|envelope| matches!(
+            &envelope.event,
+            DaemonEvent::TaskFailed { message }
+                if message == "the daemon restarted before the task completed"
+        )));
+        let snapshot = replay
+            .iter()
+            .rev()
+            .find_map(|envelope| match &envelope.event {
+                DaemonEvent::TaskSnapshot(snapshot) => Some(snapshot),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(snapshot.state, TaskState::Failed);
+        assert!(snapshot.is_terminal());
+    }
+
+    #[tokio::test]
+    async fn completion_during_runtime_start_releases_the_session() {
+        use std::sync::atomic::AtomicBool;
+
+        struct ImmediateRuntime(Arc<AtomicBool>);
+
+        impl AgentRuntime for ImmediateRuntime {
+            fn start(
+                &self,
+                _request: RuntimeRequest,
+                sink: RuntimeEventSink,
+            ) -> Result<RuntimeSession, crate::RuntimeStartError> {
+                sink(RuntimeEvent::Completed {
+                    summary: "done".to_string(),
+                });
+                sink(RuntimeEvent::Output {
+                    text: "late output".to_string(),
+                });
+                Ok(RuntimeSession::new(Arc::clone(&self.0)))
+            }
+        }
+
+        let stop_requested = Arc::new(AtomicBool::new(false));
+        let core = DaemonCore::new(
+            Arc::new(ImmediateRuntime(Arc::clone(&stop_requested))),
+            SqliteTaskJournal::in_memory().unwrap(),
+        )
+        .await
+        .unwrap();
+        let task_id = TaskId::new();
+        core.handle_command(CommandEnvelope::new(
+            ControllerCommand::TaskStart {
+                goal: "finish immediately".to_string(),
+            },
+            Some(task_id),
+        ))
+        .await
+        .unwrap();
+        let replay = core
+            .handle_command(CommandEnvelope::new(
+                ControllerCommand::Subscribe {
+                    after_sequence: None,
+                },
+                None,
+            ))
+            .await
+            .unwrap();
+        assert!(
+            matches!(replay.last().map(|envelope| &envelope.event), Some(DaemonEvent::TaskSnapshot(snapshot)) if snapshot.state == TaskState::Succeeded)
+        );
+        assert!(
+            !replay
+                .iter()
+                .any(|envelope| matches!(envelope.event, DaemonEvent::TaskOutput { .. }))
+        );
+        assert_eq!(
+            Arc::strong_count(&stop_requested),
+            2,
+            "only the test and the runtime should retain the stop signal"
+        );
+    }
+
     #[test]
     fn daemon_runs_a_task_and_replays_its_journal() {
         runtime().block_on(async {
             let core = DaemonCore::new(
                 Arc::new(crate::EchoAgentRuntime),
                 SqliteTaskJournal::in_memory().unwrap(),
-            );
+            )
+            .await
+            .unwrap();
             let mut events = core.subscribe();
             let task_id = TaskId::new();
             let command = CommandEnvelope::new(
@@ -465,8 +606,8 @@ mod tests {
                 },
                 Some(task_id),
             );
-            core.handle_command(command.clone()).unwrap();
-            core.handle_command(command).unwrap();
+            core.handle_command(command.clone()).await.unwrap();
+            core.handle_command(command).await.unwrap();
 
             let mut observed = Vec::new();
             tokio::time::timeout(Duration::from_secs(2), async {
@@ -494,6 +635,7 @@ mod tests {
                     },
                     None,
                 ))
+                .await
                 .unwrap();
             assert_eq!(replay.len(), observed.len());
             assert_eq!(
@@ -526,25 +668,28 @@ mod remote_tests {
     use agent_please_daemon_transport::{PeerRole, RelayConfiguration, RelayEvent, connect};
     use futures_util::{SinkExt, StreamExt};
     use tokio::net::TcpListener;
-    use tokio::sync::{Notify, mpsc};
+    use tokio::sync::{Notify, broadcast, mpsc};
     use tokio_tungstenite::tungstenite::Message;
 
     use super::*;
 
     struct TestRelay {
         address: std::net::SocketAddr,
-        peer_count: Arc<AtomicUsize>,
-        peer_notify: Arc<Notify>,
+        connection_count: Arc<AtomicUsize>,
+        connection_notify: Arc<Notify>,
+        disconnect: broadcast::Sender<()>,
     }
 
     impl TestRelay {
         async fn start() -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
-            let peer_count = Arc::new(AtomicUsize::new(0));
-            let peer_notify = Arc::new(Notify::new());
-            let server_peer_count = Arc::clone(&peer_count);
-            let server_peer_notify = Arc::clone(&peer_notify);
+            let connection_count = Arc::new(AtomicUsize::new(0));
+            let connection_notify = Arc::new(Notify::new());
+            let (disconnect, _) = broadcast::channel(16);
+            let server_connection_count = Arc::clone(&connection_count);
+            let server_connection_notify = Arc::clone(&connection_notify);
+            let server_disconnect = disconnect.clone();
             tokio::spawn(async move {
                 let peers = Arc::new(Mutex::new(
                     HashMap::<usize, mpsc::UnboundedSender<String>>::new(),
@@ -555,8 +700,9 @@ mod remote_tests {
                     let peer_id = next_peer;
                     next_peer += 1;
                     let peers = Arc::clone(&peers);
-                    let connection_peer_count = Arc::clone(&server_peer_count);
-                    let connection_peer_notify = Arc::clone(&server_peer_notify);
+                    let connection_count = Arc::clone(&server_connection_count);
+                    let connection_notify = Arc::clone(&server_connection_notify);
+                    let mut disconnect_receiver = server_disconnect.subscribe();
                     tokio::spawn(async move {
                         let socket = match tokio_tungstenite::accept_async(stream).await {
                             Ok(socket) => socket,
@@ -565,12 +711,23 @@ mod remote_tests {
                         let (mut writer, mut reader) = socket.split();
                         let (sender, mut receiver) = mpsc::unbounded_channel::<String>();
                         peers.lock().unwrap().insert(peer_id, sender);
-                        connection_peer_count.fetch_add(1, Ordering::SeqCst);
-                        connection_peer_notify.notify_waiters();
+                        connection_count.fetch_add(1, Ordering::SeqCst);
+                        connection_notify.notify_waiters();
                         let write_task = tokio::spawn(async move {
-                            while let Some(text) = receiver.recv().await {
-                                if writer.send(Message::Text(text.into())).await.is_err() {
-                                    break;
+                            loop {
+                                tokio::select! {
+                                    text = receiver.recv() => {
+                                        let Some(text) = text else {
+                                            break;
+                                        };
+                                        if writer.send(Message::Text(text.into())).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    _ = disconnect_receiver.recv() => {
+                                        let _ = writer.close().await;
+                                        break;
+                                    }
                                 }
                             }
                         });
@@ -601,15 +758,15 @@ mod remote_tests {
                             }
                         }
                         peers.lock().unwrap().remove(&peer_id);
-                        connection_peer_count.fetch_sub(1, Ordering::SeqCst);
                         write_task.abort();
                     });
                 }
             });
             Self {
                 address,
-                peer_count,
-                peer_notify,
+                connection_count,
+                connection_notify,
+                disconnect,
             }
         }
     }
@@ -656,8 +813,8 @@ mod remote_tests {
                 .unwrap();
                 let task_id = TaskId::new();
                 tokio::time::timeout(Duration::from_secs(2), async {
-                    while relay.peer_count.load(Ordering::SeqCst) < 2 {
-                        relay.peer_notify.notified().await;
+                    while relay.connection_count.load(Ordering::SeqCst) < 2 {
+                        relay.connection_notify.notified().await;
                     }
                 })
                 .await
@@ -691,6 +848,51 @@ mod remote_tests {
                 .await;
                 assert!(completed.is_ok(), "remote task did not complete");
                 controller.close().await;
+                daemon.abort();
+            });
+    }
+
+    #[test]
+    fn daemon_reconnects_after_a_relay_disconnect() {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let relay = TestRelay::start().await;
+                let directory = tempfile::tempdir().unwrap();
+                let daemon_configuration = DaemonNodeConfiguration {
+                    relay: RelayConfiguration {
+                        base_url: format!("http://{}", relay.address),
+                        user_id: "user-1".to_string(),
+                        device_id: "desktop-1".to_string(),
+                        device_name: "Test Mac".to_string(),
+                        role: PeerRole::Desktop,
+                        auth_token: "test-token".to_string(),
+                    },
+                    journal_path: directory.path().join("daemon.sqlite3"),
+                };
+                let daemon = tokio::spawn(async move {
+                    run_desktop_daemon(daemon_configuration, Arc::new(crate::EchoAgentRuntime))
+                        .await
+                });
+
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while relay.connection_count.load(Ordering::SeqCst) < 1 {
+                        relay.connection_notify.notified().await;
+                    }
+                })
+                .await
+                .unwrap();
+                relay.disconnect.send(()).unwrap();
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while relay.connection_count.load(Ordering::SeqCst) < 2 {
+                        relay.connection_notify.notified().await;
+                    }
+                })
+                .await
+                .unwrap();
+
                 daemon.abort();
             });
     }

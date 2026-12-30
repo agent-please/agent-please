@@ -16,7 +16,15 @@ use url::Url;
 use uuid::Uuid;
 
 const KEYRING_SERVICE: &str = "dev.agentp.lease.desktop.auth";
-const KEYRING_ACCOUNT: &str = "desktop-session";
+fn credential_account() -> String {
+    let channel =
+        std::env::var("AGENT_PLEASE_DAEMON_CHANNEL").unwrap_or_else(|_| "production".to_string());
+    if channel == "production" {
+        "desktop-session".to_string()
+    } else {
+        format!("desktop-session-{channel}")
+    }
+}
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +42,7 @@ impl std::error::Error for AuthError {}
 
 pub fn load_session() -> Result<Option<AuthSession>, AuthError> {
     let entry =
-        keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|error| AuthError {
+        keyring::Entry::new(KEYRING_SERVICE, &credential_account()).map_err(|error| AuthError {
             message: format!("Couldn't open the desktop session credential: {error}"),
         })?;
     match entry.get_password() {
@@ -52,7 +60,7 @@ pub fn load_session() -> Result<Option<AuthSession>, AuthError> {
 
 pub fn logout() -> Result<(), AuthError> {
     let entry =
-        keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|error| AuthError {
+        keyring::Entry::new(KEYRING_SERVICE, &credential_account()).map_err(|error| AuthError {
             message: format!("Couldn't open the desktop session credential: {error}"),
         })?;
     match entry.delete_credential() {
@@ -373,7 +381,7 @@ fn save_session(session: &AuthSession) -> Result<(), AuthError> {
         message: format!("Couldn't encode the desktop session: {error}"),
     })?;
     let entry =
-        keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|error| AuthError {
+        keyring::Entry::new(KEYRING_SERVICE, &credential_account()).map_err(|error| AuthError {
             message: format!("Couldn't open the desktop session credential: {error}"),
         })?;
     entry.set_password(&json).map_err(|error| AuthError {

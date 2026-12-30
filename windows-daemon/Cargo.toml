@@ -13,4 +13,18 @@ agent-please-daemon-transport = { path = "../daemon-shared/transport" }
 tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
 uuid = { version = "1.29", features = ["serde", "v4"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+webbrowser = "1.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+xcap = "0.11"
+
 [workspace]

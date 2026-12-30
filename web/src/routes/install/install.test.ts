@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+
+import { GET as macInstaller } from './macos/+server';
+import { GET as linuxInstaller } from './linux/+server';
+import { GET as windowsInstaller } from './windows/+server';
+
+describe('daemon installers', () => {
+	it('serves the macOS installer as a shell script', async () => {
+		const response = macInstaller();
+
+		expect(response.headers.get('content-type')).toBe('text/x-shellscript; charset=utf-8');
+		const script = await response.text();
+		expect(script).toContain('agent-please-daemon-macos-${architecture}.tar.gz');
+		expect(script).toContain('agent-please-daemon" install');
+	});
+
+	it('serves the Linux installer as a shell script', async () => {
+		const response = linuxInstaller();
+
+		expect(response.headers.get('content-type')).toBe('text/x-shellscript; charset=utf-8');
+		const script = await response.text();
+		expect(script).toContain('agent-please-daemon-linux-${architecture}.tar.gz');
+		expect(script).toContain('agent-please-daemon" install');
+	});
+
+	it('serves the Windows installer as PowerShell', async () => {
+		const response = windowsInstaller();
+
+		expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+		const script = await response.text();
+		expect(script).toContain('agent-please-daemon-windows-$architecture.zip');
+		expect(script).toContain('& $executable install');
+	});
+});

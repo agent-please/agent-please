@@ -5,6 +5,9 @@ WORKDIR /app
 COPY ${APP_ROOT}/web/package.json ${APP_ROOT}/web/package-lock.json ./
 RUN npm ci
 COPY ${APP_ROOT}/brand/ /brand/
+COPY ${APP_ROOT}/macos-daemon/install.sh /macos-daemon/install.sh
+COPY ${APP_ROOT}/linux-daemon/install.sh /linux-daemon/install.sh
+COPY ${APP_ROOT}/windows-daemon/install.ps1 /windows-daemon/install.ps1
 COPY ${APP_ROOT}/web/ ./
 RUN npm run check && npm test && npm run build
 RUN npm prune --omit=dev

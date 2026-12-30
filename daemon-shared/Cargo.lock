@@ -57,6 +57,7 @@ version = "0.1.0"
 dependencies = [
  "agent-please-daemon-protocol",
  "agent-please-daemon-transport",
+ "base64",
  "futures-util",
  "hmac",
  "jiff",
