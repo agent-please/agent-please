@@ -1,4 +1,7 @@
-import { AGENT_PLEASE_AUTH_API_URL } from '$app/env/private';
+import {
+  AGENT_PLEASE_AUTH_API_URL,
+  AGENT_PLEASE_SESSION_COOKIE_DOMAIN
+} from '$app/env/private';
 import { createActor, waitFor } from 'xstate';
 import type { RequestHandler } from './$types';
 import { transitionProxyMachine } from '#lib/TransitionProxyMachine.js';
@@ -10,7 +13,8 @@ export const POST: RequestHandler = async ({ params, request, fetch }) => {
       actorType: 'pairing',
       actorId: params.pairingId,
       request,
-      fetch
+      fetch,
+      sessionCookieDomain: AGENT_PLEASE_SESSION_COOKIE_DOMAIN
     }
   }).start();
   const snapshot = await waitFor(actor, (state) => state.status === 'done');

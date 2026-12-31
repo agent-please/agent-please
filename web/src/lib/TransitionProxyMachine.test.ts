@@ -7,13 +7,15 @@ async function runTransitionProxy({
   response,
   fetchError,
   actorType = 'user',
-  actorId = 'user-id'
+  actorId = 'user-id',
+  sessionCookieDomain
 }: {
   request: Request;
   response?: () => Response;
   fetchError?: unknown;
   actorType?: 'user' | 'pairing';
   actorId?: string;
+  sessionCookieDomain?: string;
 }) {
   let requestInput: RequestInfo | URL | undefined;
   let requestInit: RequestInit | undefined;
@@ -31,7 +33,8 @@ async function runTransitionProxy({
       actorType,
       actorId,
       request,
-      fetch: fetchStub
+      fetch: fetchStub,
+      sessionCookieDomain
     }
   }).start();
   const snapshot = await waitFor(actor, (state) => state.status === 'done');
@@ -100,6 +103,32 @@ describe('transition proxy machine', () => {
     await expect(output.response.json()).resolves.toEqual({
       type: 'session.read'
     });
+  });
+
+  test('scopes the session cookie to the configured parent domain', async () => {
+    const result = await runTransitionProxy({
+      request: new Request('https://app.example.com/user/user-id/transition', {
+        method: 'POST',
+        body: '{}'
+      }),
+      sessionCookieDomain: 'example.com',
+      response: () =>
+        new Response(null, {
+          status: 204,
+          headers: {
+            'set-cookie':
+              'agent_please_session=next-session; Path=/; HttpOnly; SameSite=Lax'
+          }
+        })
+    });
+
+    const output = result.output;
+    if (!output || output.kind !== 'response') {
+      throw new Error('Expected a proxied response.');
+    }
+    expect(output.response.headers.get('set-cookie')).toBe(
+      'agent_please_session=next-session; Path=/; HttpOnly; SameSite=Lax; Domain=example.com'
+    );
   });
 
   test('uses the default content type and omits missing cookies', async () => {

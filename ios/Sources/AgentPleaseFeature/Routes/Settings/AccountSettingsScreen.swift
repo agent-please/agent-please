@@ -1,5 +1,15 @@
 import SwiftUI
 
+private struct SettingsListStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.listStyle(.insetGrouped)
+        #else
+        content.listStyle(.inset)
+        #endif
+    }
+}
+
 private enum SettingsSection: String, CaseIterable {
     case account
     case conversations
@@ -86,7 +96,7 @@ public struct AccountSettingsScreen: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .modifier(SettingsListStyle())
         .navigationTitle("Settings")
         .toolbar {
             if showsDismissButton {

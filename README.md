@@ -28,6 +28,7 @@ The native iOS and Android apps are live on the App Store and Google Play. The w
 | Direct phone-to-desktop control over an encrypted WebRTC channel | In development | macOS, iOS first |
 | Native macOS, Windows, and Linux desktop companions | In development | macOS, Windows, Linux |
 | Independently installed long-running daemon with desktop and headless operation | In development | macOS, Linux, Windows |
+| Remote daemon control from a browser or phone | In preview | Web, iOS, Android |
 
 “In preview” means the implementation is being exercised before it is presented as generally available. “In development” means it is not yet a shipped capability; see the [capability pages](https://agentp.lease/capabilities) for the precise scope.
 
@@ -46,7 +47,9 @@ machine you leave signed in. It is not required by the Store apps, and it is not
 a restricted helper sandbox: the daemon runs with the signed-in user's OS
 permissions and is controlled through an authenticated remote channel. Use it
 for headless servers or for desktop work that should continue while you are
-away or disconnected.
+away or disconnected. Once it is online, it appears in the Devices surface on
+web, iOS, and Android, where you can start and stop tasks and follow their
+activity.
 
 Install the per-user daemon with:
 
@@ -63,6 +66,11 @@ The installers verify the release checksum and register a macOS LaunchAgent,
 a Linux system service, or a Windows logon task. The same daemon works on
 desktops and headless servers: it detects a Wayland session for computer use
 when one is available and otherwise runs with shell, file, and network tools.
+
+The daemon uses the operating system hostname by default. To give it a custom
+name, run `agent-please-daemon --device-name "Studio" install` and restart the
+service. The device list shows the custom name first and the hostname beneath
+it.
 See [AGENTS.md](AGENTS.md#daemon-installation-and-service-registration) for
 release and service details.
 

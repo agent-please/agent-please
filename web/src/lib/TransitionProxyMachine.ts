@@ -6,6 +6,7 @@ export interface TransitionProxyInput {
   actorId: string;
   request: Request;
   fetch: typeof fetch;
+  sessionCookieDomain?: string;
 }
 
 export type TransitionProxyResult =
@@ -15,6 +16,17 @@ export type TransitionProxyResult =
 interface TransitionProxyContext {
   request: TransitionProxyInput;
   result: TransitionProxyResult | null;
+}
+
+function scopeSessionCookie(cookie: string, domain: string | undefined): string {
+  if (
+    !domain ||
+    !cookie.startsWith('agent_please_session=') ||
+    /;\s*domain=/i.test(cookie)
+  ) {
+    return cookie;
+  }
+  return `${cookie}; Domain=${domain}`;
 }
 
 export const transitionProxyMachine = setup({
@@ -51,8 +63,12 @@ export const transitionProxyMachine = setup({
             response.headers.get('content-type') ?? 'application/json; charset=utf-8'
           );
           responseHeaders.set('cache-control', 'no-store');
-          const setCookie = response.headers.get('set-cookie');
-          if (setCookie) responseHeaders.append('set-cookie', setCookie);
+          for (const setCookie of response.headers.getSetCookie()) {
+            responseHeaders.append(
+              'set-cookie',
+              scopeSessionCookie(setCookie, input.sessionCookieDomain)
+            );
+          }
 
           return {
             kind: 'response',

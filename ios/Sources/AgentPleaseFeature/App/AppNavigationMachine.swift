@@ -7,6 +7,7 @@ public final class AppNavigationMachine {
     public nonisolated enum Tab: String, CaseIterable, Hashable, Sendable {
         case home
         case conversations
+        case devices
         case settings
     }
 
@@ -22,6 +23,7 @@ public final class AppNavigationMachine {
         )
         case billing(userID: String)
         case deviceEnrollment(userID: String)
+        case remoteDevice(userID: String, device: DaemonDevice)
     }
 
     public nonisolated enum State: Equatable, Sendable {
@@ -44,6 +46,7 @@ public final class AppNavigationMachine {
         )
         case billingRequested(userID: String)
         case deviceEnrollmentRequested(userID: String)
+        case remoteDeviceRequested(userID: String, device: DaemonDevice)
         case backRequested
         case pathChanged([Destination])
     }
@@ -146,6 +149,16 @@ public final class AppNavigationMachine {
                 state: .active(
                     selectedTab: selectedTab,
                     path: path + [.deviceEnrollment(userID: userID)]
+                )
+            )
+        case let (.active(selectedTab, path),
+                  .remoteDeviceRequested(userID, device)):
+            Transition(
+                state: .active(
+                    selectedTab: selectedTab,
+                    path: path + [
+                        .remoteDevice(userID: userID, device: device)
+                    ]
                 )
             )
         case let (.active(selectedTab, path), .backRequested):

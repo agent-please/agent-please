@@ -13,6 +13,7 @@
   const currentPath = $derived(page.url.pathname);
   const navigationLinks = [
     { href: '/', label: 'Home' },
+    { href: '/devices', label: 'Devices' },
     { href: '/live', label: 'Live conversation' },
     { href: '/conversations', label: 'History' },
     { href: '/settings', label: 'Settings' }
@@ -31,7 +32,10 @@
         {#each navigationLinks as link (link.href)}
           <a
             href={link.href}
-            aria-current={currentPath === link.href ? 'page' : undefined}
+            aria-current={currentPath === link.href ||
+              (link.href !== '/' && currentPath.startsWith(`${link.href}/`))
+                ? 'page'
+                : undefined}
           >
             {link.label}
           </a>

@@ -5,6 +5,7 @@ export type SignalingAttachment = {
   deviceId: string;
   role: SignalingRole;
   name: string;
+  hostname: string;
 };
 
 export type RoutedSignalingMessage = {

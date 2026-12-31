@@ -28,6 +28,8 @@ pub struct PeerDevice {
     pub id: String,
     pub role: PeerRole,
     pub name: String,
+    #[serde(default)]
+    pub hostname: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,8 +38,14 @@ pub struct RelayConfiguration {
     pub user_id: String,
     pub device_id: String,
     pub device_name: String,
+    pub device_hostname: String,
     pub role: PeerRole,
     pub auth_token: String,
+}
+
+pub fn system_hostname() -> Option<String> {
+    let hostname = hostname::get().ok()?.to_string_lossy().trim().to_string();
+    (!hostname.is_empty()).then_some(hostname)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,7 +297,8 @@ pub fn signaling_url(configuration: &RelayConfiguration) -> Result<Url, RelayErr
         .clear()
         .append_pair("role", configuration.role.as_str())
         .append_pair("deviceId", &configuration.device_id)
-        .append_pair("deviceName", &configuration.device_name);
+        .append_pair("deviceName", &configuration.device_name)
+        .append_pair("hostname", &configuration.device_hostname);
     Ok(url)
 }
 
@@ -458,6 +467,7 @@ mod tests {
             user_id: "user-123".to_string(),
             device_id: "desktop-1".to_string(),
             device_name: "Studio Mac".to_string(),
+            device_hostname: "studio-mac.local".to_string(),
             role: PeerRole::Desktop,
             auth_token: "secret".to_string(),
         }
@@ -470,7 +480,7 @@ mod tests {
         assert_eq!(url.path(), "/user/user-123/signaling");
         assert_eq!(
             url.query(),
-            Some("role=desktop&deviceId=desktop-1&deviceName=Studio+Mac")
+            Some("role=desktop&deviceId=desktop-1&deviceName=Studio+Mac&hostname=studio-mac.local")
         );
     }
 

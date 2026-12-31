@@ -492,10 +492,10 @@ export const capabilities: Capability[] = [
     summary:
       'Agent Please Daemon is a separate, optional install for headless servers and long-running desktop work. It keeps an authenticated task running while you are away or disconnected.',
     metaDescription:
-      'Install Agent Please Daemon on macOS, Linux, or Windows for long-running tasks with per-user service registration, durable task journals, and remote control from your signed-in devices.',
+      'Install Agent Please Daemon on macOS, Linux, or Windows for long-running tasks with per-user service registration, durable task journals, and remote control from your signed-in browser, iPhone, or Android device.',
     status: 'preview',
     art: 'fixingServer',
-    updatedAt: '2026-12-29',
+    updatedAt: '2026-12-31',
     highlights: [
       {
         title: 'Independent of the Store apps',
@@ -510,7 +510,7 @@ export const capabilities: Capability[] = [
       {
         title: 'Durable and resumable',
         description:
-          'Tasks are journaled locally, reconnect after network changes, and can be resumed from another signed-in device using the last event cursor.'
+          'Tasks are journaled locally, reconnect after network changes, and can be resumed from the web, iOS, or Android Devices surface using the last event cursor.'
       }
     ],
     sections: [

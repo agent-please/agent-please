@@ -37,7 +37,7 @@ fn systemd_argument(value: &str) -> String {
 }
 
 fn service_arguments() -> String {
-    [
+    let mut arguments = vec![
         channel_argument().to_string(),
         "--data-dir".to_string(),
         crate::data_directory().display().to_string(),
@@ -45,11 +45,16 @@ fn service_arguments() -> String {
         crate::api_base_url(),
         "--web-base-url".to_string(),
         crate::web_base_url(),
-    ]
-    .iter()
-    .map(|argument| systemd_argument(argument))
-    .collect::<Vec<_>>()
-    .join(" ")
+    ];
+    if let Some(device_name) = crate::custom_device_name() {
+        arguments.push("--device-name".to_string());
+        arguments.push(device_name);
+    }
+    arguments
+        .iter()
+        .map(|argument| systemd_argument(argument))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn service_unit(executable: &Path, username: &str, uid: &str) -> String {

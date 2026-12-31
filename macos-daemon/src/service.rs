@@ -24,7 +24,7 @@ fn channel_argument() -> &'static str {
 }
 
 fn profile_arguments() -> String {
-    [
+    let mut arguments = vec![
         channel_argument().to_string(),
         "--data-dir".to_string(),
         crate::data_directory().display().to_string(),
@@ -32,11 +32,16 @@ fn profile_arguments() -> String {
         crate::api_base_url(),
         "--web-base-url".to_string(),
         crate::web_base_url(),
-    ]
-    .into_iter()
-    .map(|argument| format!("        <string>{}</string>", xml_escape(&argument)))
-    .collect::<Vec<_>>()
-    .join("\n")
+    ];
+    if let Some(device_name) = crate::custom_device_name() {
+        arguments.push("--device-name".to_string());
+        arguments.push(device_name);
+    }
+    arguments
+        .into_iter()
+        .map(|argument| format!("        <string>{}</string>", xml_escape(&argument)))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn launch_agents_directory() -> PathBuf {

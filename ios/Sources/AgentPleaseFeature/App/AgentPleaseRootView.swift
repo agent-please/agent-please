@@ -257,6 +257,8 @@ public struct AgentPleaseRootView: View {
                     navigationMachine.send(.backRequested)
                 }
             )
+        case let .remoteDevice(userID, device):
+            RemoteDeviceScreen(device: device, userID: userID)
         }
     }
 
@@ -329,6 +331,27 @@ public struct AgentPleaseRootView: View {
                             )
                         }
                         .tag(AppNavigationMachine.Tab.conversations)
+
+                        tabNavigationStack(user: user) {
+                            DevicesScreen(
+                                userID: user.id,
+                                onConnect: { device in
+                                    navigationMachine.send(
+                                        .remoteDeviceRequested(
+                                            userID: user.id,
+                                            device: device
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        .tabItem {
+                            Label(
+                                "Devices",
+                                systemImage: "desktopcomputer"
+                            )
+                        }
+                        .tag(AppNavigationMachine.Tab.devices)
 
                         tabNavigationStack(user: user) {
                             SettingsTab(

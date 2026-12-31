@@ -42,6 +42,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         user_id: session.user_id,
         device_id: format!("controller-{}", Uuid::new_v4()),
         device_name: "Development Controller".to_string(),
+        device_hostname: "Development Controller".to_string(),
         role: PeerRole::Controller,
         auth_token: session.token,
     };

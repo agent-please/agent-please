@@ -656,11 +656,13 @@ class TransitionTransportMachine(
                                                                 starterGrantedAt =
                                                                     actual.payload
                                                                         .wallet
-                                                                        .starterGrantedAt,
+                                                                        .starterGrantedAt
+                                                                        .toInt(),
                                                                 updatedAt =
                                                                     actual.payload
                                                                         .wallet
                                                                         .updatedAt
+                                                                        .toInt()
                                                             )
                                                         )
                                                 )
@@ -693,9 +695,11 @@ class TransitionTransportMachine(
                                                                                 it.status
                                                                                     .value,
                                                                             purchasedAt =
-                                                                                it.purchasedAt,
+                                                                                it.purchasedAt
+                                                                                    .toInt(),
                                                                             refundedAt =
                                                                                 it.refundedAt
+                                                                                    ?.toInt()
                                                                         )
                                                                     },
                                                             sessions =
@@ -714,9 +718,11 @@ class TransitionTransportMachine(
                                                                                     it.status
                                                                                         .value,
                                                                                 createdAt =
-                                                                                    it.createdAt,
+                                                                                    it.createdAt
+                                                                                        .toInt(),
                                                                                 refundedAt =
                                                                                     it.refundedAt
+                                                                                        ?.toInt()
                                                                             )
                                                                     }
                                                         )
@@ -764,11 +770,13 @@ class TransitionTransportMachine(
                                                                     purchasedAt =
                                                                         actual.payload
                                                                             .purchase
-                                                                            .purchasedAt,
+                                                                            .purchasedAt
+                                                                            .toInt(),
                                                                     refundedAt =
                                                                         actual.payload
                                                                             .purchase
                                                                             .refundedAt
+                                                                            ?.toInt()
                                                                 ),
                                                             wallet =
                                                                 BillingMachine.Wallet(
@@ -783,11 +791,13 @@ class TransitionTransportMachine(
                                                                     starterGrantedAt =
                                                                         actual.payload
                                                                             .wallet
-                                                                            .starterGrantedAt,
+                                                                            .starterGrantedAt
+                                                                            .toInt(),
                                                                     updatedAt =
                                                                         actual.payload
                                                                             .wallet
                                                                             .updatedAt
+                                                                            .toInt()
                                                                 )
                                                         )
                                                 )

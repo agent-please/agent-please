@@ -1,5 +1,6 @@
 User-agent: *
 Disallow: /live
+Disallow: /devices
 Disallow: /link-device
 Disallow: /settings
 Disallow: /billing

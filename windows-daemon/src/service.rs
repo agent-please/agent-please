@@ -21,14 +21,21 @@ fn channel_argument() -> &'static str {
 }
 
 fn task_command(executable: &Path) -> String {
-    format!(
+    let mut command = format!(
         "\"{}\" {} --data-dir \"{}\" --api-base-url \"{}\" --web-base-url \"{}\"",
         executable.display(),
         channel_argument(),
         crate::data_directory().display(),
         crate::api_base_url(),
         crate::web_base_url(),
-    )
+    );
+    if let Some(device_name) = crate::custom_device_name() {
+        command.push_str(&format!(
+            " --device-name \"{}\"",
+            device_name.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    command
 }
 
 fn schtasks(arguments: &[&str]) -> Result<(), Box<dyn Error>> {

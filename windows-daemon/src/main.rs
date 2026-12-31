@@ -10,7 +10,7 @@ use agent_please_daemon_runtime::{
     DaemonNodeConfiguration, DeviceGrant, LocalToolExecutor, OwnedAgentRuntime,
     OwnedRuntimeConfiguration, run_desktop_daemon,
 };
-use agent_please_daemon_transport::{PeerRole, RelayConfiguration};
+use agent_please_daemon_transport::{PeerRole, RelayConfiguration, system_hostname};
 use uuid::Uuid;
 
 #[cfg(target_os = "windows")]
@@ -58,6 +58,13 @@ pub(crate) fn web_base_url() -> String {
     argument_value("--web-base-url")
         .or_else(|| std::env::var("AGENT_PLEASE_WEB_BASE_URL").ok())
         .unwrap_or_else(|| "https://agentp.lease".to_string())
+}
+
+pub(crate) fn custom_device_name() -> Option<String> {
+    argument_value("--device-name")
+        .or_else(|| std::env::var("AGENT_PLEASE_DEVICE_NAME").ok())
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
 }
 
 pub(crate) fn data_directory() -> PathBuf {
@@ -195,13 +202,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let device_id = device_id(&data_directory)?;
     let session = authenticated_session(&api_base_url)?;
     let grant = DeviceGrant::load(&data_directory, &api_base_url, &session.user_id, &device_id)?;
+    let hostname = system_hostname().unwrap_or_else(|| "Windows".to_string());
+    let device_name = custom_device_name().unwrap_or_else(|| hostname.clone());
     let configuration = DaemonNodeConfiguration {
         relay: RelayConfiguration {
             base_url: api_base_url.clone(),
             user_id: session.user_id.clone(),
             device_id,
-            device_name: std::env::var("AGENT_PLEASE_DEVICE_NAME")
-                .unwrap_or_else(|_| "Windows".to_string()),
+            device_name,
+            device_hostname: hostname,
             role: PeerRole::Desktop,
             auth_token: session.token.clone(),
         },

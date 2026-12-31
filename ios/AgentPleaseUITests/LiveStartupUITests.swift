@@ -151,6 +151,26 @@ final class LiveStartupUITests: XCTestCase {
         cancel.tap()
     }
 
+    func testDevicesTabOpensFromTheSignedInShell() {
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENT_PLEASE_STORAGE_TEST"] = "1"
+        app.launch()
+
+        let devices = app.tabBars.buttons["Devices"]
+        XCTAssertTrue(devices.waitForExistence(timeout: 10))
+        devices.tap()
+        XCTAssertTrue(
+            app.navigationBars["Devices"].waitForExistence(timeout: 5),
+            "The devices tab did not open"
+        )
+        XCTAssertTrue(
+            app.staticTexts["Looking for your devices…"].exists
+                || app.staticTexts["No connected devices"].exists
+                || app.buttons["Try Again"].exists,
+            "The devices tab did not render its connection state"
+        )
+    }
+
     func testSettingsCategoriesOpenOneSectionAtATime() {
         let app = XCUIApplication()
         app.launchEnvironment["AGENT_PLEASE_STORAGE_TEST"] = "1"
@@ -233,10 +253,7 @@ final class LiveStartupUITests: XCTestCase {
         }
         XCTAssertTrue(app.tabBars.buttons["Home"].exists)
         XCTAssertTrue(app.tabBars.buttons["Conversations"].exists)
-        XCTAssertFalse(
-            app.tabBars.buttons["Desktop"].exists,
-            "The desktop tab should stay hidden until the feature ships"
-        )
+        XCTAssertTrue(app.tabBars.buttons["Devices"].exists)
         XCTAssertTrue(app.tabBars.buttons["Settings"].exists)
         guard ProcessInfo.processInfo.environment[
             "AGENT_PLEASE_LIVE_PROVIDER_TEST"
@@ -438,9 +455,10 @@ final class LiveStartupUITests: XCTestCase {
                 .waitForExistence(timeout: 10)
         )
 
-        XCTAssertFalse(
-            app.tabBars.buttons["Desktop"].exists,
-            "The desktop tab should stay hidden until the feature ships"
+        app.tabBars.buttons["Devices"].tap()
+        XCTAssertTrue(
+            app.navigationBars["Devices"].waitForExistence(timeout: 10),
+            "The devices tab did not show connected devices"
         )
 
         app.tabBars.buttons["Settings"].tap()

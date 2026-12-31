@@ -600,8 +600,8 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
         BillingMachine.Wallet(
             availableCredits: wallet.availableCredits,
             starterCredits: wallet.starterCredits,
-            starterGrantedAt: wallet.starterGrantedAt,
-            updatedAt: wallet.updatedAt
+            starterGrantedAt: Int(wallet.starterGrantedAt),
+            updatedAt: Int(wallet.updatedAt)
         )
     }
 
@@ -616,8 +616,8 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
             amountCents: purchase.amountCents,
             currency: purchase.currency,
             status: purchase.status.rawValue,
-            purchasedAt: purchase.purchasedAt,
-            refundedAt: purchase.refundedAt
+            purchasedAt: Int(purchase.purchasedAt),
+            refundedAt: purchase.refundedAt.map(Int.init)
         )
     }
 
@@ -629,8 +629,8 @@ public nonisolated struct TransitionTransportMachine: TransitionTransport {
             operation: receipt.operation.rawValue,
             credits: receipt.credits,
             status: receipt.status.rawValue,
-            createdAt: receipt.createdAt,
-            refundedAt: receipt.refundedAt
+            createdAt: Int(receipt.createdAt),
+            refundedAt: receipt.refundedAt.map(Int.init)
         )
     }
 

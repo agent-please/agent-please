@@ -6,7 +6,7 @@ SvelteKit 3 / Svelte 5, strict TypeScript, and the Node adapter. Root tooling, i
 
 The home page is the authenticated user's entry point for conversations. `src/routes/+page.server.ts` reads the session cookie and calls the Durable Object backend's `session.read` transition during load. When no valid session exists, the page renders sign-in and registration links. The signed-in home screen and sign-out use the same-origin transition proxy at `/user/<uuid>/transition`; `HomeSessionMachine` owns the sign-out request.
 
-`AGENT_PLEASE_AUTH_API_URL` defaults to `http://localhost:8787` for local use. Production overrides it with the in-cluster `agent-please-durable-object` Service so the UI does not hairpin through public DNS and the Gateway. The browser never calls the transition backend directly.
+`AGENT_PLEASE_AUTH_API_URL` defaults to `http://localhost:8787` for local use. Production overrides it with the in-cluster `agent-please-durable-object` Service so the UI does not hairpin through public DNS and the Gateway. The browser never calls the transition backend directly. `AGENT_PLEASE_PUBLIC_API_URL` is the browser-reachable API base used for signaling WebSockets; production sets it to `https://api.agentp.lease`. Because the session cookie is host-only by default, production also sets `AGENT_PLEASE_SESSION_COOKIE_DOMAIN=agentp.lease` so the transition proxy scopes the session cookie to the parent domain and the browser can authenticate the API WebSocket. Leave the cookie domain unset locally.
 
 When passing browser `fetch` through an actor's input, bind it to `globalThis`. Chrome rejects calls made with the input object as the receiver; Node-based mocks do not enforce that requirement.
 
@@ -38,6 +38,20 @@ Transcripts persist through `ConversationStorageMachine`, which owns the active 
 
 The home screen shows the most recent conversations, `/conversations` lists recent-first history, and `/conversations/[conversationId]` renders the saved transcript with delete and continue actions. Continue passes the saved conversation to the live coordinator so the new provider session retains the same local ID, creation time, transcript, and artifact folder. Only bounded recent context is sent on `live.session.requested`; the old audio connection is not reused. `ConversationHistoryMachine.ts` owns list/detail/delete state; keep it separate from the live transport lifecycle.
 
+## Devices
+
+`/devices` and `/devices/[deviceId]` are the browser remote-control surface for
+online daemons. The route files own their page UI. `_components/DevicesMachine.ts`
+owns both the device list and the selected-device lifecycle: the signaling
+WebSocket, presence, journal subscription, task snapshots, activity, task
+start/stop, reconnect, and ping cadence. The machine starts only after the
+browser mounts so SSR never opens a socket. It filters presence to `desktop`
+roles and sends targeted `agent.command` frames over the same protocol as the
+mobile apps; the web client does not use the legacy direct-WebRTC transport.
+Presence includes the daemon's display name and hostname. The list shows a
+custom name as the primary label with the hostname beneath it; without a custom
+name, the hostname is the primary label.
+
 ## PWA
 
 `static/manifest.webmanifest` declares the installable app, and `src/app.html` links it plus the Apple touch icon and standalone-mode metadata. The panda-face app icons are generated from the approved artwork in `brand/explorations/nano-banana-3-panda-face-icons-01/` into `static/icons/` and `static/apple-touch-icon.png`; regenerate them when the brand mark changes. The maskable icon keeps the face inside the safe zone.
@@ -56,7 +70,7 @@ A cluster of mutable variables kept consistent by functions, or functions whose 
 
 SvelteKit server code follows the same rule. `+page.server.ts` and `+server.ts` files are thin actor adapters: they create the machine, wait for its final output, and return or throw it. Route-local machines own cache headers, request construction, response validation, and response mapping. `src/lib/HomePageLoadMachine.ts` and `src/lib/TransitionProxyMachine.ts` are the shared examples. Pure guards and validators remain plain functions.
 
-Page-level screens live in the route files themselves, not in components. The home screen is `src/routes/+page.svelte`; its sign-out machine is shared with Settings and lives flat in `src/lib/HomeSessionMachine.ts`. The signed-in destinations are `/live`, `/link-device`, and `/settings`, grouped under `src/routes/(app)/` so a shared layout load can require a session and redirect signed-out visitors to `/login`. `src/lib/shared-components/organisms/AppShell.svelte` provides the responsive signed-in header and primary navigation; do not replace it with mobile-style back stacks. The auth screen is the route-group layout `src/routes/(auth)/+layout.svelte`, shared by `/login`, `/register`, and `/link`; its state machines live beside that layout in `src/routes/(auth)/_components/`. Navigate between screens with real anchors and URLs, and let the browser own back/forward history. Use the extra desktop width with multi-column layouts and keep the navigation usable at narrow widths.
+Page-level screens live in the route files themselves, not in components. The home screen is `src/routes/+page.svelte`; its sign-out machine is shared with Settings and lives flat in `src/lib/HomeSessionMachine.ts`. The signed-in destinations are `/live`, `/devices`, `/link-device`, and `/settings`, grouped under `src/routes/(app)/` so a shared layout load can require a session and redirect signed-out visitors to `/login`. `src/lib/shared-components/organisms/AppShell.svelte` provides the responsive signed-in header and primary navigation; do not replace it with mobile-style back stacks. The auth screen is the route-group layout `src/routes/(auth)/+layout.svelte`, shared by `/login`, `/register`, and `/link`; its state machines live beside that layout in `src/routes/(auth)/_components/`. Navigate between screens with real anchors and URLs, and let the browser own back/forward history. Use the extra desktop width with multi-column layouts and keep the navigation usable at narrow widths.
 
 The auth route reads `$snapshot` directly: `$snapshot.matches(...)` selects UI, `$snapshot.hasTag('busy')` drives busy state, and `$snapshot.context` supplies values. Do not derive a parallel `currentStateName`/`nestedState`/`isBusy` view model. Machine states carry the `busy` tag. Offline previews pass real machine snapshots created with `passkeyMachine.resolveState(...)` and `createInitialPasskeyContext(...)`; they do not maintain a second state representation.
 

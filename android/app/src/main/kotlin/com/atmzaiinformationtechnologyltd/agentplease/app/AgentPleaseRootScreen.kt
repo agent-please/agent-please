@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
@@ -51,6 +52,9 @@ import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingMach
 import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.BillingScreen
 import com.atmzaiinformationtechnologyltd.agentplease.routes.billing.playBillingActors
 import com.atmzaiinformationtechnologyltd.agentplease.routes.deviceenrollment.DeviceEnrollmentRoute
+import com.atmzaiinformationtechnologyltd.agentplease.routes.devices.DevicesRoute
+import com.atmzaiinformationtechnologyltd.agentplease.routes.devices.RemoteDeviceRoute
+import com.atmzaiinformationtechnologyltd.agentplease.routes.devices.liveDeviceSignalingActors
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.HomeMachine
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.HomeScreen
 import com.atmzaiinformationtechnologyltd.agentplease.routes.home.liveHomeActors
@@ -223,6 +227,14 @@ fun AgentPleaseRootRoute(
             }
         }
     }
+    val deviceSignalingActors = remember(sessionCookieJar) {
+        val client = OkHttpClient.Builder()
+            .cookieJar(sessionCookieJar)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .build()
+        liveDeviceSignalingActors(client)
+    }
     val authMachine = remember(activity) {
         AuthMachine(
             actors = liveAuthActors(
@@ -255,6 +267,7 @@ fun AgentPleaseRootRoute(
     val showBottomNavigation = authenticatedUserId != null &&
         (currentRoute == "root" ||
             currentRoute == "history/{userId}" ||
+            currentRoute == "devices" ||
             currentRoute == "settings")
     val managedConversationStore = remember(context.applicationContext) {
         ManagedConversationStore(context.applicationContext)
@@ -386,6 +399,22 @@ fun AgentPleaseRootRoute(
                             )
                         },
                         label = { Text("Conversations") }
+                    )
+                    NavigationBarItem(
+                        selected = currentRoute == "devices",
+                        onClick = {
+                            navController.navigate("devices") {
+                                popUpTo("root")
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Filled.Computer,
+                                contentDescription = null
+                            )
+                        },
+                        label = { Text("Devices") }
                     )
                     NavigationBarItem(
                         selected = currentRoute == "settings",
@@ -550,6 +579,57 @@ fun AgentPleaseRootRoute(
                     )
                 }
             )
+        }
+        composable("devices") {
+            if (authenticatedUserId != null) {
+                DevicesRoute(
+                    userId = authenticatedUserId,
+                    actors = deviceSignalingActors,
+                    onConnect = { device ->
+                        navController.navigate(
+                            "device/${Uri.encode(device.id)}/${Uri.encode(device.name)}"
+                                + "?hostname=${Uri.encode(device.hostname.orEmpty())}"
+                        )
+                    }
+                )
+            }
+        }
+        composable(
+            route = "device/{deviceId}/{deviceName}?hostname={hostname}",
+            arguments = listOf(
+                navArgument("deviceId") {
+                    type = NavType.StringType
+                },
+                navArgument("deviceName") {
+                    type = NavType.StringType
+                },
+                navArgument("hostname") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
+        ) { backStackEntry ->
+            val userId = authenticatedUserId
+            if (userId == null) {
+                LaunchedEffect(Unit) {
+                    navController.popBackStack()
+                }
+            } else {
+                RemoteDeviceRoute(
+                    userId = userId,
+                    deviceId = backStackEntry.arguments
+                        ?.getString("deviceId")
+                        .orEmpty(),
+                    deviceName = backStackEntry.arguments
+                        ?.getString("deviceName")
+                        .orEmpty(),
+                    hostname = backStackEntry.arguments
+                        ?.getString("hostname")
+                        .orEmpty(),
+                    actors = deviceSignalingActors,
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable("settings") {
             val authenticatedUser =

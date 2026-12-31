@@ -145,6 +145,14 @@ service entry points. macOS writes a LaunchAgent under
 at boot, and detects the user's Wayland session for desktop control when one is
 available. Service definitions never contain auth tokens.
 
+Daemon device names default to the operating system hostname. Set a custom
+name with `--device-name "My Mac"` (or `AGENT_PLEASE_DEVICE_NAME`) when running
+or installing the daemon; service installation persists the custom name in the
+service definition, so rerun `install` to change it. Signaling presence carries
+both the display name and hostname. Client device lists use the custom name as
+the primary label and the hostname as the secondary label; when no custom name
+is set, the hostname is the primary label.
+
 Daemon releases use `daemon-v<VERSION>` tags. The release workflow builds each
 platform/architecture natively, signs and notarizes the macOS binaries with
 Developer ID, and publishes checksummed artifacts. macOS binaries must never
@@ -175,6 +183,15 @@ artifact is identical. Debug installs use `.daemon-debug/<platform>`, separate
 device ids, separate credential entries, and separate service labels
 (`*.debug`). Production uses the release channel and the public installer. Do
 not point debug and production tasks at the same data directory or service.
+
+The iOS, Android, and web `Devices` surfaces are the remote-control UI. They
+connect to the authenticated signaling WebSocket as `controller`, filter
+`presence` to online `desktop` daemons, and open a separate controller socket
+for the selected device. `RemoteDeviceMachine` / `DevicesMachine` subscribe to
+the daemon's journal with `agent.command` frames, render `agent.event` snapshots
+and activity, and send task start/stop and ping commands. This uses the daemon
+relay protocol directly; the legacy direct-WebRTC RemoteAgent path is not the
+daemon transport.
 
 `mise run agent-please-daemon-release` tags the current `VERSION` as
 `daemon-v<VERSION>` and pushes the tag. The release workflow then builds and

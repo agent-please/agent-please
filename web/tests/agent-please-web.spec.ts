@@ -22,7 +22,7 @@ test('home navigation uses real URLs and browser history', async ({
   await expect(page).toHaveURL(/\/$/);
 });
 
-for (const route of ['/live', '/link-device']) {
+for (const route of ['/live', '/devices', '/link-device']) {
   test(`the protected ${route} route sends signed-out visitors to sign in`, async ({
     page
   }) => {

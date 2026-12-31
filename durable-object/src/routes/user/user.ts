@@ -41,7 +41,11 @@ function readSignalingAttachment(
       userId: value.userId,
       deviceId: value.deviceId,
       role: value.role,
-      name: value.name
+      name: value.name,
+      hostname:
+        typeof value.hostname === 'string' && value.hostname.length > 0
+          ? value.hostname
+          : value.name
     };
   } catch {
     return null;
@@ -56,7 +60,8 @@ function broadcastSignalingPresence(state: DurableObjectState): void {
     .map((attachment) => ({
       id: attachment.deviceId,
       role: attachment.role,
-      name: attachment.name
+      name: attachment.name,
+      hostname: attachment.hostname
     }));
   for (const socket of sockets) {
     try {
@@ -263,10 +268,12 @@ export class User extends DurableObject<WorkerEnvironment> {
 
     const deviceId = url.searchParams.get('deviceId') ?? '';
     const name = url.searchParams.get('deviceName') ?? '';
+    const hostname = url.searchParams.get('hostname') ?? '';
     if (
       deviceId.length === 0 ||
       deviceId.length > 128 ||
-      name.length > 128
+      name.length > 128 ||
+      hostname.length > 253
     ) {
       return Response.json(
         {
@@ -287,11 +294,13 @@ export class User extends DurableObject<WorkerEnvironment> {
     const [clientSocket, serverSocket] = Object.values(
       webSocketPair
     ) as [WebSocket, WebSocket];
+    const resolvedName = name.length > 0 ? name : role;
     const attachment: SignalingAttachment = {
       userId,
       deviceId,
       role,
-      name: name.length > 0 ? name : role
+      name: resolvedName,
+      hostname: hostname.length > 0 ? hostname : resolvedName
     };
     this.ctx.acceptWebSocket(serverSocket, [role]);
     serverSocket.serializeAttachment(attachment);
