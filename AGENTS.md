@@ -167,9 +167,13 @@ is set, the hostname is the primary label.
 Daemon releases use `daemon-v<VERSION>` tags. The release workflow builds each
 platform/architecture natively, signs and notarizes the macOS binaries with
 Developer ID, and publishes checksummed artifacts. macOS binaries must never
-be distributed without Developer ID signing and notarization. Daemon releases
-are marked as the repository's latest release; the iOS, Android, and macOS app
-release workflows explicitly mark their releases `--latest=false`. This keeps
+be distributed without Developer ID signing and notarization. macOS uses the
+`macos-latest` runner (Apple Silicon) and builds the installer in the same job
+as the daemon so a release needs only one macOS runner. Linux x86_64 uses
+`ubuntu-latest`; the ARM jobs use the only native labels GitHub provides
+(`ubuntu-24.04-arm` and `windows-11-arm`). Daemon releases are marked as the
+repository's latest release; the iOS, Android, and macOS app release workflows
+explicitly mark their releases `--latest=false`. This keeps
 `releases/latest/download/...` pointed at daemon assets instead of whichever
 app release was published most recently.
 
