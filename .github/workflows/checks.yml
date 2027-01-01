@@ -75,6 +75,7 @@ jobs:
         run: |
           mise run --skip-tools agent-please-ios-checks
           mise run --skip-tools agent-please-macos-checks
+          mise run --skip-tools agent-please-macos-daemon-installer-test
       - name: Build iOS app
         working-directory: ios
         run: >-

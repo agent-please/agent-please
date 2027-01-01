@@ -137,6 +137,15 @@ verify their SHA-256 checksum, install the binary, and register the per-user
 service. `AGENT_PLEASE_DAEMON_VERSION` selects a `daemon-v<version>` release and
 `AGENT_PLEASE_INSTALL_DIR` overrides the binary directory.
 
+macOS releases also publish `AgentPleaseDaemon-macOS.dmg`, a signed and
+notarized universal installer bundle for Apple Silicon and Intel. The website's
+`/install/macos/download` route redirects to the latest DMG. Its installer app
+copies the daemon to `~/Library/Application Support/Agent Please/Daemon`, runs
+`login` and `approve-remote-access`, and registers the per-user LaunchAgent;
+there is no Terminal step. The shell installer at `/install/macos` remains the
+terminal alternative. `macos-daemon/scripts/package-installer.sh` builds the
+app and DMG; `agent-please-macos-daemon-package` runs it through mise.
+
 `agent-please-daemon install` and `agent-please-daemon uninstall` are the
 service entry points. macOS writes a LaunchAgent under
 `~/Library/LaunchAgents`, Linux writes a system service under
@@ -156,7 +165,11 @@ is set, the hostname is the primary label.
 Daemon releases use `daemon-v<VERSION>` tags. The release workflow builds each
 platform/architecture natively, signs and notarizes the macOS binaries with
 Developer ID, and publishes checksummed artifacts. macOS binaries must never
-be distributed without Developer ID signing and notarization.
+be distributed without Developer ID signing and notarization. Daemon releases
+are marked as the repository's latest release; the iOS, Android, and macOS app
+release workflows explicitly mark their releases `--latest=false`. This keeps
+`releases/latest/download/...` pointed at daemon assets instead of whichever
+app release was published most recently.
 
 Platform tasks live in `mise/tasks/agent-please-<platform>-daemon.toml`, next
 to the corresponding `macos-daemon/`, `linux-daemon/`, and `windows-daemon/`

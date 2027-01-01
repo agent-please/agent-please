@@ -51,7 +51,13 @@ away or disconnected. Once it is online, it appears in the Devices surface on
 web, iOS, and Android, where you can start and stop tasks and follow their
 activity.
 
-Install the per-user daemon with:
+On macOS, download the signed and notarized
+[Agent Please Daemon installer](https://agentp.lease/install/macos/download),
+open the DMG, and click **Install** in the installer app. It signs you in with
+your passkey, approves remote control for this Mac, and registers the per-user
+LaunchAgent. No Terminal commands are required.
+
+Terminal installation is also available:
 
 ```sh
 curl -fsSL https://agentp.lease/install/macos | sh
@@ -62,10 +68,11 @@ curl -fsSL https://agentp.lease/install/linux | sh
 powershell -ExecutionPolicy Bypass -Command "irm https://agentp.lease/install/windows | iex"
 ```
 
-The installers verify the release checksum and register a macOS LaunchAgent,
-a Linux system service, or a Windows logon task. The same daemon works on
-desktops and headless servers: it detects a Wayland session for computer use
-when one is available and otherwise runs with shell, file, and network tools.
+The installers verify the release checksum, complete browser sign-in and local
+remote-control approval, and register a macOS LaunchAgent, a Linux system
+service, or a Windows logon task. The same daemon works on desktops and
+headless servers: it detects a Wayland session for computer use when one is
+available and otherwise runs with shell, file, and network tools.
 
 The daemon uses the operating system hostname by default. To give it a custom
 name, run `agent-please-daemon --device-name "Studio" install` and restart the

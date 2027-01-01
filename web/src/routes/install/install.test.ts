@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { GET as macInstaller } from './macos/+server';
+import { GET as macDownload } from './macos/download/+server';
 import { GET as linuxInstaller } from './linux/+server';
 import { GET as windowsInstaller } from './windows/+server';
 
@@ -11,7 +12,18 @@ describe('daemon installers', () => {
 		expect(response.headers.get('content-type')).toBe('text/x-shellscript; charset=utf-8');
 		const script = await response.text();
 		expect(script).toContain('agent-please-daemon-macos-${architecture}.tar.gz');
+		expect(script).toContain('agent-please-daemon" login');
+		expect(script).toContain('agent-please-daemon" approve-remote-access');
 		expect(script).toContain('agent-please-daemon" install');
+	});
+
+	it('redirects the macOS download to the latest signed installer', () => {
+		const response = macDownload();
+
+		expect(response.status).toBe(302);
+		expect(response.headers.get('location')).toBe(
+			'https://github.com/agent-please/agent-please/releases/latest/download/AgentPleaseDaemon-macOS.dmg'
+		);
 	});
 
 	it('serves the Linux installer as a shell script', async () => {

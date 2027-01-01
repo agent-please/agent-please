@@ -88,6 +88,21 @@ description = "Build an unsigned production macOS daemon"
 dir = "."
 run = "cargo build --release"
 
+[agent-please-macos-daemon-installer-test]
+description = "Test the macOS daemon installer state machine"
+dir = "macos-daemon/installer"
+run = "swift test"
+
+[agent-please-macos-daemon-package]
+description = "Build, sign, notarize, and package the macOS daemon installer"
+dir = "."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${DAEMON_BINARY:?Set DAEMON_BINARY to the universal daemon executable.}"
+bash macos-daemon/scripts/package-installer.sh
+'''
+
 [agent-please-macos-daemon-install]
 description = "Install the macOS daemon from the latest GitHub release"
 dir = "."

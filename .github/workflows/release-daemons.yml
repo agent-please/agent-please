@@ -107,6 +107,13 @@ jobs:
             --issuer "$APP_STORE_CONNECT_API_ISSUER_ID" \
             --wait
           rm -f "$key_path" "$notarization_archive"
+      - name: Upload the signed daemon binary
+        if: startsWith(matrix.runner, 'macos-')
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}-binary
+          path: ${{ matrix.directory }}/target/${{ matrix.target }}/release/${{ matrix.binary }}
+          if-no-files-found: error
       - name: Package the daemon
         shell: bash
         env:
@@ -140,9 +147,73 @@ jobs:
             ${{ matrix.asset }}.zip.sha256
           if-no-files-found: error
 
+  macos-installer:
+    name: Build macOS installer bundle
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+    steps:
+      - name: Check out the daemon source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up tooling
+        uses: jdx/mise-action@v5
+      - name: Download the Apple Silicon daemon
+        uses: actions/download-artifact@v8
+        with:
+          name: agent-please-daemon-macos-aarch64-binary
+          path: binaries/aarch64
+      - name: Download the Intel daemon
+        uses: actions/download-artifact@v8
+        with:
+          name: agent-please-daemon-macos-x86_64-binary
+          path: binaries/x86_64
+      - name: Import Developer ID certificate
+        id: certificates
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
+          p12-password: ${{ secrets.APPSTORE_CERTIFICATES_PASSWORD }}
+      - name: Select Developer ID identity
+        id: identity
+        env:
+          IDENTITIES: ${{ steps.certificates.outputs.identities }}
+        run: |
+          identity="$(jq -r 'first(.[] | select(.name | startswith("Developer ID Application:")) | .hash)' <<<"$IDENTITIES")"
+          test -n "$identity"
+          echo "value=$identity" >> "$GITHUB_OUTPUT"
+      - name: Create the universal daemon
+        run: |
+          set -euo pipefail
+          mkdir -p universal
+          lipo -create \
+            binaries/aarch64/agent-please-macos-daemon \
+            binaries/x86_64/agent-please-macos-daemon \
+            -output universal/agent-please-daemon
+      - name: Build, sign, and notarize the installer
+        env:
+          AGENT_PLEASE_VERSION: ${{ github.ref_name }}
+          DAEMON_BINARY: ${{ github.workspace }}/universal/agent-please-daemon
+          MACOS_DEVELOPER_ID_IDENTITY: ${{ steps.identity.outputs.value }}
+          OUTPUT_DIRECTORY: ${{ github.workspace }}/installer
+        run: mise run --skip-tools agent-please-macos-daemon-package
+      - name: Upload the installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-please-daemon-macos-installer
+          path: installer/*
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release assets
-    needs: build
+    needs: [build, macos-installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -161,7 +232,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Agent Please Daemon $version" \
-            --notes "Per-user daemon for macOS, Linux, and Windows. Daemon tasks run with the installing user's OS permissions." \
+            --notes "Per-user daemon for macOS, Linux, and Windows. On macOS, open AgentPleaseDaemon-macOS.dmg and run the signed installer. Daemon tasks run with the installing user's OS permissions." \
+            --latest \
             --verify-tag
           gh release upload "$GITHUB_REF_NAME" artifacts/* \
             --repo "$GITHUB_REPOSITORY" \

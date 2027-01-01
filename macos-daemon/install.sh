@@ -33,6 +33,10 @@ tar -xzf "$temporary_directory/$asset" -C "$temporary_directory"
 mkdir -p "$install_directory"
 install -m 0755 "$temporary_directory/agent-please-daemon" "$install_directory/agent-please-daemon"
 
+echo "Signing in to Agent Please..."
+"$install_directory/agent-please-daemon" login
+echo "Approving remote control for this device..."
+"$install_directory/agent-please-daemon" approve-remote-access
 echo "Installing the per-user LaunchAgent..."
 "$install_directory/agent-please-daemon" install
 
@@ -40,4 +44,4 @@ case ":$PATH:" in
   *":$install_directory:"*) ;;
   *) echo "Add $install_directory to PATH to run agent-please-daemon from a terminal." ;;
 esac
-echo "Agent Please Daemon is installed. Run 'agent-please-daemon login' if the daemon has not opened sign-in yet."
+echo "Agent Please Daemon is installed and ready in Devices."

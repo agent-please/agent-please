@@ -386,7 +386,13 @@
               role="group"
               aria-label="Install Agent Please Daemon"
             >
-              <a class="secondary-link" href="/install/macos">macOS installer</a>
+              <a
+                class="secondary-link"
+                href="/install/macos/download"
+                title="Signed and notarized macOS installer"
+              >
+                Download for macOS
+              </a>
               <a class="secondary-link" href="/install/linux">Linux installer</a>
               <a class="secondary-link" href="/install/windows">Windows installer</a>
             </div>
