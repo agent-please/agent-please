@@ -585,6 +585,7 @@ public struct DeviceSignalingActors: Sendable {
 }
 
 @MainActor
+@Observable
 public final class ConnectedDevicesMachine {
     public enum ConnectionState: Equatable, Sendable {
         case idle
@@ -777,6 +778,7 @@ public final class ConnectedDevicesMachine {
 }
 
 @MainActor
+@Observable
 public final class RemoteDeviceMachine {
     public enum Phase: Equatable, Sendable {
         case connecting
