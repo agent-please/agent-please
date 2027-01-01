@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -233,6 +235,7 @@ fun RemoteDeviceRoute(
     }
     val state by machine.state.collectAsStateWithLifecycle()
     var goal by remember { mutableStateOf("") }
+    var isUpdateConfirmationPresented by remember { mutableStateOf(false) }
     LaunchedEffect(machine) {
         machine.send(RemoteDeviceMachine.Event.StartRequested)
     }
@@ -256,8 +259,42 @@ fun RemoteDeviceRoute(
         onStopTask = {
             machine.send(RemoteDeviceMachine.Event.TaskStopRequested)
         },
+        onUpdateRequested = { isUpdateConfirmationPresented = true },
+        onUpdateDismissed = {
+            machine.send(RemoteDeviceMachine.Event.UpdateDismissed)
+        },
         onBack = onBack
     )
+    if (isUpdateConfirmationPresented) {
+        AlertDialog(
+            onDismissRequest = { isUpdateConfirmationPresented = false },
+            title = { Text("Install daemon update?") },
+            text = {
+                Text(
+                    "This stops any active task on this device and restarts the daemon after installing."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        isUpdateConfirmationPresented = false
+                        machine.send(
+                            RemoteDeviceMachine.Event.UpdateInstallRequested
+                        )
+                    }
+                ) {
+                    Text("Update Now")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { isUpdateConfirmationPresented = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -270,6 +307,8 @@ fun RemoteDeviceContent(
     onTaskSelected: (String) -> Unit,
     onRunTask: () -> Unit,
     onStopTask: () -> Unit,
+    onUpdateRequested: () -> Unit,
+    onUpdateDismissed: () -> Unit,
     onBack: () -> Unit
 ) {
     val selectedSnapshot = state.selectedTaskId?.let(state.snapshots::get)
@@ -349,6 +388,69 @@ fun RemoteDeviceContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                    }
+                }
+            }
+
+            state.availableUpdate?.let { update ->
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Update available",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Version ${update.version}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Installing stops any active task, downloads and verifies the release, then restarts the daemon.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            when (state.updateStatus) {
+                                DaemonUpdateStatus.Idle,
+                                DaemonUpdateStatus.Failed -> {
+                                    state.updateError?.let { error ->
+                                        Text(
+                                            text = error,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(onClick = onUpdateRequested) {
+                                            Text("Update Now")
+                                        }
+                                        OutlinedButton(onClick = onUpdateDismissed) {
+                                            Text("Later")
+                                        }
+                                    }
+                                }
+
+                                DaemonUpdateStatus.Installing -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator()
+                                        Text("Installing…")
+                                    }
+                                }
+
+                                DaemonUpdateStatus.Installed -> {
+                                    Text(
+                                        text = "Update installed. Reconnecting…",
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -566,6 +668,8 @@ private fun RemoteDevicePreview() {
             onTaskSelected = {},
             onRunTask = {},
             onStopTask = {},
+            onUpdateRequested = {},
+            onUpdateDismissed = {},
             onBack = {}
         )
     }

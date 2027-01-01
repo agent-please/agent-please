@@ -83,6 +83,19 @@ data class DaemonTaskSnapshot(
     val message: String? = null
 )
 
+data class DaemonUpdate(
+    val version: String,
+    val tag: String,
+    val releaseUrl: String
+)
+
+enum class DaemonUpdateStatus {
+    Idle,
+    Installing,
+    Installed,
+    Failed
+}
+
 sealed interface DaemonEvent {
     data class TaskSnapshot(val snapshot: DaemonTaskSnapshot) : DaemonEvent
     data class TaskOutput(val text: String) : DaemonEvent
@@ -102,6 +115,11 @@ sealed interface DaemonEvent {
         val output: String,
         val isError: Boolean
     ) : DaemonEvent
+
+    data class UpdateAvailable(val update: DaemonUpdate) : DaemonEvent
+    data class UpdateInstalling(val version: String) : DaemonEvent
+    data class UpdateInstalled(val version: String) : DaemonEvent
+    data class UpdateFailed(val message: String) : DaemonEvent
 
     data class CommandRejected(
         val commandId: String,
@@ -128,6 +146,8 @@ sealed interface DaemonCommand {
         val requestId: String,
         val approved: Boolean
     ) : DaemonCommand
+
+    data class UpdateInstall(val tag: String) : DaemonCommand
 
     data object Ping : DaemonCommand
 }
@@ -237,6 +257,13 @@ object DaemonProtocol {
                 )
             }
 
+            is DaemonCommand.UpdateInstall -> buildJsonObject {
+                put(
+                    "update_install",
+                    buildJsonObject { put("tag", value.tag) }
+                )
+            }
+
             DaemonCommand.Ping -> JsonPrimitive("ping")
         }
         return buildJsonObject {
@@ -328,6 +355,50 @@ object DaemonProtocol {
                             .toBooleanStrict()
                     )
                 }
+
+                element["update_available"] != null -> {
+                    val update = element.getValue("update_available").jsonObject
+                    DaemonEvent.UpdateAvailable(
+                        DaemonUpdate(
+                            version = update.getValue("version")
+                                .jsonPrimitive
+                                .content,
+                            tag = update.getValue("tag")
+                                .jsonPrimitive
+                                .content,
+                            releaseUrl = update.getValue("release_url")
+                                .jsonPrimitive
+                                .content
+                        )
+                    )
+                }
+
+                element["update_installing"] != null ->
+                    DaemonEvent.UpdateInstalling(
+                        element.getValue("update_installing")
+                            .jsonObject
+                            .getValue("version")
+                            .jsonPrimitive
+                            .content
+                    )
+
+                element["update_installed"] != null ->
+                    DaemonEvent.UpdateInstalled(
+                        element.getValue("update_installed")
+                            .jsonObject
+                            .getValue("version")
+                            .jsonPrimitive
+                            .content
+                    )
+
+                element["update_failed"] != null ->
+                    DaemonEvent.UpdateFailed(
+                        element.getValue("update_failed")
+                            .jsonObject
+                            .getValue("message")
+                            .jsonPrimitive
+                            .content
+                    )
 
                 element["command_rejected"] != null -> {
                     val rejected = element.getValue("command_rejected").jsonObject
@@ -608,7 +679,10 @@ class RemoteDeviceMachine(
         val taskOrder: List<String> = emptyList(),
         val selectedTaskId: String? = null,
         val activities: List<DaemonActivity> = emptyList(),
-        val lastSequence: Long? = null
+        val lastSequence: Long? = null,
+        val availableUpdate: DaemonUpdate? = null,
+        val updateStatus: DaemonUpdateStatus = DaemonUpdateStatus.Idle,
+        val updateError: String? = null
     )
 
     sealed interface Event {
@@ -619,6 +693,8 @@ class RemoteDeviceMachine(
         data class TaskStartRequested(val goal: String) : Event
         data object TaskStopRequested : Event
         data class TaskSelected(val taskId: String) : Event
+        data object UpdateInstallRequested : Event
+        data object UpdateDismissed : Event
         data object RetryRequested : Event
         data object DisconnectRequested : Event
     }
@@ -831,6 +907,35 @@ class RemoteDeviceMachine(
                                         )
                                     }
 
+                                    is DaemonEvent.UpdateAvailable -> {
+                                        next = next.copy(
+                                            availableUpdate = event.update,
+                                            updateStatus = DaemonUpdateStatus.Idle,
+                                            updateError = null
+                                        )
+                                    }
+
+                                    is DaemonEvent.UpdateInstalling -> {
+                                        next = next.copy(
+                                            updateStatus = DaemonUpdateStatus.Installing,
+                                            updateError = null
+                                        )
+                                    }
+
+                                    is DaemonEvent.UpdateInstalled -> {
+                                        next = next.copy(
+                                            updateStatus = DaemonUpdateStatus.Installed,
+                                            updateError = null
+                                        )
+                                    }
+
+                                    is DaemonEvent.UpdateFailed -> {
+                                        next = next.copy(
+                                            updateStatus = DaemonUpdateStatus.Failed,
+                                            updateError = event.message
+                                        )
+                                    }
+
                                     is DaemonEvent.CommandRejected -> {
                                         next = next.copy(
                                             activities = appendActivity(
@@ -908,8 +1013,57 @@ class RemoteDeviceMachine(
                     }
                 }
 
+                Event.UpdateInstallRequested -> {
+                    val update = from.availableUpdate
+                    if (from.phase != Phase.Connected || update == null) {
+                        Transition(from)
+                    } else {
+                        Transition(
+                            from.copy(
+                                updateStatus = DaemonUpdateStatus.Installing,
+                                updateError = null
+                            ),
+                            Effect.Send(
+                                listOf(
+                                    DaemonCommandEnvelope(
+                                        command = DaemonCommand.UpdateInstall(
+                                            tag = update.tag
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    }
+                }
+
+                Event.UpdateDismissed -> Transition(
+                    from.copy(
+                        availableUpdate = null,
+                        updateStatus = DaemonUpdateStatus.Idle,
+                        updateError = null
+                    )
+                )
+
                 Event.RetryRequested -> Transition(
-                    from.copy(phase = Phase.Connecting),
+                    from.copy(
+                        phase = Phase.Connecting,
+                        lastSequence = null,
+                        availableUpdate = if (
+                            from.updateStatus == DaemonUpdateStatus.Installed
+                        ) {
+                            null
+                        } else {
+                            from.availableUpdate
+                        },
+                        updateStatus = if (
+                            from.updateStatus == DaemonUpdateStatus.Installing ||
+                            from.updateStatus == DaemonUpdateStatus.Installed
+                        ) {
+                            DaemonUpdateStatus.Idle
+                        } else {
+                            from.updateStatus
+                        }
+                    ),
                     Effect.Open
                 )
 

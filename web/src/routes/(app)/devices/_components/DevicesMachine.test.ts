@@ -339,4 +339,154 @@ describe('DevicesMachine', () => {
     expect(typeof frame.payload.command_id).toBe('string');
     expect(typeof frame.payload.issued_at_ms).toBe('number');
   });
+
+  test('decodes update availability and install progress events', () => {
+    const from = {
+      id: 'mac-1',
+      role: 'desktop',
+      name: 'Studio Mac',
+      hostname: 'studio-mac.local'
+    };
+    const envelope = (event: unknown) => ({
+      version: 1,
+      sequence: 20,
+      task_id: null,
+      occurred_at_ms: 2000,
+      event
+    });
+
+    expect(
+      decodeServerFrame({
+        type: 'agent.event',
+        from,
+        payload: envelope({
+          update_available: {
+            version: '1.4.0',
+            tag: 'daemon-v80',
+            release_url: 'https://github.com/example/releases/tag/daemon-v80'
+          }
+        })
+      })
+    ).toMatchObject({
+      type: 'agent.event.received',
+      envelope: {
+        event: {
+          type: 'update_available',
+          version: '1.4.0',
+          tag: 'daemon-v80',
+          releaseUrl: 'https://github.com/example/releases/tag/daemon-v80'
+        }
+      }
+    });
+
+    expect(
+      decodeServerFrame({
+        type: 'agent.event',
+        from,
+        payload: envelope({ update_installing: { version: '1.4.0' } })
+      })
+    ).toMatchObject({
+      type: 'agent.event.received',
+      envelope: { event: { type: 'update_installing', version: '1.4.0' } }
+    });
+
+    expect(
+      decodeServerFrame({
+        type: 'agent.event',
+        from,
+        payload: envelope({ update_installed: { version: '1.4.0' } })
+      })
+    ).toMatchObject({
+      type: 'agent.event.received',
+      envelope: { event: { type: 'update_installed', version: '1.4.0' } }
+    });
+
+    expect(
+      decodeServerFrame({
+        type: 'agent.event',
+        from,
+        payload: envelope({
+          update_failed: { message: 'Checksum verification failed.' }
+        })
+      })
+    ).toMatchObject({
+      type: 'agent.event.received',
+      envelope: {
+        event: {
+          type: 'update_failed',
+          message: 'Checksum verification failed.'
+        }
+      }
+    });
+  });
+
+  test('tracks update availability, installs it, and resets after reconnect', async () => {
+    const { actor, sentSignals } = createDevicesActor({ deviceId: 'mac-1' });
+    actor.send({ type: 'start' });
+    actor.send({ type: 'socket.opened' });
+    await waitFor(actor, (snapshot) =>
+      snapshot.matches({ active: { ready: { remote: 'subscribing' } } })
+    );
+
+    actor.send(
+      agentEvent(30, {
+        type: 'update_available',
+        version: '1.4.0',
+        tag: 'daemon-v80',
+        releaseUrl: 'https://github.com/example/releases/tag/daemon-v80'
+      })
+    );
+    expect(actor.getSnapshot().context.availableUpdate).toMatchObject({
+      version: '1.4.0',
+      tag: 'daemon-v80'
+    });
+
+    actor.send({ type: 'update.installRequested' });
+    expect(actor.getSnapshot().context.updateStatus).toBe('installing');
+    const installFrame = JSON.parse(sentSignals.at(-1)?.payload ?? '{}');
+    expect(installFrame).toMatchObject({
+      type: 'agent.command',
+      to: 'mac-1',
+      payload: {
+        version: 1,
+        task_id: null,
+        command: { update_install: { tag: 'daemon-v80' } }
+      }
+    });
+
+    actor.send(
+      agentEvent(31, { type: 'update_installed', version: '1.4.0' })
+    );
+    expect(actor.getSnapshot().context.updateStatus).toBe('installed');
+
+    actor.send({ type: 'socket.closed', message: 'Daemon restarting.' });
+    await waitFor(actor, (snapshot) => snapshot.matches('failed'));
+    actor.send({ type: 'retry' });
+    await waitFor(actor, (snapshot) =>
+      snapshot.matches({ active: 'connecting' })
+    );
+    expect(actor.getSnapshot().context.availableUpdate).toBeNull();
+    expect(actor.getSnapshot().context.updateStatus).toBe('idle');
+    expect(actor.getSnapshot().context.lastSequence).toBeNull();
+  });
+
+  test('dismisses an available update', async () => {
+    const { actor } = createDevicesActor({ deviceId: 'mac-1' });
+    actor.send({ type: 'start' });
+    actor.send({ type: 'socket.opened' });
+    await waitFor(actor, (snapshot) =>
+      snapshot.matches({ active: { ready: { remote: 'subscribing' } } })
+    );
+    actor.send(
+      agentEvent(40, {
+        type: 'update_available',
+        version: '1.4.0',
+        tag: 'daemon-v80',
+        releaseUrl: 'https://github.com/example/releases/tag/daemon-v80'
+      })
+    );
+    actor.send({ type: 'update.dismissed' });
+    expect(actor.getSnapshot().context.availableUpdate).toBeNull();
+    expect(actor.getSnapshot().context.updateStatus).toBe('idle');
+  });
 });

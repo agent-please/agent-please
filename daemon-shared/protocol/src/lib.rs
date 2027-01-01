@@ -104,6 +104,7 @@ pub enum ControllerCommand {
     TaskStop,
     TaskInput { text: String },
     PermissionDecision { request_id: String, approved: bool },
+    UpdateInstall { tag: String },
     Ping,
 }
 
@@ -157,6 +158,21 @@ pub enum DaemonEvent {
         name: String,
         output: String,
         is_error: bool,
+    },
+    UpdateAvailable {
+        version: String,
+        tag: String,
+        release_url: String,
+    },
+    UpdateInstalling {
+        version: String,
+    },
+    UpdateInstalled {
+        version: String,
+    },
+    UpdateFailed {
+        version: String,
+        message: String,
     },
     CommandRejected {
         command_id: CommandId,
@@ -223,6 +239,45 @@ mod tests {
         };
         assert_eq!(command.version, PROTOCOL_VERSION);
         assert_eq!(command.task_id, Some(task_id));
+    }
+
+    #[test]
+    fn update_command_and_events_round_trip() {
+        let command = WireMessage::Command(CommandEnvelope::new(
+            ControllerCommand::UpdateInstall {
+                tag: "daemon-v78".to_string(),
+            },
+            None,
+        ));
+        assert_eq!(
+            decode_message(&encode_message(&command).unwrap()).unwrap(),
+            command
+        );
+
+        let events = [
+            DaemonEvent::UpdateAvailable {
+                version: "78".to_string(),
+                tag: "daemon-v78".to_string(),
+                release_url: "https://example.com/releases/daemon-v78".to_string(),
+            },
+            DaemonEvent::UpdateInstalling {
+                version: "daemon-v78".to_string(),
+            },
+            DaemonEvent::UpdateInstalled {
+                version: "daemon-v78".to_string(),
+            },
+            DaemonEvent::UpdateFailed {
+                version: "daemon-v78".to_string(),
+                message: "Checksum verification failed.".to_string(),
+            },
+        ];
+        for event in events {
+            let message = WireMessage::Event(EventEnvelope::new(1, None, event));
+            assert_eq!(
+                decode_message(&encode_message(&message).unwrap()).unwrap(),
+                message
+            );
+        }
     }
 
     #[test]

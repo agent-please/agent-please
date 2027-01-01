@@ -14,6 +14,9 @@ use crate::agent_runtime::{
 };
 use crate::journal::SqliteTaskJournal;
 use crate::task_machine::{TaskEffect, TaskEvent, TaskMachine};
+use crate::update_machine::{
+    DaemonUpdater, NoopUpdater, spawn_update_checker, update_event_is_current,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonError {
@@ -62,6 +65,8 @@ enum DaemonEffect {
     Replay(u64),
     Start(RuntimeRequest),
     Stop(TaskId),
+    StopAll,
+    InstallUpdate { tag: String },
     Release(TaskId),
 }
 
@@ -69,6 +74,10 @@ enum DaemonMessage {
     Command(
         CommandEnvelope,
         oneshot::Sender<Result<Vec<EventEnvelope>, DaemonError>>,
+    ),
+    Publish(
+        DaemonEvent,
+        oneshot::Sender<Result<EventEnvelope, DaemonError>>,
     ),
     Runtime(
         TaskId,
@@ -86,12 +95,21 @@ pub struct DaemonCore {
 impl DaemonCore {
     pub async fn new(
         runtime: Arc<dyn AgentRuntime>,
+        journal: SqliteTaskJournal,
+    ) -> Result<Self, DaemonError> {
+        Self::with_updater(runtime, journal, Arc::new(NoopUpdater)).await
+    }
+
+    pub async fn with_updater(
+        runtime: Arc<dyn AgentRuntime>,
         mut journal: SqliteTaskJournal,
+        updater: Arc<dyn DaemonUpdater>,
     ) -> Result<Self, DaemonError> {
         let (mailbox, mut receiver) = mpsc::unbounded_channel();
         let runtime_mailbox = mailbox.downgrade();
         let (events, _) = broadcast::channel(1024);
         let published_events = events.clone();
+        let actor_updater = Arc::clone(&updater);
         let (ready, readiness) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
             let mut snapshots = HashMap::new();
@@ -116,6 +134,14 @@ impl DaemonCore {
                             break;
                         }
                         match receiver.blocking_recv() {
+                            Some(DaemonMessage::Publish(event, reply)) => {
+                                let result = journal.append(None, event).map_err(DaemonError::from);
+                                if let Ok(envelope) = &result {
+                                    let _ = published_events.send(envelope.clone());
+                                }
+                                let _ = reply.send(result);
+                                continue;
+                            }
                             Some(DaemonMessage::Command(envelope, reply)) => (
                                 DaemonEventInput::Command {
                                     envelope,
@@ -164,7 +190,11 @@ impl DaemonCore {
                                 snapshots.insert(snapshot.task_id, snapshot);
                             }
                             DaemonEffect::Replay(cursor) => {
-                                response.extend(journal.events_after(cursor, 1000)?)
+                                response.extend(
+                                    journal.events_after(cursor, 1000)?.into_iter().filter(
+                                        |envelope| update_event_is_current(&envelope.event),
+                                    ),
+                                );
                             }
                             DaemonEffect::Start(request) => {
                                 let task_id = request.task_id;
@@ -204,6 +234,27 @@ impl DaemonCore {
                                 if let Some(session) = sessions.get(&task_id) {
                                     session.request_stop();
                                 }
+                            }
+                            DaemonEffect::StopAll => {
+                                for session in sessions.values() {
+                                    session.request_stop();
+                                }
+                            }
+                            DaemonEffect::InstallUpdate { tag } => {
+                                let event = match actor_updater.install_release(&tag) {
+                                    Ok(()) => {
+                                        actor_updater.restart();
+                                        DaemonEvent::UpdateInstalled {
+                                            version: tag.clone(),
+                                        }
+                                    }
+                                    Err(message) => DaemonEvent::UpdateFailed {
+                                        version: tag.clone(),
+                                        message,
+                                    },
+                                };
+                                let envelope = journal.append(None, event)?;
+                                let _ = published_events.send(envelope);
                             }
                             DaemonEffect::Release(task_id) => {
                                 sessions.remove(&task_id);
@@ -253,6 +304,18 @@ impl DaemonCore {
             message: "the daemon actor stopped before replying".to_string(),
         })?
     }
+
+    pub async fn publish_external(&self, event: DaemonEvent) -> Result<EventEnvelope, DaemonError> {
+        let (reply, response) = oneshot::channel();
+        self.mailbox
+            .send(DaemonMessage::Publish(event, reply))
+            .map_err(|_| DaemonError {
+                message: "the daemon actor is not running".to_string(),
+            })?;
+        response.await.map_err(|_| DaemonError {
+            message: "the daemon actor stopped before replying".to_string(),
+        })?
+    }
 }
 
 struct DaemonMachine;
@@ -291,6 +354,27 @@ impl DaemonMachine {
             } => match envelope.command {
                 ControllerCommand::Subscribe { after_sequence } => {
                     vec![DaemonEffect::Replay(after_sequence.unwrap_or(0))]
+                }
+                ControllerCommand::UpdateInstall { tag } => {
+                    if tag
+                        .strip_prefix("daemon-v")
+                        .and_then(|version| version.parse::<u64>().ok())
+                        .is_none()
+                    {
+                        return Err(DaemonError {
+                            message: "the update release tag is invalid".to_string(),
+                        });
+                    }
+                    vec![
+                        DaemonEffect::Persist(
+                            None,
+                            DaemonEvent::UpdateInstalling {
+                                version: tag.clone(),
+                            },
+                        ),
+                        DaemonEffect::StopAll,
+                        DaemonEffect::InstallUpdate { tag },
+                    ]
                 }
                 ControllerCommand::Ping => vec![DaemonEffect::Persist(None, DaemonEvent::Pong)],
                 ControllerCommand::TaskStart { goal } => {
@@ -459,8 +543,17 @@ pub async fn run_desktop_daemon(
     configuration: DaemonNodeConfiguration,
     runtime: Arc<dyn AgentRuntime>,
 ) -> Result<(), DaemonError> {
+    run_desktop_daemon_with_updater(configuration, runtime, Arc::new(NoopUpdater)).await
+}
+
+pub async fn run_desktop_daemon_with_updater(
+    configuration: DaemonNodeConfiguration,
+    runtime: Arc<dyn AgentRuntime>,
+    updater: Arc<dyn DaemonUpdater>,
+) -> Result<(), DaemonError> {
     let journal = SqliteTaskJournal::open(configuration.journal_path)?;
-    let core = DaemonCore::new(runtime, journal).await?;
+    let core = DaemonCore::with_updater(runtime, journal, Arc::clone(&updater)).await?;
+    spawn_update_checker(core.clone(), updater);
     crate::supervisor_machine::run_supervisor(configuration.relay, core).await
 }
 
@@ -525,6 +618,71 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.state, TaskState::Failed);
         assert!(snapshot.is_terminal());
+    }
+
+    #[tokio::test]
+    async fn update_install_journals_progress_and_invokes_the_platform_updater() {
+        use std::sync::Mutex;
+
+        struct RecordingUpdater {
+            installed_tags: Mutex<Vec<String>>,
+            restart_count: Mutex<u32>,
+        }
+
+        impl DaemonUpdater for RecordingUpdater {
+            fn check_latest_release(
+                &self,
+            ) -> Result<Option<crate::update_machine::DaemonRelease>, String> {
+                Ok(None)
+            }
+
+            fn install_release(&self, tag: &str) -> Result<(), String> {
+                self.installed_tags.lock().unwrap().push(tag.to_string());
+                Ok(())
+            }
+
+            fn restart(&self) {
+                *self.restart_count.lock().unwrap() += 1;
+            }
+        }
+
+        let updater = Arc::new(RecordingUpdater {
+            installed_tags: Mutex::new(Vec::new()),
+            restart_count: Mutex::new(0),
+        });
+        let core = DaemonCore::with_updater(
+            Arc::new(crate::EchoAgentRuntime),
+            SqliteTaskJournal::in_memory().unwrap(),
+            updater.clone(),
+        )
+        .await
+        .unwrap();
+        let mut events = core.subscribe();
+
+        core.handle_command(CommandEnvelope::new(
+            ControllerCommand::UpdateInstall {
+                tag: "daemon-v78".to_string(),
+            },
+            None,
+        ))
+        .await
+        .unwrap();
+
+        let installing = events.recv().await.unwrap();
+        assert!(matches!(
+            &installing.event,
+            DaemonEvent::UpdateInstalling { version } if version == "daemon-v78"
+        ));
+        let installed = events.recv().await.unwrap();
+        assert!(matches!(
+            &installed.event,
+            DaemonEvent::UpdateInstalled { version } if version == "daemon-v78"
+        ));
+        assert_eq!(
+            *updater.installed_tags.lock().unwrap(),
+            vec!["daemon-v78".to_string()]
+        );
+        assert_eq!(*updater.restart_count.lock().unwrap(), 1);
     }
 
     #[tokio::test]

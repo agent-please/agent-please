@@ -76,6 +76,8 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Build the daemon
         working-directory: ${{ matrix.directory }}
+        env:
+          AGENT_PLEASE_DAEMON_RELEASE_VERSION: ${{ github.ref_name }}
         run: cargo build --release --target ${{ matrix.target }}
       - name: Import Developer ID certificate
         if: startsWith(matrix.runner, 'macos-')

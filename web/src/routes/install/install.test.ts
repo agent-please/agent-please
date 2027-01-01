@@ -32,6 +32,8 @@ describe('daemon installers', () => {
 		expect(response.headers.get('content-type')).toBe('text/x-shellscript; charset=utf-8');
 		const script = await response.text();
 		expect(script).toContain('agent-please-daemon-linux-${architecture}.tar.gz');
+		expect(script).toContain('agent-please-daemon" login');
+		expect(script).toContain('agent-please-daemon" approve-remote-access');
 		expect(script).toContain('agent-please-daemon" install');
 	});
 

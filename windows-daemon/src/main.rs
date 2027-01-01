@@ -8,7 +8,7 @@ use agent_please_daemon_auth::{self, AuthConfiguration, AuthSession};
 use agent_please_daemon_protocol::PROTOCOL_VERSION;
 use agent_please_daemon_runtime::{
     DaemonNodeConfiguration, DeviceGrant, LocalToolExecutor, OwnedAgentRuntime,
-    OwnedRuntimeConfiguration, run_desktop_daemon,
+    OwnedRuntimeConfiguration, run_desktop_daemon_with_updater,
 };
 use agent_please_daemon_transport::{PeerRole, RelayConfiguration, system_hostname};
 use uuid::Uuid;
@@ -16,6 +16,7 @@ use uuid::Uuid;
 #[cfg(target_os = "windows")]
 mod computer_use_actor;
 mod service;
+mod updater;
 
 fn daemon_channel() -> String {
     if std::env::args().any(|argument| argument == "--debug") {
@@ -234,7 +235,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
         Arc::new(grant),
     );
     println!("Agent Please Daemon for Windows (protocol {PROTOCOL_VERSION}) is connecting");
-    run_desktop_daemon(configuration, Arc::new(runtime)).await?;
+    run_desktop_daemon_with_updater(
+        configuration,
+        Arc::new(runtime),
+        Arc::new(updater::PlatformUpdater),
+    )
+    .await?;
     Ok(())
 }
 

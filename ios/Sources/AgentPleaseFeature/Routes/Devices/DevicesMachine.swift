@@ -87,6 +87,25 @@ public struct DaemonTaskSnapshot: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct DaemonUpdate: Equatable, Sendable {
+    public let version: String
+    public let tag: String
+    public let releaseURL: URL
+
+    public init(version: String, tag: String, releaseURL: URL) {
+        self.version = version
+        self.tag = tag
+        self.releaseURL = releaseURL
+    }
+}
+
+public enum DaemonUpdateStatus: String, Equatable, Sendable {
+    case idle
+    case installing
+    case installed
+    case failed
+}
+
 public enum DaemonEvent: Equatable, Sendable {
     case taskSnapshot(DaemonTaskSnapshot)
     case taskOutput(String)
@@ -96,6 +115,10 @@ public enum DaemonEvent: Equatable, Sendable {
     case permissionRequested(requestId: String, title: String, detail: String)
     case toolStarted(callId: String, name: String)
     case toolCompleted(callId: String, name: String, output: String, isError: Bool)
+    case updateAvailable(DaemonUpdate)
+    case updateInstalling(String)
+    case updateInstalled(String)
+    case updateFailed(String)
     case commandRejected(commandId: String, message: String)
     case pong
 }
@@ -149,6 +172,26 @@ extension DaemonEvent: Decodable {
         }
     }
 
+    private struct UpdateAvailablePayload: Decodable {
+        let version: String
+        let tag: String
+        let releaseURL: URL
+
+        private enum CodingKeys: String, CodingKey {
+            case version
+            case tag
+            case releaseURL = "release_url"
+        }
+    }
+
+    private struct UpdateVersionPayload: Decodable {
+        let version: String
+    }
+
+    private struct UpdateFailedPayload: Decodable {
+        let message: String
+    }
+
     private struct CommandRejectedPayload: Decodable {
         let commandId: String
         let message: String
@@ -167,6 +210,10 @@ extension DaemonEvent: Decodable {
         case permissionRequested = "permission_requested"
         case toolStarted = "tool_started"
         case toolCompleted = "tool_completed"
+        case updateAvailable = "update_available"
+        case updateInstalling = "update_installing"
+        case updateInstalled = "update_installed"
+        case updateFailed = "update_failed"
         case commandRejected = "command_rejected"
     }
 
@@ -230,6 +277,32 @@ extension DaemonEvent: Decodable {
                 output: tool.output,
                 isError: tool.isError
             )
+        } else if let update = try container.decodeIfPresent(
+            UpdateAvailablePayload.self,
+            forKey: .updateAvailable
+        ) {
+            self = .updateAvailable(
+                DaemonUpdate(
+                    version: update.version,
+                    tag: update.tag,
+                    releaseURL: update.releaseURL
+                )
+            )
+        } else if let update = try container.decodeIfPresent(
+            UpdateVersionPayload.self,
+            forKey: .updateInstalling
+        ) {
+            self = .updateInstalling(update.version)
+        } else if let update = try container.decodeIfPresent(
+            UpdateVersionPayload.self,
+            forKey: .updateInstalled
+        ) {
+            self = .updateInstalled(update.version)
+        } else if let update = try container.decodeIfPresent(
+            UpdateFailedPayload.self,
+            forKey: .updateFailed
+        ) {
+            self = .updateFailed(update.message)
         } else if let rejected = try container.decodeIfPresent(
             CommandRejectedPayload.self,
             forKey: .commandRejected
@@ -268,6 +341,7 @@ public enum DaemonCommand: Equatable, Sendable {
     case taskStop
     case taskInput(text: String)
     case permissionDecision(requestId: String, approved: Bool)
+    case updateInstall(tag: String)
     case ping
 }
 
@@ -374,12 +448,17 @@ public enum DaemonProtocol {
             }
         }
 
+        struct UpdateInstallPayload: Encodable {
+            let tag: String
+        }
+
         enum CommandPayload: Encodable {
             case subscribe(SubscribePayload)
             case taskStart(GoalPayload)
             case taskStop
             case taskInput(TextPayload)
             case permissionDecision(PermissionPayload)
+            case updateInstall(UpdateInstallPayload)
             case ping
 
             private enum CodingKeys: String, CodingKey {
@@ -387,6 +466,7 @@ public enum DaemonProtocol {
                 case taskStart = "task_start"
                 case taskInput = "task_input"
                 case permissionDecision = "permission_decision"
+                case updateInstall = "update_install"
             }
 
             func encode(to encoder: Encoder) throws {
@@ -406,6 +486,9 @@ public enum DaemonProtocol {
                 case let .permissionDecision(payload):
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encode(payload, forKey: .permissionDecision)
+                case let .updateInstall(payload):
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(payload, forKey: .updateInstall)
                 case .ping:
                     var container = encoder.singleValueContainer()
                     try container.encode("ping")
@@ -427,6 +510,8 @@ public enum DaemonProtocol {
             command = .permissionDecision(
                 PermissionPayload(requestId: requestId, approved: approved)
             )
+        case let .updateInstall(tag):
+            command = .updateInstall(UpdateInstallPayload(tag: tag))
         case .ping:
             command = .ping
         }
@@ -714,6 +799,9 @@ public final class RemoteDeviceMachine {
         public var selectedTaskID: String?
         public var activities: [Activity]
         public var lastSequence: UInt64?
+        public var availableUpdate: DaemonUpdate?
+        public var updateStatus: DaemonUpdateStatus
+        public var updateError: String?
 
         public init(
             device: DaemonDevice,
@@ -722,7 +810,10 @@ public final class RemoteDeviceMachine {
             taskOrder: [String] = [],
             selectedTaskID: String? = nil,
             activities: [Activity] = [],
-            lastSequence: UInt64? = nil
+            lastSequence: UInt64? = nil,
+            availableUpdate: DaemonUpdate? = nil,
+            updateStatus: DaemonUpdateStatus = .idle,
+            updateError: String? = nil
         ) {
             self.device = device
             self.phase = phase
@@ -731,6 +822,9 @@ public final class RemoteDeviceMachine {
             self.selectedTaskID = selectedTaskID
             self.activities = activities
             self.lastSequence = lastSequence
+            self.availableUpdate = availableUpdate
+            self.updateStatus = updateStatus
+            self.updateError = updateError
         }
     }
 
@@ -742,6 +836,8 @@ public final class RemoteDeviceMachine {
         case taskStartRequested(String)
         case taskStopRequested
         case taskSelected(String)
+        case updateInstallRequested
+        case updateDismissed
         case retryRequested
         case disconnectRequested
     }
@@ -904,6 +1000,19 @@ public final class RemoteDeviceMachine {
                         text: text,
                         isError: isError
                     )
+                case let .updateAvailable(update):
+                    next.availableUpdate = update
+                    next.updateStatus = .idle
+                    next.updateError = nil
+                case .updateInstalling:
+                    next.updateStatus = .installing
+                    next.updateError = nil
+                case .updateInstalled:
+                    next.updateStatus = .installed
+                    next.updateError = nil
+                case let .updateFailed(message):
+                    next.updateStatus = .failed
+                    next.updateError = message
                 case let .commandRejected(_, message):
                     next.activities = appendActivity(
                         to: next.activities,
@@ -963,9 +1072,39 @@ public final class RemoteDeviceMachine {
             next.selectedTaskID = taskID
             return Transition(state: next)
 
+        case .updateInstallRequested:
+            guard state.phase == .connected,
+                  let update = state.availableUpdate else {
+                return Transition(state: state)
+            }
+            var next = state
+            next.updateStatus = .installing
+            next.updateError = nil
+            return Transition(
+                state: next,
+                effect: .send([
+                    DaemonCommandEnvelope(command: .updateInstall(tag: update.tag))
+                ])
+            )
+
+        case .updateDismissed:
+            var next = state
+            next.availableUpdate = nil
+            next.updateStatus = .idle
+            next.updateError = nil
+            return Transition(state: next)
+
         case .retryRequested:
             var next = state
             next.phase = .connecting
+            next.lastSequence = nil
+            if next.updateStatus == .installed {
+                next.availableUpdate = nil
+                next.updateStatus = .idle
+                next.updateError = nil
+            } else if next.updateStatus == .installing {
+                next.updateStatus = .idle
+            }
             return Transition(state: next, effect: .open)
 
         case .disconnectRequested:

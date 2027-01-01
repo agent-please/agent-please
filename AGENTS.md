@@ -148,6 +148,27 @@ alternative and rejects Intel Macs explicitly.
 `macos-daemon/scripts/package-installer.sh` builds the app and DMG;
 `agent-please-macos-daemon-package` runs it through mise.
 
+Linux uses the same channel model as macOS. Debug installs use
+`.daemon-debug/linux`, `agent-please-daemon-debug.service`, the
+`desktop-session-debug` credential account, and their own device id. Production
+uses `~/.local/share/agent-please/daemon`, `agent-please-daemon.service`, the
+production credential account, and a different device id, so both can run side
+by side. `agent-please-linux-daemon-release` tags the shared daemon release and
+publishes the Linux x86_64 and aarch64 artifacts. The Linux shell installer
+runs `login` and `approve-remote-access` before registering the service, same as
+macOS.
+
+Production daemons check the shared GitHub `releases/latest` on launch and
+every six hours. Web, iOS, and Android Devices show the available release and
+send `update_install` only after the user confirms. The daemon then stops active
+tasks, downloads its platform archive, verifies the published SHA-256 checksum,
+replaces the executable, journals progress, and restarts through its service
+manager. Update events are replayed only while they are newer than the running
+release, so an installed update does not keep prompting after the restart.
+Development builds use `CURRENT_RELEASE_VERSION = "dev"` and do not prompt.
+Release builds receive `AGENT_PLEASE_DAEMON_RELEASE_VERSION` from the tag in
+`release-daemons.yml`; bump `VERSION` before tagging a new `daemon-v*` release.
+
 `agent-please-daemon install` and `agent-please-daemon uninstall` are the
 service entry points. macOS writes a LaunchAgent under
 `~/Library/LaunchAgents`, Linux writes a system service under

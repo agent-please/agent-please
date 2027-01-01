@@ -66,6 +66,46 @@
     </span>
   </header>
 
+  {#if $snapshot.context.availableUpdate}
+    <section class="panel update-panel" aria-live="polite">
+      <div>
+        <p class="eyebrow">Update available</p>
+        <h2>Version {$snapshot.context.availableUpdate.version}</h2>
+        <p>
+          Updating stops any active task, downloads and verifies the release,
+          then restarts the daemon. You can start or resume work afterwards.
+        </p>
+        {#if $snapshot.context.updateError}
+          <p class="error-text">{$snapshot.context.updateError}</p>
+        {/if}
+      </div>
+      <div class="update-actions">
+        {#if $snapshot.context.updateStatus === 'installing'}
+          <button class="primary-button" type="button" disabled>
+            Installing…
+          </button>
+        {:else if $snapshot.context.updateStatus === 'installed'}
+          <span class="update-complete">Update installed. Reconnecting…</span>
+        {:else}
+          <button
+            class="primary-button"
+            type="button"
+            onclick={() => send({ type: 'update.installRequested' })}
+          >
+            Update now
+          </button>
+          <button
+            class="secondary-button"
+            type="button"
+            onclick={() => send({ type: 'update.dismissed' })}
+          >
+            Later
+          </button>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
   {#if $snapshot.matches('failed')}
     <section class="panel failure-panel" aria-live="polite">
       <h2>Connection unavailable</h2>
@@ -303,6 +343,51 @@
     background: var(--card-background);
   }
 
+  .update-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    border-color: var(--accent-color);
+  }
+
+  .update-panel h2 {
+    margin-bottom: 0.4rem;
+  }
+
+  .update-panel p {
+    margin-bottom: 0;
+    color: var(--muted-text-color);
+    line-height: 1.55;
+  }
+
+  .update-panel .error-text {
+    margin-top: 0.5rem;
+  }
+
+  .update-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 0.6rem;
+  }
+
+  .secondary-button {
+    min-height: 2.75rem;
+    padding: 0.65rem 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.75rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .update-complete {
+    color: #087443;
+    font-weight: 700;
+  }
+
   .status-panel {
     display: flex;
     align-items: center;
@@ -482,6 +567,7 @@
   .new-task-panel textarea:focus-visible,
   .tasks-panel button:focus-visible,
   .primary-button:focus-visible,
+  .secondary-button:focus-visible,
   .danger-button:focus-visible,
   .back-link:focus-visible {
     outline: 3px solid var(--focus-color);
@@ -541,6 +627,17 @@
   @media (min-width: 56rem) {
     .remote-grid {
       grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .update-panel {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .update-actions {
+      flex-wrap: wrap;
     }
   }
 

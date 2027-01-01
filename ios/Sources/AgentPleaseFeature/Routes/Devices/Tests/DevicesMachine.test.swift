@@ -169,6 +169,94 @@ struct DevicesMachineTests {
     }
 
     @Test
+    func updateEventsAndInstallCommandMatchTheDaemonProtocol() throws {
+        let update = DaemonUpdate(
+            version: "1.4.0",
+            tag: "daemon-v80",
+            releaseURL: URL(string: "https://github.com/example/releases/tag/daemon-v80")!
+        )
+        let availableFrame = eventFrame(
+            from: mac,
+            sequence: 10,
+            taskID: nil,
+            event: [
+                "update_available": [
+                    "version": update.version,
+                    "tag": update.tag,
+                    "release_url": update.releaseURL.absoluteString
+                ]
+            ]
+        )
+        let availableTransition = RemoteDeviceMachine.transition(
+            from: RemoteDeviceMachine.State(device: mac, phase: .connected),
+            on: .frameReceived(availableFrame)
+        )
+        #expect(availableTransition.state.availableUpdate == update)
+        #expect(availableTransition.state.updateStatus == .idle)
+
+        let installTransition = RemoteDeviceMachine.transition(
+            from: availableTransition.state,
+            on: .updateInstallRequested
+        )
+        #expect(installTransition.state.updateStatus == .installing)
+        guard case let .send(commands) = installTransition.effect,
+              let command = commands.first else {
+            Issue.record("Expected an update-install command")
+            return
+        }
+        #expect(command.command == .updateInstall(tag: "daemon-v80"))
+
+        let installedFrame = eventFrame(
+            from: mac,
+            sequence: 11,
+            taskID: nil,
+            event: ["update_installed": ["version": "1.4.0"]]
+        )
+        let installedTransition = RemoteDeviceMachine.transition(
+            from: installTransition.state,
+            on: .frameReceived(installedFrame)
+        )
+        #expect(installedTransition.state.updateStatus == .installed)
+
+        let retryTransition = RemoteDeviceMachine.transition(
+            from: installedTransition.state,
+            on: .retryRequested
+        )
+        #expect(retryTransition.state.availableUpdate == nil)
+        #expect(retryTransition.state.updateStatus == .idle)
+        #expect(retryTransition.state.lastSequence == nil)
+
+        let failedFrame = eventFrame(
+            from: mac,
+            sequence: 12,
+            taskID: nil,
+            event: ["update_failed": ["message": "Checksum verification failed."]]
+        )
+        let failedTransition = RemoteDeviceMachine.transition(
+            from: installedTransition.state,
+            on: .frameReceived(failedFrame)
+        )
+        #expect(failedTransition.state.updateStatus == .failed)
+        #expect(
+            failedTransition.state.updateError == "Checksum verification failed."
+        )
+
+        let commandData = try #require(
+            DaemonProtocol.encodeCommand(command)
+        )
+        let commandValue = try #require(
+            JSONSerialization.jsonObject(with: commandData) as? [String: Any]
+        )
+        let commandPayload = try #require(
+            commandValue["command"] as? [String: Any]
+        )
+        let install = try #require(
+            commandPayload["update_install"] as? [String: Any]
+        )
+        #expect(install["tag"] as? String == "daemon-v80")
+    }
+
+    @Test
     func devicesTabIsPartOfNavigation() {
         let machine = AppNavigationMachine()
         machine.send(.sessionStarted)

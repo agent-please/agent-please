@@ -9,6 +9,7 @@ pub mod owned_runtime;
 pub mod providers;
 pub mod supervisor_machine;
 pub mod task_machine;
+pub mod update_machine;
 
 pub use agent_run_machine::{
     AgentRunContext, AgentRunEffect, AgentRunEvent, AgentRunMachine, AgentRunState,
@@ -25,7 +26,10 @@ pub use computer_use_machine::{
     ComputerUseTransition, computer_use_executor, computer_use_input, computer_use_result,
     computer_use_tools,
 };
-pub use daemon_machine::{DaemonCore, DaemonError, DaemonNodeConfiguration, run_desktop_daemon};
+pub use daemon_machine::{
+    DaemonCore, DaemonError, DaemonNodeConfiguration, run_desktop_daemon,
+    run_desktop_daemon_with_updater,
+};
 pub use echo_runtime::EchoAgentRuntime;
 pub use journal::{JournalError, SqliteTaskJournal};
 pub use local_tools::LocalToolExecutor;
@@ -41,3 +45,8 @@ pub use supervisor_machine::{
     DaemonSupervisorTransition,
 };
 pub use task_machine::{TaskEffect, TaskEvent, TaskMachine, TaskTransition};
+pub use update_machine::{
+    CURRENT_RELEASE_VERSION, DaemonRelease, DaemonUpdater, NoopUpdater, UpdateCheckEffect,
+    UpdateCheckEvent, UpdateCheckMachine, UpdateCheckState, check_latest_release,
+    download_and_extract, replace_current_executable, restart_daemon, spawn_update_checker,
+};

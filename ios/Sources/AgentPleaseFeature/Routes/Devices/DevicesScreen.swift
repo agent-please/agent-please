@@ -87,6 +87,7 @@ public struct DevicesScreen: View {
 public struct RemoteDeviceScreen: View {
     @State private var machine: RemoteDeviceMachine
     @State private var goal = ""
+    @State private var isUpdateConfirmationPresented = false
     private let userID: String
 
     public init(device: DaemonDevice, userID: String) {
@@ -124,6 +125,51 @@ public struct RemoteDeviceScreen: View {
                 if let hostname = machine.state.device.hostname,
                    hostname != machine.state.device.name {
                     LabeledContent("Hostname", value: hostname)
+                }
+            }
+
+            if let update = machine.state.availableUpdate {
+                Section("Update available") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Version \(update.version)")
+                            .font(.headline)
+                        Text(
+                            "Installing stops any active task, downloads and verifies the release, then restarts the daemon."
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+
+                        switch machine.state.updateStatus {
+                        case .idle, .failed:
+                            if let error = machine.state.updateError {
+                                Text(error)
+                                    .font(.callout)
+                                    .foregroundStyle(.red)
+                            }
+                            HStack {
+                                Button("Update Now") {
+                                    isUpdateConfirmationPresented = true
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Button("Later") {
+                                    machine.send(.updateDismissed)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        case .installing:
+                            HStack(spacing: 12) {
+                                ProgressView()
+                                Text("Installing…")
+                            }
+                        case .installed:
+                            Label(
+                                "Update installed. Reconnecting…",
+                                systemImage: "checkmark.circle.fill"
+                            )
+                            .foregroundStyle(.green)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
             }
 
@@ -227,6 +273,19 @@ public struct RemoteDeviceScreen: View {
         }
         .onDisappear {
             machine.send(.disconnectRequested)
+        }
+        .alert(
+            "Install daemon update?",
+            isPresented: $isUpdateConfirmationPresented
+        ) {
+            Button("Cancel", role: .cancel) {}
+            Button("Update Now") {
+                machine.send(.updateInstallRequested)
+            }
+        } message: {
+            Text(
+                "This stops any active task on this device and restarts the daemon after installing."
+            )
         }
     }
 

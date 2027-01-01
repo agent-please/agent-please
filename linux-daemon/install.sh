@@ -33,6 +33,12 @@ tar -xzf "$temporary_directory/$asset" -C "$temporary_directory"
 mkdir -p "$install_directory"
 install -m 0755 "$temporary_directory/agent-please-daemon" "$install_directory/agent-please-daemon"
 
+echo "Signing in to Agent Please..."
+"$install_directory/agent-please-daemon" login
+echo "Approving remote control for this device..."
+"$install_directory/agent-please-daemon" approve-remote-access
+
+service_environment="HOME,AGENT_PLEASE_DAEMON_CHANNEL,AGENT_PLEASE_DATA_DIR,AGENT_PLEASE_API_BASE_URL,AGENT_PLEASE_WEB_BASE_URL,AGENT_PLEASE_DEVICE_NAME"
 echo "Installing the system service..."
 if [ "$(id -u)" -eq 0 ]; then
   if [ -z "${SUDO_USER:-}" ]; then
@@ -41,11 +47,11 @@ if [ "$(id -u)" -eq 0 ]; then
   fi
   "$install_directory/agent-please-daemon" install
 else
-  sudo "$install_directory/agent-please-daemon" install
+  sudo --preserve-env="$service_environment" "$install_directory/agent-please-daemon" install
 fi
 
 case ":$PATH:" in
   *":$install_directory:"*) ;;
   *) echo "Add $install_directory to PATH to run agent-please-daemon from a terminal." ;;
 esac
-echo "Agent Please Daemon is installed. Run 'agent-please-daemon login' if the daemon has not opened sign-in yet."
+echo "Agent Please Daemon is installed and ready in Devices."

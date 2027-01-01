@@ -68,6 +68,15 @@ export type DaemonEvent =
       output: string;
       isError: boolean;
     }
+  | {
+      type: 'update_available';
+      version: string;
+      tag: string;
+      releaseUrl: string;
+    }
+  | { type: 'update_installing'; version: string }
+  | { type: 'update_installed'; version: string }
+  | { type: 'update_failed'; message: string }
   | { type: 'command_rejected'; commandId: string; message: string }
   | { type: 'pong' };
 
@@ -89,7 +98,14 @@ type ControllerCommand =
       requestId: string;
       approved: boolean;
     }
+  | { kind: 'update_install'; tag: string }
   | { kind: 'ping' };
+
+export type DaemonUpdate = {
+  version: string;
+  tag: string;
+  releaseUrl: string;
+};
 
 type DevicesMachineContext = {
   apiBaseUrl: string;
@@ -105,6 +121,9 @@ type DevicesMachineContext = {
   activities: DaemonActivity[];
   lastSequence: number | null;
   errorMessage: string | null;
+  availableUpdate: DaemonUpdate | null;
+  updateStatus: 'idle' | 'installing' | 'installed' | 'failed';
+  updateError: string | null;
 };
 
 export type DevicesMachineInput = {
@@ -133,6 +152,8 @@ export type DevicesMachineEvent =
   | { type: 'task.startRequested' }
   | { type: 'task.stopRequested' }
   | { type: 'task.selected'; taskId: string }
+  | { type: 'update.installRequested' }
+  | { type: 'update.dismissed' }
   | { type: 'session.ping' };
 
 type SignalingActorInput = {
@@ -264,6 +285,43 @@ function decodeDaemonEvent(value: unknown): DaemonEvent | null {
     };
   }
   if (
+    isRecord(value.update_available) &&
+    typeof value.update_available.version === 'string' &&
+    typeof value.update_available.tag === 'string' &&
+    typeof value.update_available.release_url === 'string'
+  ) {
+    return {
+      type: 'update_available',
+      version: value.update_available.version,
+      tag: value.update_available.tag,
+      releaseUrl: value.update_available.release_url
+    };
+  }
+  if (
+    isRecord(value.update_installing) &&
+    typeof value.update_installing.version === 'string'
+  ) {
+    return {
+      type: 'update_installing',
+      version: value.update_installing.version
+    };
+  }
+  if (
+    isRecord(value.update_installed) &&
+    typeof value.update_installed.version === 'string'
+  ) {
+    return {
+      type: 'update_installed',
+      version: value.update_installed.version
+    };
+  }
+  if (
+    isRecord(value.update_failed) &&
+    typeof value.update_failed.message === 'string'
+  ) {
+    return { type: 'update_failed', message: value.update_failed.message };
+  }
+  if (
     isRecord(value.command_rejected) &&
     typeof value.command_rejected.command_id === 'string' &&
     typeof value.command_rejected.message === 'string'
@@ -359,6 +417,9 @@ export function encodeCommand(
           approved: command.approved
         }
       };
+      break;
+    case 'update_install':
+      commandPayload = { update_install: { tag: command.tag } };
       break;
     case 'ping':
       commandPayload = 'ping';
@@ -581,6 +642,35 @@ export const devicesMachine = setup({
             )
           };
         }
+        case 'update_available':
+          return {
+            ...base,
+            availableUpdate: {
+              version: envelope.event.version,
+              tag: envelope.event.tag,
+              releaseUrl: envelope.event.releaseUrl
+            },
+            updateStatus: 'idle',
+            updateError: null
+          };
+        case 'update_installing':
+          return {
+            ...base,
+            updateStatus: 'installing',
+            updateError: null
+          };
+        case 'update_installed':
+          return {
+            ...base,
+            updateStatus: 'installed',
+            updateError: null
+          };
+        case 'update_failed':
+          return {
+            ...base,
+            updateStatus: 'failed',
+            updateError: envelope.event.message
+          };
         case 'command_rejected':
           return {
             ...base,
@@ -642,6 +732,40 @@ export const devicesMachine = setup({
         )
       });
     }),
+    installUpdate: enqueueActions(({ context, enqueue }) => {
+      if (!context.deviceId || !context.availableUpdate) return;
+      enqueue.assign({
+        updateStatus: 'installing',
+        updateError: null
+      });
+      enqueue.sendTo('signaling', {
+        type: 'send',
+        payload: encodeCommand(
+          context.deviceId,
+          { kind: 'update_install', tag: context.availableUpdate.tag },
+          null
+        )
+      });
+    }),
+    dismissUpdate: assign({
+      availableUpdate: null,
+      updateStatus: 'idle',
+      updateError: null
+    }),
+    prepareReconnect: assign(({ context }) => ({
+      lastSequence: null,
+      availableUpdate:
+        context.updateStatus === 'installed'
+          ? null
+          : context.availableUpdate,
+      updateStatus:
+        context.updateStatus === 'installing' ||
+        context.updateStatus === 'installed'
+          ? 'idle'
+          : context.updateStatus,
+      updateError:
+        context.updateStatus === 'failed' ? context.updateError : null
+    })),
     setConnectionError: assign(({ event }) => {
       if (event.type !== 'socket.closed' && event.type !== 'socket.failed') {
         return {};
@@ -670,7 +794,10 @@ export const devicesMachine = setup({
     selectedTaskId: null,
     activities: [],
     lastSequence: null,
-    errorMessage: null
+    errorMessage: null,
+    availableUpdate: null,
+    updateStatus: 'idle',
+    updateError: null
   }),
   states: {
     idle: {
@@ -763,6 +890,12 @@ export const devicesMachine = setup({
                   actions: assign({
                     selectedTaskId: ({ event }) => event.taskId
                   })
+                },
+                'update.installRequested': {
+                  actions: 'installUpdate'
+                },
+                'update.dismissed': {
+                  actions: 'dismissUpdate'
                 }
               },
               states: {
@@ -803,7 +936,7 @@ export const devicesMachine = setup({
       on: {
         retry: {
           target: 'active',
-          actions: 'clearError'
+          actions: ['clearError', 'prepareReconnect']
         }
       }
     }

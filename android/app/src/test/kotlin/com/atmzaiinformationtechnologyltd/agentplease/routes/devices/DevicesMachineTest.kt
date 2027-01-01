@@ -17,6 +17,31 @@ class DevicesMachineTest {
         name = "Studio Mac"
     )
 
+    private fun eventFrame(
+        sequence: Long,
+        event: kotlinx.serialization.json.JsonObject
+    ): String =
+        buildJsonObject {
+            put("type", "agent.event")
+            put(
+                "from",
+                buildJsonObject {
+                    put("id", mac.id)
+                    put("role", "desktop")
+                    put("name", mac.name)
+                }
+            )
+            put(
+                "payload",
+                buildJsonObject {
+                    put("version", 1)
+                    put("sequence", sequence)
+                    put("occurred_at_ms", 1234)
+                    put("event", event)
+                }
+            )
+        }.toString()
+
     @Test
     fun presenceOnlyListsDesktopDaemons() {
         val frame = buildJsonObject {
@@ -189,6 +214,126 @@ class DevicesMachineTest {
 
         assertEquals("Build succeeded", transition.state.activities.last().text)
         assertEquals(false, transition.state.activities.last().isError)
+    }
+
+    @Test
+    fun updateEventsAndInstallCommandsMatchTheDaemonProtocol() {
+        val update = DaemonUpdate(
+            version = "1.4.0",
+            tag = "daemon-v80",
+            releaseUrl = "https://github.com/example/releases/tag/daemon-v80"
+        )
+        val availableTransition = RemoteDeviceMachine.transition(
+            from = RemoteDeviceMachine.State(
+                device = mac,
+                phase = RemoteDeviceMachine.Phase.Connected
+            ),
+            on = RemoteDeviceMachine.Event.FrameReceived(
+                eventFrame(
+                    sequence = 10,
+                    event = buildJsonObject {
+                        put(
+                            "update_available",
+                            buildJsonObject {
+                                put("version", update.version)
+                                put("tag", update.tag)
+                                put("release_url", update.releaseUrl)
+                            }
+                        )
+                    }
+                )
+            )
+        )
+        assertEquals(update, availableTransition.state.availableUpdate)
+        assertEquals(
+            DaemonUpdateStatus.Idle,
+            availableTransition.state.updateStatus
+        )
+
+        val installTransition = RemoteDeviceMachine.transition(
+            from = availableTransition.state,
+            on = RemoteDeviceMachine.Event.UpdateInstallRequested
+        )
+        assertEquals(
+            DaemonUpdateStatus.Installing,
+            installTransition.state.updateStatus
+        )
+        val effect = installTransition.effect
+            as RemoteDeviceMachine.Effect.Send
+        assertEquals(
+            DaemonCommand.UpdateInstall(update.tag),
+            effect.commands.single().command
+        )
+
+        val installedTransition = RemoteDeviceMachine.transition(
+            from = installTransition.state,
+            on = RemoteDeviceMachine.Event.FrameReceived(
+                eventFrame(
+                    sequence = 11,
+                    event = buildJsonObject {
+                        put(
+                            "update_installed",
+                            buildJsonObject { put("version", update.version) }
+                        )
+                    }
+                )
+            )
+        )
+        assertEquals(
+            DaemonUpdateStatus.Installed,
+            installedTransition.state.updateStatus
+        )
+
+        val retryTransition = RemoteDeviceMachine.transition(
+            from = installedTransition.state,
+            on = RemoteDeviceMachine.Event.RetryRequested
+        )
+        assertEquals(null, retryTransition.state.availableUpdate)
+        assertEquals(
+            DaemonUpdateStatus.Idle,
+            retryTransition.state.updateStatus
+        )
+        assertEquals(null, retryTransition.state.lastSequence)
+
+        val failedTransition = RemoteDeviceMachine.transition(
+            from = installedTransition.state,
+            on = RemoteDeviceMachine.Event.FrameReceived(
+                eventFrame(
+                    sequence = 12,
+                    event = buildJsonObject {
+                        put(
+                            "update_failed",
+                            buildJsonObject {
+                                put("message", "Checksum verification failed.")
+                            }
+                        )
+                    }
+                )
+            )
+        )
+        assertEquals(
+            DaemonUpdateStatus.Failed,
+            failedTransition.state.updateStatus
+        )
+        assertEquals(
+            "Checksum verification failed.",
+            failedTransition.state.updateError
+        )
+
+        val encoded = DaemonProtocol.encodeCommand(
+            DaemonCommandEnvelope(
+                commandId = "command-2",
+                issuedAtMs = 1234,
+                command = DaemonCommand.UpdateInstall(update.tag)
+            )
+        )
+        val command = Json.parseToJsonElement(encoded)
+            .jsonObject
+            .getValue("command")
+            .jsonObject
+            .getValue("update_install")
+            .jsonObject
+        assertEquals(update.tag, command.getValue("tag").jsonPrimitive.content)
     }
 
     @Test

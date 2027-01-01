@@ -50,7 +50,13 @@ roles and sends targeted `agent.command` frames over the same protocol as the
 mobile apps; the web client does not use the legacy direct-WebRTC transport.
 Presence includes the daemon's display name and hostname. The list shows a
 custom name as the primary label with the hostname beneath it; without a custom
-name, the hostname is the primary label.
+name, the hostname is the primary label. The selected-device route shows the
+`update_available` journal event with Update Now/Later actions, sends
+`update_install` only after the user's confirmation, and renders
+`update_installing`, `update_installed`, and `update_failed` while the daemon
+downloads, verifies, replaces, and restarts. Reconnecting clears a completed
+update's state and replays only update events that are still newer than the
+running daemon.
 
 ## PWA
 
