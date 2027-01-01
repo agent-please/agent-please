@@ -189,9 +189,10 @@ impl ComputerUsePlatform for LinuxComputerUsePlatform {
             return false;
         };
         let service_available = |name: &'static str| {
-            let name = name.try_into().unwrap();
-            proxy.name_has_owner(name.clone()).unwrap_or(false)
-                || proxy.start_service_by_name(name, 0).is_ok()
+            let bus_name = zbus::names::BusName::from_static_str(name).unwrap();
+            let well_known_name = zbus::names::WellKnownName::from_static_str(name).unwrap();
+            proxy.name_has_owner(bus_name).unwrap_or(false)
+                || proxy.start_service_by_name(well_known_name, 0).is_ok()
         };
         service_available("org.a11y.Bus") && service_available("org.freedesktop.portal.Desktop")
     }
