@@ -51,7 +51,7 @@ away or disconnected. Once it is online, it appears in the Devices surface on
 web, iOS, and Android, where you can start and stop tasks and follow their
 activity.
 
-On macOS, download the signed and notarized
+On Apple Silicon Macs, download the signed and notarized
 [Agent Please Daemon installer](https://agentp.lease/install/macos/download),
 open the DMG, and click **Install** in the installer app. It signs you in with
 your passkey, approves remote control for this Mac, and registers the per-user

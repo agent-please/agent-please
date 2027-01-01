@@ -7,8 +7,7 @@ install_directory="${AGENT_PLEASE_INSTALL_DIR:-$HOME/.local/bin}"
 
 case "$(uname -m)" in
   arm64|aarch64) architecture="aarch64" ;;
-  x86_64) architecture="x86_64" ;;
-  *) echo "Unsupported macOS architecture: $(uname -m)" >&2; exit 1 ;;
+  *) echo "Agent Please Daemon for macOS requires Apple Silicon." >&2; exit 1 ;;
 esac
 
 asset="agent-please-daemon-macos-${architecture}.tar.gz"

@@ -99,7 +99,7 @@ dir = "."
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-: "${DAEMON_BINARY:?Set DAEMON_BINARY to the universal daemon executable.}"
+: "${DAEMON_BINARY:?Set DAEMON_BINARY to the Apple Silicon daemon executable.}"
 bash macos-daemon/scripts/package-installer.sh
 '''
 

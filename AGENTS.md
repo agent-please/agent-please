@@ -138,13 +138,15 @@ service. `AGENT_PLEASE_DAEMON_VERSION` selects a `daemon-v<version>` release and
 `AGENT_PLEASE_INSTALL_DIR` overrides the binary directory.
 
 macOS releases also publish `AgentPleaseDaemon-macOS.dmg`, a signed and
-notarized universal installer bundle for Apple Silicon and Intel. The website's
-`/install/macos/download` route redirects to the latest DMG. Its installer app
-copies the daemon to `~/Library/Application Support/Agent Please/Daemon`, runs
-`login` and `approve-remote-access`, and registers the per-user LaunchAgent;
-there is no Terminal step. The shell installer at `/install/macos` remains the
-terminal alternative. `macos-daemon/scripts/package-installer.sh` builds the
-app and DMG; `agent-please-macos-daemon-package` runs it through mise.
+notarized Apple Silicon installer bundle. Intel Macs are not a supported daemon
+release target. The website's `/install/macos/download` route redirects to the
+latest DMG. Its installer app copies the daemon to
+`~/Library/Application Support/Agent Please/Daemon`, runs `login` and
+`approve-remote-access`, and registers the per-user LaunchAgent; there is no
+Terminal step. The shell installer at `/install/macos` remains the terminal
+alternative and rejects Intel Macs explicitly.
+`macos-daemon/scripts/package-installer.sh` builds the app and DMG;
+`agent-please-macos-daemon-package` runs it through mise.
 
 `agent-please-daemon install` and `agent-please-daemon uninstall` are the
 service entry points. macOS writes a LaunchAgent under

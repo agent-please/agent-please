@@ -6,7 +6,7 @@ project_directory="$(cd "$daemon_directory/.." && pwd)"
 version="${AGENT_PLEASE_VERSION:-$(cat "$project_directory/VERSION")}"
 version="${version#daemon-v}"
 output_directory="${OUTPUT_DIRECTORY:-$daemon_directory/dist}"
-daemon_binary="${DAEMON_BINARY:?Set DAEMON_BINARY to the universal daemon executable.}"
+daemon_binary="${DAEMON_BINARY:?Set DAEMON_BINARY to the Apple Silicon daemon executable.}"
 identity="${MACOS_DEVELOPER_ID_IDENTITY:-Developer ID Application}"
 skip_notarization="${SKIP_NOTARIZATION:-${AGENT_PLEASE_RELEASE_DRY_RUN:-false}}"
 key_id="${APP_STORE_CONNECT_API_KEY_ID:-9HST3S269W}"
@@ -37,24 +37,14 @@ if [[ "$skip_notarization" != "true" && ! -f "$key_path" ]]; then
   exit 1
 fi
 
-echo "Building the universal installer application..."
+echo "Building the Apple Silicon installer application..."
+installer_binary="$work_directory/AgentPleaseDaemonInstaller"
 swiftc \
   -O \
   -swift-version 6 \
   -target arm64-apple-macosx14.0 \
-  -o "$work_directory/AgentPleaseDaemonInstaller-arm64" \
+  -o "$installer_binary" \
   "$daemon_directory/installer/Sources/DaemonInstaller/"*.swift
-swiftc \
-  -O \
-  -swift-version 6 \
-  -target x86_64-apple-macosx14.0 \
-  -o "$work_directory/AgentPleaseDaemonInstaller-x86_64" \
-  "$daemon_directory/installer/Sources/DaemonInstaller/"*.swift
-installer_binary="$work_directory/AgentPleaseDaemonInstaller"
-lipo -create \
-  "$work_directory/AgentPleaseDaemonInstaller-arm64" \
-  "$work_directory/AgentPleaseDaemonInstaller-x86_64" \
-  -output "$installer_binary"
 
 app_path="$work_directory/Install Agent Please Daemon.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
