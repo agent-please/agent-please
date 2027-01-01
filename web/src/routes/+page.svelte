@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useMachine } from "@xstate/svelte";
+  import { AppWindow, Laptop, Terminal } from "@lucide/svelte";
   import { getContext, untrack } from "svelte";
   import { agentPArt } from "#lib/agentPArt.js";
   import AppShell from "#lib/shared-components/organisms/AppShell.svelte";
@@ -171,28 +172,8 @@
             conversation and everyday help—designed around your interests, not
             an engagement feed.
           </p>
-          <div
-            class="hero-actions"
-            role="group"
-            aria-label="Download Agent Please"
-          >
-            {#each appDownloads as appDownload (appDownload.id)}
-              <a
-                class={`store-badge-link store-badge-link--${appDownload.id}`}
-                href={appDownload.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={appDownload.linkLabel}
-              >
-                <img
-                  class="store-badge-image"
-                  src={appDownload.badge.src}
-                  width={appDownload.badge.width}
-                  height={appDownload.badge.height}
-                  alt=""
-                />
-              </a>
-            {/each}
+          <div class="hero-actions">
+            <a class="primary-link" href="#download">Download for iPhone, iPad, or Android</a>
           </div>
           <div class="web-actions">
             <a class="secondary-link" href="/login">Continue with passkey</a>
@@ -203,6 +184,10 @@
             Continue with a passkey on the web—no password needed, and your
             passkey stays on your device or in your password manager.
           </p>
+          <div class="hero-daemon">
+            <p>Agent Please Daemon</p>
+            {@render daemonInstallLinks()}
+          </div>
         </div>
         <div class="hero-art">
           <img
@@ -362,13 +347,19 @@
           >
             {#each appDownloads as appDownload (appDownload.id)}
               <a
-                class="secondary-link"
+                class={`store-badge-link store-badge-link--${appDownload.id}`}
                 href={appDownload.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label={appDownload.linkLabel}
               >
-                {appDownload.actionLabel} {appDownload.storeName}
-                <span aria-hidden="true"> ↗</span>
+                <img
+                  class="store-badge-image"
+                  src={appDownload.badge.src}
+                  width={appDownload.badge.width}
+                  height={appDownload.badge.height}
+                  alt=""
+                />
               </a>
             {/each}
           </div>
@@ -381,21 +372,7 @@
               with your user permissions, so only install it on machines you
               trust. The Store apps do not require it.
             </p>
-            <div
-              class="download-actions"
-              role="group"
-              aria-label="Install Agent Please Daemon"
-            >
-              <a
-                class="secondary-link"
-                href="/install/macos/download"
-                title="Signed and notarized macOS installer"
-              >
-                Download for macOS
-              </a>
-              <a class="secondary-link" href="/install/linux">Linux installer</a>
-              <a class="secondary-link" href="/install/windows">Windows installer</a>
-            </div>
+            {@render daemonInstallLinks()}
           </div>
         </div>
       </section>
@@ -423,7 +400,59 @@
   </MarketingShell>
 {/if}
 
+{#snippet daemonInstallLinks()}
+  <div class="daemon-installers" role="group" aria-label="Install Agent Please Daemon">
+    <a class="daemon-card" href="/install/macos/download">
+      <Laptop size={28} aria-hidden="true" />
+      <strong>macOS</strong><span>Download DMG · Apple Silicon</span>
+    </a>
+    <a class="daemon-card" href="/install/linux">
+      <Terminal size={28} aria-hidden="true" />
+      <strong>Linux</strong><span>Shell installer</span>
+    </a>
+    <a class="daemon-card" href="/install/windows">
+      <AppWindow size={28} aria-hidden="true" />
+      <strong>Windows</strong><span>PowerShell installer</span>
+    </a>
+  </div>
+{/snippet}
+
 <style>
+  .marketing-home .hero-daemon {
+    margin-top: 1rem;
+    font-size: 0.875rem;
+  }
+
+  .marketing-home .hero-daemon p {
+    margin: 0 0 0.75rem;
+    font-weight: 700;
+  }
+
+  .daemon-installers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    grid-auto-rows: 1fr;
+    gap: 0.5rem;
+  }
+
+  .daemon-card {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.875rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.75rem;
+    color: var(--accent-color);
+    text-decoration: none;
+  }
+
+  .daemon-card span {
+    color: var(--muted-text-color);
+    font-size: 0.75rem;
+  }
+
+  .daemon-card:hover {
+    border-color: var(--accent-color);
+  }
   #download {
     scroll-margin-top: 8rem;
   }
@@ -542,6 +571,7 @@
   .primary-link:focus-visible,
   .secondary-link:focus-visible,
   .store-badge-link:focus-visible,
+  .daemon-card:focus-visible,
   .text-link:focus-visible,
   .closing-web-link:focus-visible {
     outline: 3px solid var(--focus-color);

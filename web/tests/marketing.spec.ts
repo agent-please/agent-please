@@ -86,9 +86,11 @@ test('the landing page links directly to the live mobile apps', async ({
 }) => {
   await page.goto('/');
 
-  const hero = page.locator('.hero');
+  await page.getByRole('link', { name: 'Download for iPhone, iPad, or Android' }).click();
+  await expect(page).toHaveURL(/#download$/);
+  const downloads = page.locator('#download');
   for (const appDownload of appDownloads) {
-    const storeLink = hero.getByRole('link', {
+    const storeLink = downloads.getByRole('link', {
       name: appDownload.linkLabel,
       exact: true
     });
@@ -114,6 +116,25 @@ test('the landing page links directly to the live mobile apps', async ({
   await expect(
     page.getByRole('link', { name: 'Our thesis', exact: true })
   ).toHaveCount(0);
+});
+
+test('the hero and download section link to all three daemon installers', async ({ page }) => {
+  await page.goto('/');
+
+  for (const section of ['.hero', '#download']) {
+    const installers = page.locator(section).getByRole('group', {
+      name: 'Install Agent Please Daemon'
+    });
+    for (const [name, path] of [
+      [/^macOS/, '/install/macos/download'],
+      [/^Linux/, '/install/linux'],
+      [/^Windows/, '/install/windows']
+    ] as const) {
+      const link = installers.getByRole('link', { name });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', path);
+    }
+  }
 });
 
 test('visitors can move from the pitch to the capability index', async ({

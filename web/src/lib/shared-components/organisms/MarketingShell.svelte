@@ -59,7 +59,7 @@
         </a>
         <p>Courtesy is a superpower. Your agent should be on your side.</p>
         {#if currentPath === '/'}
-          <a href="https://peerpush.com/p/agent-please" target="_blank" rel="noopener noreferrer">
+          <a class="peerpush-badge" href="https://peerpush.com/p/agent-please" target="_blank" rel="noopener noreferrer">
             <img
               src="https://peerpush.com/p/agent-please/badge.png"
               alt="Agent Please on PeerPush"
@@ -225,6 +225,11 @@
     margin: 0.75rem 0 0;
     color: var(--muted-text-color);
     line-height: 1.6;
+  }
+
+  .peerpush-badge {
+    display: inline-block;
+    margin-top: 1rem;
   }
 
   .footer-nav {
