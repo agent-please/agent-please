@@ -156,7 +156,8 @@ production credential account, and a different device id, so both can run side
 by side. `agent-please-linux-daemon-release` tags the shared daemon release and
 publishes the Linux x86_64 and aarch64 artifacts. The Linux shell installer
 runs `login` and `approve-remote-access` before registering the service, same as
-macOS.
+macOS. The Windows PowerShell installer performs the same two steps before
+creating the logon task.
 
 Production daemons check the shared GitHub `releases/latest` on launch and
 every six hours. Web, iOS, and Android Devices show the available release and

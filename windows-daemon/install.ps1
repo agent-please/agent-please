@@ -39,8 +39,15 @@ try {
     $executable = Join-Path $installDirectory "agent-please-daemon.exe"
     Copy-Item -Path (Join-Path $temporaryDirectory "agent-please-daemon.exe") -Destination $executable -Force
 
+    Write-Host "Signing in to Agent Please..."
+    & $executable login
+    if ($LASTEXITCODE -ne 0) { throw "Agent Please sign-in failed." }
+    Write-Host "Approving remote control for this device..."
+    & $executable approve-remote-access
+    if ($LASTEXITCODE -ne 0) { throw "Remote-control approval failed." }
     Write-Host "Installing the per-user logon task..."
     & $executable install
+    if ($LASTEXITCODE -ne 0) { throw "Daemon service installation failed." }
 
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (($userPath -split ";") -notcontains $installDirectory) {
@@ -48,7 +55,7 @@ try {
         [Environment]::SetEnvironmentVariable("Path", $updatedPath, "User")
         Write-Host "Added $installDirectory to the user PATH. Open a new terminal to use agent-please-daemon."
     }
-    Write-Host "Agent Please Daemon is installed. Run 'agent-please-daemon login' if the daemon has not opened sign-in yet."
+    Write-Host "Agent Please Daemon is installed and ready in Devices."
 } finally {
     Remove-Item -Recurse -Force $temporaryDirectory
 }
