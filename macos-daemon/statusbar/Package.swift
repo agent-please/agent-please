@@ -13,7 +13,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "DaemonStatus",
-            path: "Sources/DaemonStatus"
+            path: "Sources/DaemonStatus",
+            resources: [
+                .process("Resources")
+            ]
         ),
         .testTarget(
             name: "DaemonStatusTests",

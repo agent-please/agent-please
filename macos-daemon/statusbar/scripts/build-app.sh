@@ -31,6 +31,12 @@ rm -rf "$app_path"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$bin_path/AgentPleaseDaemonStatus" "$app_path/Contents/MacOS/AgentPleaseDaemonStatus"
 chmod 0755 "$app_path/Contents/MacOS/AgentPleaseDaemonStatus"
+resource_bundle="$bin_path/AgentPleaseDaemonStatus_DaemonStatus.bundle"
+if [[ ! -d "$resource_bundle" ]]; then
+  echo "Missing status app resource bundle: $resource_bundle" >&2
+  exit 1
+fi
+cp -R "$resource_bundle" "$app_path/Contents/Resources/"
 
 cat > "$app_path/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

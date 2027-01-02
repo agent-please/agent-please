@@ -3,6 +3,16 @@ import Testing
 @testable import DaemonStatus
 
 struct DaemonStatusMachineTests {
+    @MainActor
+    @Test
+    func agentPFaceResourceLoads() {
+        let image = StatusBarIcon.agentPFaceImage
+        #expect(image.isValid)
+        #expect(image.size.width > 0)
+        #expect(image.size.height > 0)
+        #expect(image.isTemplate == false)
+    }
+
     private func snapshot(
         availableUpdate: DaemonUpdate? = nil,
         updateState: String = "idle"

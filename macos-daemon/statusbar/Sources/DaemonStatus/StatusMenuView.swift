@@ -238,17 +238,36 @@ struct StatusMenuView: View {
 struct StatusBarIcon: View {
     let state: DaemonStatusState
 
+    static let agentPFaceImage: NSImage = {
+        guard let url = Bundle.module.url(
+            forResource: "AgentPFace",
+            withExtension: "png"
+        ),
+        let image = NSImage(contentsOf: url) else {
+            return NSImage(size: NSSize(width: 128, height: 128))
+        }
+        image.isTemplate = false
+        return image
+    }()
+
     var body: some View {
         Image(nsImage: statusImage)
             .accessibilityLabel(accessibilityLabel)
     }
 
     private var statusImage: NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18))
+        let image = NSImage(size: NSSize(width: 29, height: 18))
         image.lockFocus()
+        NSGraphicsContext.current?.imageInterpolation = .high
+        Self.agentPFaceImage.draw(
+            in: NSRect(x: 0, y: 0, width: 18, height: 18),
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1
+        )
         color.setFill()
         NSBezierPath(
-            ovalIn: NSRect(x: 4, y: 4, width: 10, height: 10)
+            ovalIn: NSRect(x: 21, y: 5, width: 7, height: 7)
         ).fill()
         image.unlockFocus()
         image.isTemplate = false
