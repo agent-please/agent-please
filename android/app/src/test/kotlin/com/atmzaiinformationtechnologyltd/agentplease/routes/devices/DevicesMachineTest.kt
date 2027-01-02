@@ -1,6 +1,7 @@
 package com.atmzaiinformationtechnologyltd.agentplease.routes.devices
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -79,7 +80,7 @@ class DevicesMachineTest {
     }
 
     @Test
-    fun connectingSubscribesAndPingsTheSelectedDaemon() {
+    fun connectingSubscribesListsConversationsAndPingsTheSelectedDaemon() {
         val transition = RemoteDeviceMachine.transition(
             from = RemoteDeviceMachine.State(device = mac),
             on = RemoteDeviceMachine.Event.SocketOpened
@@ -87,12 +88,103 @@ class DevicesMachineTest {
 
         val effect = transition.effect
             as RemoteDeviceMachine.Effect.Send
-        assertEquals(2, effect.commands.size)
+        assertEquals(3, effect.commands.size)
         assertEquals(
             DaemonCommand.Subscribe(afterSequence = 0),
             effect.commands[0].command
         )
-        assertEquals(DaemonCommand.Ping, effect.commands[1].command)
+        assertEquals(
+            DaemonCommand.ConversationList,
+            effect.commands[1].command
+        )
+        assertEquals(DaemonCommand.Ping, effect.commands[2].command)
+    }
+
+    @Test
+    fun conversationListSelectsAndLoadsTheFirstConversation() {
+        val frame = eventFrame(
+            sequence = 1,
+            event = buildJsonObject {
+                put(
+                    "conversation_list",
+                    buildJsonObject {
+                        put(
+                            "conversations",
+                            kotlinx.serialization.json.buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("conversation_id", "conversation-1")
+                                        put("title", "Check the deployment")
+                                        put("created_at_ms", 1000)
+                                        put("updated_at_ms", 2000)
+                                        put("message_count", 2)
+                                        put("active_task_id", JsonNull)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                )
+            }
+        )
+
+        val transition = RemoteDeviceMachine.transition(
+            from = RemoteDeviceMachine.State(
+                device = mac,
+                phase = RemoteDeviceMachine.Phase.Connected
+            ),
+            on = RemoteDeviceMachine.Event.FrameReceived(frame)
+        )
+
+        assertTrue(transition.state.conversationsLoaded)
+        assertEquals(
+            "conversation-1",
+            transition.state.selectedConversationId
+        )
+        val effect = transition.effect
+            as RemoteDeviceMachine.Effect.Send
+        assertEquals(
+            DaemonCommand.ConversationLoad("conversation-1"),
+            effect.commands.single().command
+        )
+    }
+
+    @Test
+    fun conversationSendStartsANewConversationAndContinuesAnExistingOne() {
+        val newConversation = RemoteDeviceMachine.transition(
+            from = RemoteDeviceMachine.State(
+                device = mac,
+                phase = RemoteDeviceMachine.Phase.Connected,
+                composer = "  Plan the release  "
+            ),
+            on = RemoteDeviceMachine.Event.ConversationSendRequested
+        )
+        val startEffect = newConversation.effect
+            as RemoteDeviceMachine.Effect.Send
+        val startCommand = startEffect.commands.single().command
+            as DaemonCommand.ConversationStart
+        assertEquals("Plan the release", startCommand.text)
+        assertEquals(
+            newConversation.state.selectedConversationId,
+            startCommand.conversationId
+        )
+        assertEquals("", newConversation.state.composer)
+
+        val followUp = RemoteDeviceMachine.transition(
+            from = newConversation.state.copy(
+                composer = "What changed?"
+            ),
+            on = RemoteDeviceMachine.Event.ConversationSendRequested
+        )
+        val sendEffect = followUp.effect
+            as RemoteDeviceMachine.Effect.Send
+        assertEquals(
+            DaemonCommand.ConversationSend(
+                conversationId = startCommand.conversationId,
+                text = "What changed?"
+            ),
+            sendEffect.commands.single().command
+        )
     }
 
     @Test

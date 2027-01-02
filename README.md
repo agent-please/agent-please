@@ -48,8 +48,8 @@ a restricted helper sandbox: the daemon runs with the signed-in user's OS
 permissions and is controlled through an authenticated remote channel. Use it
 for headless servers or for desktop work that should continue while you are
 away or disconnected. Once it is online, it appears in the Devices surface on
-web, iOS, and Android, where you can start and stop tasks and follow their
-activity.
+web, iOS, and Android, where you can start a conversation, follow its transcript,
+and continue it with follow-up turns while the daemon runs the work.
 
 On Apple Silicon Macs, download the signed and notarized
 [Agent Please Daemon installer](https://agentp.lease/install/macos/download),

@@ -83,6 +83,48 @@ data class DaemonTaskSnapshot(
     val message: String? = null
 )
 
+@Serializable
+enum class ConversationMessageRole {
+    @SerialName("user")
+    User,
+
+    @SerialName("assistant")
+    Assistant,
+
+    @SerialName("tool")
+    Tool,
+
+    @SerialName("system")
+    System
+}
+
+@Serializable
+data class ConversationMessage(
+    @SerialName("message_id") val messageId: String,
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("task_id") val taskId: String? = null,
+    val role: ConversationMessageRole,
+    val text: String,
+    @SerialName("created_at_ms") val createdAtMs: Long
+)
+
+@Serializable
+data class ConversationSummary(
+    @SerialName("conversation_id") val conversationId: String,
+    val title: String,
+    @SerialName("created_at_ms") val createdAtMs: Long,
+    @SerialName("updated_at_ms") val updatedAtMs: Long,
+    @SerialName("message_count") val messageCount: Int,
+    @SerialName("active_task_id") val activeTaskId: String? = null
+)
+
+@Serializable
+data class ConversationDetail(
+    val summary: ConversationSummary,
+    val messages: List<ConversationMessage>,
+    val tasks: List<DaemonTaskSnapshot>
+)
+
 data class DaemonUpdate(
     val version: String,
     val tag: String,
@@ -97,6 +139,19 @@ enum class DaemonUpdateStatus {
 }
 
 sealed interface DaemonEvent {
+    data class ConversationCreated(val conversation: ConversationSummary) : DaemonEvent
+    data class ConversationMessageReceived(
+        val message: ConversationMessage
+    ) : DaemonEvent
+    data class ConversationList(val conversations: List<ConversationSummary>) : DaemonEvent
+    data class ConversationSnapshot(val conversation: ConversationDetail) : DaemonEvent
+    data class ConversationRenamed(val conversation: ConversationSummary) : DaemonEvent
+    data class ConversationDeleted(val conversationId: String) : DaemonEvent
+    data class ConversationError(
+        val conversationId: String?,
+        val message: String
+    ) : DaemonEvent
+
     data class TaskSnapshot(val snapshot: DaemonTaskSnapshot) : DaemonEvent
     data class TaskOutput(val text: String) : DaemonEvent
     data class TaskCompleted(val summary: String) : DaemonEvent
@@ -133,12 +188,32 @@ data class DaemonEventEnvelope(
     val version: Int,
     val sequence: Long,
     val taskId: String?,
+    val conversationId: String? = null,
     val occurredAtMs: Long,
     val event: DaemonEvent
 )
 
 sealed interface DaemonCommand {
     data class Subscribe(val afterSequence: Long?) : DaemonCommand
+    data class ConversationStart(
+        val conversationId: String,
+        val text: String,
+        val title: String?
+    ) : DaemonCommand
+
+    data class ConversationSend(
+        val conversationId: String,
+        val text: String
+    ) : DaemonCommand
+
+    data object ConversationList : DaemonCommand
+    data class ConversationLoad(val conversationId: String) : DaemonCommand
+    data class ConversationRename(
+        val conversationId: String,
+        val title: String
+    ) : DaemonCommand
+
+    data class ConversationDelete(val conversationId: String) : DaemonCommand
     data class TaskStart(val goal: String) : DaemonCommand
     data object TaskStop : DaemonCommand
     data class TaskInput(val text: String) : DaemonCommand
@@ -200,6 +275,7 @@ object DaemonProtocol {
                         version = payload["version"]?.jsonPrimitive?.int ?: 1,
                         sequence = payload["sequence"]?.jsonPrimitive?.long ?: 0,
                         taskId = payload["task_id"]?.jsonPrimitive?.contentOrNull,
+                        conversationId = payload["conversation_id"]?.jsonPrimitive?.contentOrNull,
                         occurredAtMs = payload["occurred_at_ms"]?.jsonPrimitive?.long ?: 0,
                         event = event
                     )
@@ -228,6 +304,56 @@ object DaemonProtocol {
                             "after_sequence",
                             value.afterSequence?.let(::JsonPrimitive) ?: JsonNull
                         )
+                    }
+                )
+            }
+
+            is DaemonCommand.ConversationStart -> buildJsonObject {
+                put(
+                    "conversation_start",
+                    buildJsonObject {
+                        put("conversation_id", value.conversationId)
+                        put("text", value.text)
+                        put("title", value.title?.let(::JsonPrimitive) ?: JsonNull)
+                    }
+                )
+            }
+
+            is DaemonCommand.ConversationSend -> buildJsonObject {
+                put(
+                    "conversation_send",
+                    buildJsonObject {
+                        put("conversation_id", value.conversationId)
+                        put("text", value.text)
+                    }
+                )
+            }
+
+            DaemonCommand.ConversationList -> JsonPrimitive("conversation_list")
+            is DaemonCommand.ConversationLoad -> buildJsonObject {
+                put(
+                    "conversation_load",
+                    buildJsonObject {
+                        put("conversation_id", value.conversationId)
+                    }
+                )
+            }
+
+            is DaemonCommand.ConversationRename -> buildJsonObject {
+                put(
+                    "conversation_rename",
+                    buildJsonObject {
+                        put("conversation_id", value.conversationId)
+                        put("title", value.title)
+                    }
+                )
+            }
+
+            is DaemonCommand.ConversationDelete -> buildJsonObject {
+                put(
+                    "conversation_delete",
+                    buildJsonObject {
+                        put("conversation_id", value.conversationId)
                     }
                 )
             }
@@ -287,6 +413,75 @@ object DaemonProtocol {
             }
 
             is JsonObject -> when {
+                element["conversation_created"] != null -> {
+                    val payload = element.getValue("conversation_created").jsonObject
+                    DaemonEvent.ConversationCreated(
+                        json.decodeFromJsonElement(
+                            ConversationSummary.serializer(),
+                            payload.getValue("conversation")
+                        )
+                    )
+                }
+
+                element["conversation_message"] != null -> {
+                    val payload = element.getValue("conversation_message").jsonObject
+                    DaemonEvent.ConversationMessageReceived(
+                        json.decodeFromJsonElement(
+                            ConversationMessage.serializer(),
+                            payload.getValue("message")
+                        )
+                    )
+                }
+
+                element["conversation_list"] != null -> {
+                    val payload = element.getValue("conversation_list").jsonObject
+                    DaemonEvent.ConversationList(
+                        json.decodeFromJsonElement(
+                            kotlinx.serialization.builtins.ListSerializer(
+                                ConversationSummary.serializer()
+                            ),
+                            payload.getValue("conversations")
+                        )
+                    )
+                }
+
+                element["conversation_snapshot"] != null -> {
+                    val payload = element.getValue("conversation_snapshot").jsonObject
+                    DaemonEvent.ConversationSnapshot(
+                        json.decodeFromJsonElement(
+                            ConversationDetail.serializer(),
+                            payload.getValue("conversation")
+                        )
+                    )
+                }
+
+                element["conversation_renamed"] != null -> {
+                    val payload = element.getValue("conversation_renamed").jsonObject
+                    DaemonEvent.ConversationRenamed(
+                        json.decodeFromJsonElement(
+                            ConversationSummary.serializer(),
+                            payload.getValue("conversation")
+                        )
+                    )
+                }
+
+                element["conversation_deleted"] != null -> {
+                    val payload = element.getValue("conversation_deleted").jsonObject
+                    DaemonEvent.ConversationDeleted(
+                        payload.getValue("conversation_id").jsonPrimitive.content
+                    )
+                }
+
+                element["conversation_error"] != null -> {
+                    val payload = element.getValue("conversation_error").jsonObject
+                    DaemonEvent.ConversationError(
+                        conversationId = payload["conversation_id"]
+                            ?.jsonPrimitive
+                            ?.contentOrNull,
+                        message = payload.getValue("message").jsonPrimitive.content
+                    )
+                }
+
                 element["task_snapshot"] != null ->
                     DaemonEvent.TaskSnapshot(
                         json.decodeFromJsonElement(
@@ -675,6 +870,13 @@ class RemoteDeviceMachine(
     data class State(
         val device: DaemonDevice,
         val phase: Phase = Phase.Connecting,
+        val conversations: Map<String, ConversationSummary> = emptyMap(),
+        val conversationOrder: List<String> = emptyList(),
+        val conversationMessages: Map<String, List<ConversationMessage>> = emptyMap(),
+        val conversationTasks: Map<String, List<String>> = emptyMap(),
+        val selectedConversationId: String? = null,
+        val composer: String = "",
+        val conversationsLoaded: Boolean = false,
         val snapshots: Map<String, DaemonTaskSnapshot> = emptyMap(),
         val taskOrder: List<String> = emptyList(),
         val selectedTaskId: String? = null,
@@ -682,7 +884,8 @@ class RemoteDeviceMachine(
         val lastSequence: Long? = null,
         val availableUpdate: DaemonUpdate? = null,
         val updateStatus: DaemonUpdateStatus = DaemonUpdateStatus.Idle,
-        val updateError: String? = null
+        val updateError: String? = null,
+        val errorMessage: String? = null
     )
 
     sealed interface Event {
@@ -690,6 +893,11 @@ class RemoteDeviceMachine(
         data object SocketOpened : Event
         data class FrameReceived(val text: String) : Event
         data class SocketClosed(val message: String?) : Event
+        data class ConversationSelected(val conversationId: String) : Event
+        data object NewConversationRequested : Event
+        data class ComposerChanged(val text: String) : Event
+        data object ConversationSendRequested : Event
+        data object ConversationStopRequested : Event
         data class TaskStartRequested(val goal: String) : Event
         data object TaskStopRequested : Event
         data class TaskSelected(val taskId: String) : Event
@@ -776,6 +984,9 @@ class RemoteDeviceMachine(
                                     afterSequence = from.lastSequence ?: 0
                                 )
                             ),
+                            DaemonCommandEnvelope(
+                                command = DaemonCommand.ConversationList
+                            ),
                             DaemonCommandEnvelope(command = DaemonCommand.Ping)
                         )
                     )
@@ -804,7 +1015,206 @@ class RemoteDeviceMachine(
                                         lastSequence = frame.envelope.sequence
                                     )
                                 }
+                                val commands = mutableListOf<DaemonCommandEnvelope>()
                                 when (val event = frame.envelope.event) {
+                                    is DaemonEvent.ConversationCreated -> {
+                                        val summary = event.conversation
+                                        val conversations = next.conversations +
+                                            (summary.conversationId to summary)
+                                        next = next.copy(
+                                            conversations = conversations,
+                                            conversationOrder = sortedConversationOrder(
+                                                conversations
+                                            ),
+                                            conversationMessages =
+                                                next.conversationMessages +
+                                                    (summary.conversationId to
+                                                        (next.conversationMessages[
+                                                            summary.conversationId
+                                                        ] ?: emptyList())),
+                                            conversationTasks =
+                                                next.conversationTasks +
+                                                    (summary.conversationId to
+                                                        (next.conversationTasks[
+                                                            summary.conversationId
+                                                        ] ?: emptyList())),
+                                            selectedConversationId =
+                                                next.selectedConversationId
+                                                    ?: summary.conversationId,
+                                            conversationsLoaded = true
+                                        )
+                                    }
+
+                                    is DaemonEvent.ConversationMessageReceived -> {
+                                        val message = event.message
+                                        val conversationId = message.conversationId
+                                        val existing = next.conversationMessages[
+                                            conversationId
+                                        ] ?: emptyList()
+                                        if (existing.none {
+                                                it.messageId == message.messageId
+                                            }
+                                        ) {
+                                            val messages = existing + message
+                                            val summary = next.conversations[
+                                                conversationId
+                                            ] ?: ConversationSummary(
+                                                conversationId = conversationId,
+                                                title = if (message.role ==
+                                                    ConversationMessageRole.User
+                                                ) {
+                                                    conversationTitle(message.text)
+                                                } else {
+                                                    "Conversation"
+                                                },
+                                                createdAtMs = message.createdAtMs,
+                                                updatedAtMs = message.createdAtMs,
+                                                messageCount = 0
+                                            )
+                                            val updatedSummary = summary.copy(
+                                                updatedAtMs = maxOf(
+                                                    summary.updatedAtMs,
+                                                    message.createdAtMs
+                                                ),
+                                                messageCount = messages.size,
+                                                activeTaskId = summary.activeTaskId
+                                                    ?: if (message.role ==
+                                                        ConversationMessageRole.User
+                                                    ) {
+                                                        message.taskId
+                                                    } else {
+                                                        null
+                                                    }
+                                            )
+                                            val conversations = next.conversations +
+                                                (conversationId to updatedSummary)
+                                            next = next.copy(
+                                                conversations = conversations,
+                                                conversationOrder =
+                                                    sortedConversationOrder(
+                                                        conversations
+                                                    ),
+                                                conversationMessages =
+                                                    next.conversationMessages +
+                                                        (conversationId to messages)
+                                            )
+                                        }
+                                        next = next.copy(conversationsLoaded = true)
+                                    }
+
+                                    is DaemonEvent.ConversationList -> {
+                                        val conversations = next.conversations.toMutableMap()
+                                        for (summary in event.conversations) {
+                                            conversations[summary.conversationId] = summary
+                                        }
+                                        val selected = next.selectedConversationId
+                                            ?: event.conversations.firstOrNull()
+                                                ?.conversationId
+                                        next = next.copy(
+                                            conversations = conversations,
+                                            conversationOrder =
+                                                sortedConversationOrder(conversations),
+                                            selectedConversationId = selected,
+                                            conversationsLoaded = true
+                                        )
+                                        val first = event.conversations.firstOrNull()
+                                        if (first != null &&
+                                            (next.selectedConversationId == null ||
+                                                next.selectedConversationId ==
+                                                first.conversationId)
+                                        ) {
+                                            commands += DaemonCommandEnvelope(
+                                                command = DaemonCommand.ConversationLoad(
+                                                    first.conversationId
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    is DaemonEvent.ConversationSnapshot -> {
+                                        val detail = event.conversation
+                                        val conversationId =
+                                            detail.summary.conversationId
+                                        val snapshots = next.snapshots.toMutableMap()
+                                        for (task in detail.tasks) {
+                                            snapshots[task.taskId] = task
+                                        }
+                                        val conversations = next.conversations +
+                                            (conversationId to detail.summary)
+                                        next = next.copy(
+                                            conversations = conversations,
+                                            conversationOrder =
+                                                sortedConversationOrder(conversations),
+                                            conversationMessages =
+                                                next.conversationMessages +
+                                                    (conversationId to detail.messages),
+                                            conversationTasks =
+                                                next.conversationTasks +
+                                                    (conversationId to
+                                                        detail.tasks.map { it.taskId }),
+                                            snapshots = snapshots,
+                                            selectedConversationId =
+                                                next.selectedConversationId
+                                                    ?: conversationId,
+                                            conversationsLoaded = true
+                                        )
+                                    }
+
+                                    is DaemonEvent.ConversationRenamed -> {
+                                        val summary = event.conversation
+                                        val conversations = next.conversations +
+                                            (summary.conversationId to summary)
+                                        next = next.copy(
+                                            conversations = conversations,
+                                            conversationOrder =
+                                                sortedConversationOrder(conversations),
+                                            conversationsLoaded = true
+                                        )
+                                    }
+
+                                    is DaemonEvent.ConversationDeleted -> {
+                                        val conversationId = event.conversationId
+                                        val conversations =
+                                            next.conversations - conversationId
+                                        next = next.copy(
+                                            conversations = conversations,
+                                            conversationOrder =
+                                                sortedConversationOrder(conversations),
+                                            conversationMessages =
+                                                next.conversationMessages - conversationId,
+                                            conversationTasks =
+                                                next.conversationTasks - conversationId,
+                                            selectedConversationId = if (
+                                                next.selectedConversationId ==
+                                                conversationId
+                                            ) {
+                                                null
+                                            } else {
+                                                next.selectedConversationId
+                                            },
+                                            conversationsLoaded = true
+                                        )
+                                    }
+
+                                    is DaemonEvent.ConversationError -> {
+                                        next = next.copy(
+                                            errorMessage = event.message,
+                                            selectedConversationId = if (
+                                                event.conversationId != null &&
+                                                next.selectedConversationId ==
+                                                event.conversationId &&
+                                                !next.conversations.containsKey(
+                                                    event.conversationId
+                                                )
+                                            ) {
+                                                null
+                                            } else {
+                                                next.selectedConversationId
+                                            },
+                                            conversationsLoaded = true
+                                        )
+                                    }
+
                                     is DaemonEvent.TaskSnapshot -> {
                                         val snapshot = event.snapshot
                                         val order = if (
@@ -814,9 +1224,54 @@ class RemoteDeviceMachine(
                                         } else {
                                             next.taskOrder + snapshot.taskId
                                         }
+                                        val conversationId =
+                                            frame.envelope.conversationId
+                                        val conversationTasks = if (
+                                            conversationId != null
+                                        ) {
+                                            next.conversationTasks +
+                                                (conversationId to
+                                                    ((next.conversationTasks[
+                                                        conversationId
+                                                    ] ?: emptyList()).filterNot {
+                                                        it == snapshot.taskId
+                                                    } + snapshot.taskId))
+                                        } else {
+                                            next.conversationTasks
+                                        }
+                                        val summary = if (conversationId != null) {
+                                            next.conversations[conversationId]
+                                        } else {
+                                            null
+                                        }
+                                        val conversations = if (
+                                            conversationId != null &&
+                                            summary != null
+                                        ) {
+                                            next.conversations +
+                                                (conversationId to summary.copy(
+                                                    activeTaskId = if (
+                                                        snapshot.state.isTerminal
+                                                    ) {
+                                                        if (summary.activeTaskId ==
+                                                            snapshot.taskId
+                                                        ) {
+                                                            null
+                                                        } else {
+                                                            summary.activeTaskId
+                                                        }
+                                                    } else {
+                                                        snapshot.taskId
+                                                    }
+                                                ))
+                                        } else {
+                                            next.conversations
+                                        }
                                         next = next.copy(
                                             snapshots = next.snapshots +
                                                 (snapshot.taskId to snapshot),
+                                            conversationTasks = conversationTasks,
+                                            conversations = conversations,
                                             taskOrder = order,
                                             selectedTaskId =
                                                 next.selectedTaskId ?: snapshot.taskId
@@ -949,7 +1404,14 @@ class RemoteDeviceMachine(
 
                                     DaemonEvent.Pong -> Unit
                                 }
-                                Transition(next)
+                                Transition(
+                                    next,
+                                    if (commands.isEmpty()) {
+                                        null
+                                    } else {
+                                        Effect.Send(commands)
+                                    }
+                                )
                             }
                         }
                     }
@@ -964,6 +1426,102 @@ class RemoteDeviceMachine(
                             )
                         )
                     )
+                }
+
+                is Event.ConversationSelected -> {
+                    if (!from.conversations.containsKey(on.conversationId) ||
+                        from.phase != Phase.Connected
+                    ) {
+                        Transition(from)
+                    } else {
+                        Transition(
+                            from.copy(
+                                selectedConversationId = on.conversationId
+                            ),
+                            Effect.Send(
+                                listOf(
+                                    DaemonCommandEnvelope(
+                                        command = DaemonCommand.ConversationLoad(
+                                            on.conversationId
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    }
+                }
+
+                Event.NewConversationRequested -> Transition(
+                    from.copy(
+                        selectedConversationId = null,
+                        composer = ""
+                    )
+                )
+
+                is Event.ComposerChanged -> Transition(
+                    from.copy(composer = on.text)
+                )
+
+                Event.ConversationSendRequested -> {
+                    val text = from.composer.trim()
+                    if (text.isEmpty() || from.phase != Phase.Connected) {
+                        Transition(from)
+                    } else {
+                        val conversationId = from.selectedConversationId
+                            ?: UUID.randomUUID().toString()
+                        val taskId = UUID.randomUUID().toString()
+                        val command = if (from.selectedConversationId == null) {
+                            DaemonCommand.ConversationStart(
+                                conversationId = conversationId,
+                                text = text,
+                                title = null
+                            )
+                        } else {
+                            DaemonCommand.ConversationSend(
+                                conversationId = conversationId,
+                                text = text
+                            )
+                        }
+                        Transition(
+                            from.copy(
+                                selectedConversationId = conversationId,
+                                composer = ""
+                            ),
+                            Effect.Send(
+                                listOf(
+                                    DaemonCommandEnvelope(
+                                        taskId = taskId,
+                                        command = command
+                                    )
+                                )
+                            )
+                        )
+                    }
+                }
+
+                Event.ConversationStopRequested -> {
+                    val conversationId = from.selectedConversationId
+                    val taskId = conversationId?.let { id ->
+                        (from.conversationTasks[id] ?: emptyList())
+                            .mapNotNull { from.snapshots[it] }
+                            .firstOrNull { !it.state.isTerminal }
+                            ?.taskId
+                    }
+                    if (from.phase != Phase.Connected || taskId == null) {
+                        Transition(from)
+                    } else {
+                        Transition(
+                            from,
+                            Effect.Send(
+                                listOf(
+                                    DaemonCommandEnvelope(
+                                        taskId = taskId,
+                                        command = DaemonCommand.TaskStop
+                                    )
+                                )
+                            )
+                        )
+                    }
                 }
 
                 is Event.TaskStartRequested -> {
@@ -1072,6 +1630,25 @@ class RemoteDeviceMachine(
                     Effect.Close
                 )
             }
+
+        private fun sortedConversationOrder(
+            conversations: Map<String, ConversationSummary>
+        ): List<String> =
+            conversations.values
+                .sortedWith(
+                    compareByDescending<ConversationSummary> { it.updatedAtMs }
+                        .thenBy { it.title.lowercase() }
+                )
+                .map { it.conversationId }
+
+        private fun conversationTitle(text: String): String {
+            val title = text.trim()
+            return if (title.length <= 60) {
+                title
+            } else {
+                "${title.take(57)}…"
+            }
+        }
 
         private fun appendActivity(
             activities: List<DaemonActivity>,

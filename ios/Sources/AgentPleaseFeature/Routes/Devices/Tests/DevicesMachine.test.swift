@@ -63,7 +63,7 @@ struct DevicesMachineTests {
     }
 
     @Test
-    func connectingSubscribesAndPingsTheSelectedDaemon() {
+    func connectingSubscribesListsConversationsAndPingsTheSelectedDaemon() {
         let state = RemoteDeviceMachine.State(device: mac)
         let transition = RemoteDeviceMachine.transition(
             from: state,
@@ -73,9 +73,93 @@ struct DevicesMachineTests {
             Issue.record("Expected a subscribe command")
             return
         }
-        #expect(commands.count == 2)
+        #expect(commands.count == 3)
         #expect(commands[0].command == .subscribe(afterSequence: 0))
-        #expect(commands[1].command == .ping)
+        #expect(commands[1].command == .conversationList)
+        #expect(commands[2].command == .ping)
+    }
+
+    @Test
+    func conversationListSelectsAndLoadsTheFirstConversation() {
+        let state = RemoteDeviceMachine.State(
+            device: mac,
+            phase: .connected
+        )
+        let frame = eventFrame(
+            from: mac,
+            sequence: 1,
+            taskID: nil,
+            event: [
+                "conversation_list": [
+                    "conversations": [
+                        [
+                            "conversation_id": "conversation-1",
+                            "title": "Check the deployment",
+                            "created_at_ms": 1000,
+                            "updated_at_ms": 2000,
+                            "message_count": 2,
+                            "active_task_id": NSNull()
+                        ]
+                    ]
+                ]
+            ]
+        )
+        let transition = RemoteDeviceMachine.transition(
+            from: state,
+            on: .frameReceived(frame)
+        )
+        #expect(transition.state.conversationsLoaded)
+        #expect(transition.state.selectedConversationID == "conversation-1")
+        guard case let .send(commands) = transition.effect else {
+            Issue.record("Expected a conversation load command")
+            return
+        }
+        #expect(
+            commands.map(\.command) == [
+                .conversationLoad(conversationId: "conversation-1")
+            ]
+        )
+    }
+
+    @Test
+    func conversationSendStartsANewConversationAndContinuesIt() {
+        let state = RemoteDeviceMachine.State(
+            device: mac,
+            phase: .connected,
+            composer: "  Plan the release  "
+        )
+        let started = RemoteDeviceMachine.transition(
+            from: state,
+            on: .conversationSendRequested
+        )
+        guard case let .send(commands) = started.effect,
+              case let .conversationStart(conversationID, text, _) =
+                commands.first?.command else {
+            Issue.record("Expected a conversation start command")
+            return
+        }
+        #expect(text == "Plan the release")
+        #expect(started.state.selectedConversationID == conversationID)
+        #expect(started.state.composer.isEmpty)
+
+        var followUpState = started.state
+        followUpState.composer = "What changed?"
+        let followUp = RemoteDeviceMachine.transition(
+            from: followUpState,
+            on: .conversationSendRequested
+        )
+        guard case let .send(followUpCommands) = followUp.effect else {
+            Issue.record("Expected a follow-up command")
+            return
+        }
+        #expect(
+            followUpCommands.map(\.command) == [
+                .conversationSend(
+                    conversationId: conversationID,
+                    text: "What changed?"
+                )
+            ]
+        )
     }
 
     @Test

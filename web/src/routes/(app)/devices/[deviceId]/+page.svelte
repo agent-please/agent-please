@@ -22,18 +22,53 @@
   const isConnected = $derived(
     $snapshot.matches({ active: { ready: { remote: 'active' } } })
   );
-  const selectedSnapshot = $derived(
+  const selectedConversationId = $derived(
+    $snapshot.context.selectedConversationId
+  );
+  const selectedConversation = $derived(
+    selectedConversationId
+      ? ($snapshot.context.conversations[selectedConversationId] ?? null)
+      : null
+  );
+  const messages = $derived(
+    selectedConversationId
+      ? ($snapshot.context.conversationMessages[selectedConversationId] ?? [])
+      : []
+  );
+  const conversationTasks = $derived(
+    selectedConversationId
+      ? ($snapshot.context.conversationTasks[selectedConversationId] ?? [])
+          .map((taskId) => $snapshot.context.snapshots[taskId])
+          .filter((task) => task !== undefined)
+      : []
+  );
+  const activeTask = $derived(
+    conversationTasks.find(
+      (task) =>
+        task.state !== 'stopping' &&
+        task.state !== 'stopped' &&
+        task.state !== 'succeeded' &&
+        task.state !== 'failed'
+    ) ?? null
+  );
+  const canSendMessage = $derived(
+    isConnected && $snapshot.context.composer.trim().length > 0
+  );
+  const recentActivities = $derived(
+    $snapshot.context.activities.slice(-12).reverse()
+  );
+  const legacySelectedSnapshot = $derived(
     $snapshot.context.selectedTaskId
       ? ($snapshot.context.snapshots[$snapshot.context.selectedTaskId] ?? null)
       : null
   );
-  const activeTask = $derived(
-    selectedSnapshot !== null &&
-      selectedSnapshot.state !== 'stopping' &&
-      selectedSnapshot.state !== 'stopped' &&
-      selectedSnapshot.state !== 'succeeded' &&
-      selectedSnapshot.state !== 'failed'
-      ? selectedSnapshot
+  const legacyActiveTask = $derived(
+    legacySelectedSnapshot !== null &&
+      legacySelectedSnapshot.state !== 'stopping' &&
+      legacySelectedSnapshot.state !== 'stopped' &&
+      legacySelectedSnapshot.state !== 'succeeded' &&
+      legacySelectedSnapshot.state !== 'failed'
+      ? legacySelectedSnapshot
       : null
   );
   const canStartTask = $derived(
@@ -65,6 +100,10 @@
       {isConnected ? 'Connected' : 'Connecting'}
     </span>
   </header>
+
+  {#if $snapshot.context.errorMessage && isConnected}
+    <p class="error-text" role="alert">{$snapshot.context.errorMessage}</p>
+  {/if}
 
   {#if $snapshot.context.availableUpdate}
     <section class="panel update-panel" aria-live="polite">
@@ -127,120 +166,245 @@
     </section>
   {/if}
 
-  <div class="remote-grid">
-    <div class="primary-column">
-      <section class="panel task-panel" aria-labelledby="current-task-heading">
-        <div class="section-heading">
-          <h2 id="current-task-heading">Current task</h2>
+  {#if $snapshot.context.conversationsLoaded}
+    <div class="remote-grid">
+      <aside class="panel conversations-panel" aria-labelledby="conversations-heading">
+      <div class="section-heading">
+        <h2 id="conversations-heading">Conversations</h2>
+        <button
+          class="secondary-button"
+          type="button"
+          disabled={!isConnected}
+          onclick={() => send({ type: 'conversation.newRequested' })}
+        >
+          New
+        </button>
+      </div>
+      {#if $snapshot.context.conversationOrder.length === 0}
+        <p class="muted">No conversations on this device yet.</p>
+      {:else}
+        <ul class="conversation-list">
+          {#each $snapshot.context.conversationOrder as conversationId (conversationId)}
+            {@const conversation = $snapshot.context.conversations[conversationId]}
+            {#if conversation}
+              <li>
+                <button
+                  type="button"
+                  class:selected={conversationId === selectedConversationId}
+                  onclick={() =>
+                    send({ type: 'conversation.selected', conversationId })}
+                >
+                  <span>{conversation.title}</span>
+                  <small>
+                    {conversation.messageCount}
+                    {conversation.messageCount === 1 ? 'message' : 'messages'}
+                    {#if conversation.activeTaskId}
+                      · Running
+                    {/if}
+                  </small>
+                </button>
+              </li>
+            {/if}
+          {/each}
+        </ul>
+      {/if}
+    </aside>
+
+    <section class="panel conversation-panel" aria-labelledby="conversation-heading">
+      {#if selectedConversation}
+        <div class="section-heading conversation-heading">
+          <div>
+            <h2 id="conversation-heading">{selectedConversation.title}</h2>
+            {#if activeTask}
+              <p class="task-state" data-state={activeTask.state}>
+                {activeTask.state}
+              </p>
+            {/if}
+          </div>
           {#if activeTask}
             <button
               class="danger-button"
               type="button"
-              onclick={() => send({ type: 'task.stopRequested' })}
+              onclick={() => send({ type: 'conversation.stopRequested' })}
             >
-              Stop task
+              Stop
             </button>
           {/if}
         </div>
 
-        {#if selectedSnapshot}
-          <div class="task-summary">
-            <h3>{selectedSnapshot.goal}</h3>
-            <p class="task-state" data-state={selectedSnapshot.state}>
-              {selectedSnapshot.state}
-            </p>
-            <dl>
-              <div>
-                <dt>Provider</dt>
-                <dd>{selectedSnapshot.provider ?? 'Starting…'}</dd>
-              </div>
-              <div>
-                <dt>Steps</dt>
-                <dd>{selectedSnapshot.stepCount}</dd>
-              </div>
-              <div>
-                <dt>Tools</dt>
-                <dd>{selectedSnapshot.toolCount}</dd>
-              </div>
-            </dl>
-            {#if selectedSnapshot.message}
-              <p class="task-message">{selectedSnapshot.message}</p>
-            {/if}
-          </div>
-        {:else if $snapshot.context.selectedTaskId}
-          <p class="muted" role="status">Starting task…</p>
-        {:else}
-          <p class="muted">No task has been started from this device yet.</p>
-        {/if}
-      </section>
+        <ol class="transcript" aria-live="polite">
+          {#each messages as message (message.messageId)}
+            <li class:user={message.role === 'user'} data-role={message.role}>
+              <span class="message-role">
+                {message.role === 'user'
+                  ? 'You'
+                  : message.role === 'assistant'
+                    ? 'Agent P'
+                    : message.role === 'tool'
+                      ? 'Tool'
+                      : 'System'}
+              </span>
+              <p>{message.text}</p>
+            </li>
+          {:else}
+            <li class="empty-transcript">No messages yet.</li>
+          {/each}
+        </ol>
 
-      {#if $snapshot.context.taskOrder.length > 1}
-        <section class="panel tasks-panel" aria-labelledby="tasks-heading">
-          <h2 id="tasks-heading">Tasks</h2>
-          <ul>
-            {#each $snapshot.context.taskOrder as taskId (taskId)}
-              {@const task = $snapshot.context.snapshots[taskId]}
-              {#if task}
-                <li>
-                  <button
-                    type="button"
-                    class:selected={taskId === $snapshot.context.selectedTaskId}
-                    onclick={() => send({ type: 'task.selected', taskId })}
-                  >
-                    <span>{task.goal}</span>
-                    <small>{task.state}</small>
-                  </button>
-                </li>
-              {/if}
-            {/each}
-          </ul>
-        </section>
+        {#if recentActivities.length > 0}
+          <details class="activity-details">
+            <summary>Recent activity</summary>
+            <ol class="activity-list">
+              {#each recentActivities as activity (activity.id)}
+                <li class:error={activity.isError}>{activity.text}</li>
+              {/each}
+            </ol>
+          </details>
+        {/if}
+      {:else}
+        <div class="conversation-empty">
+          <p class="eyebrow">Remote conversation</p>
+          <h2 id="conversation-heading">Start a conversation</h2>
+          <p class="muted">
+            Ask this device to do something, then keep following up in the same
+            conversation. The transcript is stored on the device and can be
+            resumed after reconnecting.
+          </p>
+        </div>
       {/if}
 
-      <section class="panel activity-panel" aria-labelledby="activity-heading">
-        <h2 id="activity-heading">Activity</h2>
-        {#if $snapshot.context.activities.length === 0}
-          <p class="muted">No activity yet.</p>
-        {:else}
-          <ol class="activity-list" aria-live="polite">
-            {#each $snapshot.context.activities as activity (activity.id)}
-              <li class:error={activity.isError}>{activity.text}</li>
-            {/each}
-          </ol>
-        {/if}
-      </section>
-    </div>
-
-    <aside class="panel new-task-panel" aria-labelledby="new-task-heading">
-      <h2 id="new-task-heading">New task</h2>
-      <p class="muted">
-        Describe what this device should do. The daemon will start a new task
-        using its desktop capabilities.
-      </p>
       <form
+        class="composer"
         onsubmit={(event) => {
           event.preventDefault();
-          send({ type: 'task.startRequested' });
+          send({ type: 'conversation.sendRequested' });
         }}
       >
-        <label for="task-goal">Task goal</label>
+        <label class="visually-hidden" for="conversation-message">
+          Message
+        </label>
         <textarea
-          id="task-goal"
-          rows="5"
-          placeholder="What should this device do?"
-          value={$snapshot.context.goal}
+          id="conversation-message"
+          rows="3"
+          placeholder="Message this device…"
+          value={$snapshot.context.composer}
           oninput={(event) =>
             send({
-              type: 'goal.changed',
-              goal: event.currentTarget.value
+              type: 'composer.changed',
+              text: event.currentTarget.value
             })}
         ></textarea>
-        <button class="primary-button" type="submit" disabled={!canStartTask}>
-          Run task
+        <button class="primary-button" type="submit" disabled={!canSendMessage}>
+          {selectedConversation ? 'Send' : 'Start conversation'}
         </button>
       </form>
-    </aside>
-  </div>
+    </section>
+    </div>
+  {:else}
+    <div class="remote-grid">
+      <div class="primary-column">
+        <section class="panel">
+          <div class="section-heading">
+            <h2>Current task</h2>
+            {#if legacyActiveTask}
+              <button
+                class="danger-button"
+                type="button"
+                onclick={() => send({ type: 'task.stopRequested' })}
+              >
+                Stop task
+              </button>
+            {/if}
+          </div>
+          {#if legacySelectedSnapshot}
+            <h3>{legacySelectedSnapshot.goal}</h3>
+            <p class="task-state" data-state={legacySelectedSnapshot.state}>
+              {legacySelectedSnapshot.state}
+            </p>
+            <p class="muted">
+              {legacySelectedSnapshot.provider ?? 'Starting…'} ·
+              {legacySelectedSnapshot.stepCount} steps ·
+              {legacySelectedSnapshot.toolCount} tools
+            </p>
+            {#if legacySelectedSnapshot.message}
+              <p>{legacySelectedSnapshot.message}</p>
+            {/if}
+          {:else if $snapshot.context.selectedTaskId}
+            <p class="muted" role="status">Starting task…</p>
+          {:else}
+            <p class="muted">No task has been started from this device yet.</p>
+          {/if}
+        </section>
+
+        {#if $snapshot.context.taskOrder.length > 1}
+          <section class="panel">
+            <h2>Tasks</h2>
+            <ul class="conversation-list">
+              {#each $snapshot.context.taskOrder as taskId (taskId)}
+                {@const task = $snapshot.context.snapshots[taskId]}
+                {#if task}
+                  <li>
+                    <button
+                      type="button"
+                      class:selected={taskId === $snapshot.context.selectedTaskId}
+                      onclick={() => send({ type: 'task.selected', taskId })}
+                    >
+                      <span>{task.goal}</span>
+                      <small>{task.state}</small>
+                    </button>
+                  </li>
+                {/if}
+              {/each}
+            </ul>
+          </section>
+        {/if}
+
+        <section class="panel">
+          <h2>Activity</h2>
+          {#if $snapshot.context.activities.length === 0}
+            <p class="muted">No activity yet.</p>
+          {:else}
+            <ol class="activity-list" aria-live="polite">
+              {#each $snapshot.context.activities as activity (activity.id)}
+                <li class:error={activity.isError}>{activity.text}</li>
+              {/each}
+            </ol>
+          {/if}
+        </section>
+      </div>
+
+      <aside class="panel">
+        <h2>New task</h2>
+        <p class="muted">
+          Describe what this device should do. The daemon will start a new task
+          using its desktop capabilities.
+        </p>
+        <form
+          class="composer"
+          onsubmit={(event) => {
+            event.preventDefault();
+            send({ type: 'task.startRequested' });
+          }}
+        >
+          <label for="task-goal">Task goal</label>
+          <textarea
+            id="task-goal"
+            rows="5"
+            placeholder="What should this device do?"
+            value={$snapshot.context.goal}
+            oninput={(event) =>
+              send({
+                type: 'goal.changed',
+                goal: event.currentTarget.value
+              })}
+          ></textarea>
+          <button class="primary-button" type="submit" disabled={!canStartTask}>
+            Run task
+          </button>
+        </form>
+      </aside>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -302,14 +466,14 @@
     font-size: 1.1rem;
   }
 
-  h3 {
-    margin-bottom: 0.75rem;
-    overflow-wrap: anywhere;
-    font-size: 1.1rem;
-    line-height: 1.45;
-  }
+    h3 {
+      margin-bottom: 0.75rem;
+      overflow-wrap: anywhere;
+      font-size: 1.1rem;
+      line-height: 1.45;
+    }
 
-  .connection-badge {
+    .connection-badge {
     flex: 0 0 auto;
     padding: 0.4rem 0.7rem;
     border-radius: 999px;
@@ -440,79 +604,6 @@
     color: var(--accent-color);
   }
 
-  dl {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.75rem;
-    margin: 0;
-  }
-
-  dl div {
-    min-width: 0;
-  }
-
-  dt {
-    color: var(--muted-text-color);
-    font-size: 0.75rem;
-  }
-
-  dd {
-    margin: 0.2rem 0 0;
-    overflow-wrap: anywhere;
-    font-weight: 700;
-  }
-
-  .task-message {
-    margin: 1rem 0 0;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border-color);
-    line-height: 1.55;
-  }
-
-  .tasks-panel ul {
-    display: grid;
-    gap: 0.5rem;
-    margin: 1rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .tasks-panel button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    width: 100%;
-    padding: 0.75rem;
-    border: 1px solid var(--border-color);
-    border-radius: 0.75rem;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .tasks-panel button.selected {
-    border-color: var(--accent-color);
-  }
-
-  .tasks-panel button span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tasks-panel small {
-    flex: 0 0 auto;
-    color: var(--muted-text-color);
-    text-transform: capitalize;
-  }
-
-  .activity-panel h2 {
-    margin-bottom: 1rem;
-  }
-
   .activity-list {
     display: grid;
     gap: 0.65rem;
@@ -536,36 +627,6 @@
     color: #b42318;
   }
 
-  .new-task-panel p {
-    line-height: 1.55;
-  }
-
-  .new-task-panel form {
-    display: grid;
-    gap: 0.75rem;
-    margin-top: 1rem;
-  }
-
-  .new-task-panel label {
-    font-size: 0.85rem;
-    font-weight: 700;
-  }
-
-  .new-task-panel textarea {
-    width: 100%;
-    min-height: 8rem;
-    resize: vertical;
-    padding: 0.8rem;
-    border: 1px solid var(--border-color);
-    border-radius: 0.75rem;
-    background: var(--page-background);
-    color: inherit;
-    font: inherit;
-    line-height: 1.5;
-  }
-
-  .new-task-panel textarea:focus-visible,
-  .tasks-panel button:focus-visible,
   .primary-button:focus-visible,
   .secondary-button:focus-visible,
   .danger-button:focus-visible,
@@ -624,9 +685,171 @@
     }
   }
 
+  .conversations-panel {
+    align-self: start;
+  }
+
+  .conversation-list {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .conversation-list button {
+    display: grid;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    background: var(--page-background);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .conversation-list button.selected {
+    border-color: var(--accent-color);
+  }
+
+  .conversation-list button span {
+    overflow: hidden;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .conversation-list button small {
+    color: var(--muted-text-color);
+  }
+
+  .conversation-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-height: 32rem;
+  }
+
+  .conversation-heading {
+    align-items: flex-start;
+    margin-bottom: 0;
+  }
+
+  .conversation-empty {
+    display: grid;
+    gap: 0.6rem;
+    padding: 1rem 0;
+  }
+
+  .conversation-empty h2,
+  .conversation-empty p {
+    margin-bottom: 0;
+  }
+
+  .transcript {
+    display: grid;
+    flex: 1;
+    align-content: start;
+    gap: 0.75rem;
+    min-height: 12rem;
+    max-height: 32rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .transcript li {
+    padding: 0.8rem 0.9rem;
+    border-radius: 0.85rem;
+    background: var(--page-background);
+  }
+
+  .transcript li.user {
+    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+  }
+
+  .transcript li[data-role='system'] {
+    color: var(--muted-text-color);
+    font-style: italic;
+  }
+
+  .transcript .empty-transcript {
+    color: var(--muted-text-color);
+    background: transparent;
+  }
+
+  .message-role {
+    display: block;
+    margin-bottom: 0.3rem;
+    color: var(--muted-text-color);
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .transcript p {
+    margin: 0;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .composer {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: auto;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .composer textarea {
+    width: 100%;
+    min-height: 6rem;
+    resize: vertical;
+    padding: 0.8rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.75rem;
+    background: var(--page-background);
+    color: inherit;
+    font: inherit;
+    line-height: 1.5;
+  }
+
+  .composer textarea:focus-visible,
+  .conversation-list button:focus-visible {
+    outline: 3px solid var(--focus-color);
+    outline-offset: 3px;
+  }
+
+  .activity-details {
+    color: var(--muted-text-color);
+  }
+
+  .activity-details summary {
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   @media (min-width: 56rem) {
     .remote-grid {
-      grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+      grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
     }
   }
 

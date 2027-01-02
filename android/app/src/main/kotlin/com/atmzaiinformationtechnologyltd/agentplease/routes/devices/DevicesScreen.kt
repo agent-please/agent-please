@@ -263,6 +263,21 @@ fun RemoteDeviceRoute(
         onUpdateDismissed = {
             machine.send(RemoteDeviceMachine.Event.UpdateDismissed)
         },
+        onConversationSelected = {
+            machine.send(RemoteDeviceMachine.Event.ConversationSelected(it))
+        },
+        onNewConversation = {
+            machine.send(RemoteDeviceMachine.Event.NewConversationRequested)
+        },
+        onComposerChange = {
+            machine.send(RemoteDeviceMachine.Event.ComposerChanged(it))
+        },
+        onSendConversation = {
+            machine.send(RemoteDeviceMachine.Event.ConversationSendRequested)
+        },
+        onStopConversation = {
+            machine.send(RemoteDeviceMachine.Event.ConversationStopRequested)
+        },
         onBack = onBack
     )
     if (isUpdateConfirmationPresented) {
@@ -307,11 +322,27 @@ fun RemoteDeviceContent(
     onTaskSelected: (String) -> Unit,
     onRunTask: () -> Unit,
     onStopTask: () -> Unit,
-    onUpdateRequested: () -> Unit,
-    onUpdateDismissed: () -> Unit,
+    onUpdateRequested: () -> Unit = {},
+    onUpdateDismissed: () -> Unit = {},
+    onConversationSelected: (String) -> Unit = {},
+    onNewConversation: () -> Unit = {},
+    onComposerChange: (String) -> Unit = {},
+    onSendConversation: () -> Unit = {},
+    onStopConversation: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val selectedSnapshot = state.selectedTaskId?.let(state.snapshots::get)
+    val selectedConversation = state.selectedConversationId?.let(
+        state.conversations::get
+    )
+    val conversationMessages = state.selectedConversationId?.let {
+        state.conversationMessages[it]
+    } ?: emptyList()
+    val activeConversationTask = state.selectedConversationId?.let { id ->
+        (state.conversationTasks[id] ?: emptyList())
+            .mapNotNull(state.snapshots::get)
+            .firstOrNull { !it.state.isTerminal }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -378,6 +409,12 @@ fun RemoteDeviceContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                        state.errorMessage?.let { message ->
+                            Text(
+                                text = message,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                         state.device.hostname
                             ?.takeIf { it != state.device.name }
@@ -455,7 +492,146 @@ fun RemoteDeviceContent(
                 }
             }
 
-            if (selectedSnapshot != null) {
+            if (state.conversationsLoaded) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Conversations",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        OutlinedButton(onClick = onNewConversation) {
+                            Text("New")
+                        }
+                    }
+                }
+                if (state.conversationOrder.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No conversations on this device yet.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(
+                    items = state.conversationOrder,
+                    key = { it }
+                ) { conversationId ->
+                    val conversation = state.conversations[conversationId]
+                    if (conversation != null) {
+                        OutlinedButton(
+                            onClick = { onConversationSelected(conversationId) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = conversation.title,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = buildString {
+                                    append(conversation.messageCount)
+                                    append(
+                                        if (conversation.messageCount == 1) {
+                                            " message"
+                                        } else {
+                                            " messages"
+                                        }
+                                    )
+                                    if (conversation.activeTaskId != null) {
+                                        append(" · Running")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (selectedConversation != null) {
+                                Text(
+                                    text = selectedConversation.title,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            } else {
+                                Text(
+                                    text = "Start a conversation",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "Ask this device to do something, then keep following up in the same conversation. The transcript is stored on the device and can be resumed after reconnecting.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            conversationMessages.forEach { message ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = when (message.role) {
+                                            ConversationMessageRole.User -> "You"
+                                            ConversationMessageRole.Assistant -> "Agent P"
+                                            ConversationMessageRole.Tool -> "Tool"
+                                            ConversationMessageRole.System -> "System"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(text = message.text)
+                                }
+                            }
+                            if (conversationMessages.isEmpty() &&
+                                selectedConversation != null
+                            ) {
+                                Text(
+                                    text = "No messages yet.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedTextField(
+                                value = state.composer,
+                                onValueChange = onComposerChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2,
+                                maxLines = 5,
+                                label = { Text("Message this device…") }
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = onSendConversation,
+                                    enabled = state.phase ==
+                                        RemoteDeviceMachine.Phase.Connected &&
+                                        state.composer.trim().isNotEmpty()
+                                ) {
+                                    Text(
+                                        if (selectedConversation == null) {
+                                            "Start conversation"
+                                        } else {
+                                            "Send"
+                                        }
+                                    )
+                                }
+                                if (activeConversationTask != null) {
+                                    OutlinedButton(
+                                        onClick = onStopConversation
+                                    ) {
+                                        Text("Stop task")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (selectedSnapshot != null) {
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -577,34 +753,40 @@ fun RemoteDeviceContent(
                 }
             }
 
-            item {
-                Text(
-                    text = "New task",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            item {
-                OutlinedTextField(
-                    value = goal,
-                    onValueChange = onGoalChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    maxLines = 5,
-                    label = { Text("What should this device do?") }
-                )
-            }
-            item {
-                Button(
-                    onClick = onRunTask,
-                    enabled = state.phase == RemoteDeviceMachine.Phase.Connected &&
-                        goal.trim().isNotEmpty()
-                ) {
-                    Text("Run task")
+            if (!state.conversationsLoaded) {
+                item {
+                    Text(
+                        text = "New task",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = goal,
+                        onValueChange = onGoalChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 5,
+                        label = { Text("What should this device do?") }
+                    )
+                }
+                item {
+                    Button(
+                        onClick = onRunTask,
+                        enabled = state.phase ==
+                            RemoteDeviceMachine.Phase.Connected &&
+                            goal.trim().isNotEmpty()
+                    ) {
+                        Text("Run task")
+                    }
                 }
             }
 
-            if (selectedSnapshot != null && !selectedSnapshot.state.isTerminal) {
+            if (!state.conversationsLoaded &&
+                selectedSnapshot != null &&
+                !selectedSnapshot.state.isTerminal
+            ) {
                 item {
                     OutlinedButton(onClick = onStopTask) {
                         Text("Stop task")

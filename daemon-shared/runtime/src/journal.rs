@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use agent_please_daemon_protocol::{DaemonEvent, EventEnvelope, TaskId, TaskSnapshot};
+use agent_please_daemon_protocol::{
+    ConversationId, DaemonEvent, EventEnvelope, TaskId, TaskSnapshot,
+};
 use jiff::Timestamp;
 use rusqlite::{Connection, params};
 
@@ -61,6 +63,7 @@ impl SqliteTaskJournal {
              CREATE TABLE IF NOT EXISTS events (
                  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                  task_id TEXT,
+                 conversation_id TEXT,
                  occurred_at_ms INTEGER NOT NULL,
                  event_json TEXT NOT NULL
              );
@@ -74,6 +77,18 @@ impl SqliteTaskJournal {
                  received_at_ms INTEGER NOT NULL
              );",
         )?;
+        let has_conversation_id = self
+            .connection
+            .prepare("PRAGMA table_info(events)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .any(|column| column == "conversation_id");
+        if !has_conversation_id {
+            self.connection
+                .execute("ALTER TABLE events ADD COLUMN conversation_id TEXT", [])?;
+        }
+        self.connection.execute_batch("PRAGMA user_version = 2;")?;
         Ok(())
     }
 
@@ -82,14 +97,24 @@ impl SqliteTaskJournal {
         task_id: Option<TaskId>,
         event: DaemonEvent,
     ) -> Result<EventEnvelope, JournalError> {
+        self.append_in_conversation(task_id, None, event)
+    }
+
+    pub fn append_in_conversation(
+        &mut self,
+        task_id: Option<TaskId>,
+        conversation_id: Option<ConversationId>,
+        event: DaemonEvent,
+    ) -> Result<EventEnvelope, JournalError> {
         let transaction = self.connection.transaction()?;
         let occurred_at_ms = Timestamp::now().as_millisecond();
         let event_json = serde_json::to_string(&event)?;
         transaction.execute(
-            "INSERT INTO events (task_id, occurred_at_ms, event_json)
-             VALUES (?1, ?2, ?3)",
+            "INSERT INTO events (task_id, conversation_id, occurred_at_ms, event_json)
+             VALUES (?1, ?2, ?3, ?4)",
             params![
                 task_id.map(|value| value.as_uuid().to_string()),
+                conversation_id.map(|value| value.as_uuid().to_string()),
                 occurred_at_ms,
                 event_json
             ],
@@ -114,6 +139,7 @@ impl SqliteTaskJournal {
             version: agent_please_daemon_protocol::PROTOCOL_VERSION,
             sequence,
             task_id,
+            conversation_id,
             occurred_at_ms,
             event,
         })
@@ -125,7 +151,7 @@ impl SqliteTaskJournal {
         limit: u32,
     ) -> Result<Vec<EventEnvelope>, JournalError> {
         let mut statement = self.connection.prepare(
-            "SELECT sequence, task_id, occurred_at_ms, event_json
+            "SELECT sequence, task_id, conversation_id, occurred_at_ms, event_json
              FROM events
              WHERE sequence > ?1
              ORDER BY sequence ASC
@@ -144,10 +170,21 @@ impl SqliteTaskJournal {
                     )
                 })?
                 .map(TaskId::from_uuid);
-            let event_json: String = row.get(3)?;
+            let conversation_id: Option<String> = row.get(2)?;
+            let conversation_id = conversation_id
+                .map(|value| uuid::Uuid::parse_str(&value).map(ConversationId::from_uuid))
+                .transpose()
+                .map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        2,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+            let event_json: String = row.get(4)?;
             let event = serde_json::from_str(&event_json).map_err(|error| {
                 rusqlite::Error::FromSqlConversionFailure(
-                    3,
+                    4,
                     rusqlite::types::Type::Text,
                     Box::new(error),
                 )
@@ -156,7 +193,8 @@ impl SqliteTaskJournal {
                 version: agent_please_daemon_protocol::PROTOCOL_VERSION,
                 sequence: row.get::<_, i64>(0)? as u64,
                 task_id,
-                occurred_at_ms: row.get(2)?,
+                conversation_id,
+                occurred_at_ms: row.get(3)?,
                 event,
             })
         })?;
@@ -238,6 +276,61 @@ mod tests {
         let replay = reopened.events_after(1, 10).unwrap();
         assert_eq!(replay.len(), 1);
         assert_eq!(replay[0].sequence, 2);
+    }
+
+    #[test]
+    fn journal_migrates_the_conversation_column_and_preserves_old_events() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("daemon.sqlite3");
+        let task_id = TaskId::new();
+        let conversation_id = ConversationId::new();
+        {
+            let connection = rusqlite::Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE events (
+                         sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                         task_id TEXT,
+                         occurred_at_ms INTEGER NOT NULL,
+                         event_json TEXT NOT NULL
+                     );
+                     CREATE TABLE task_snapshots (
+                         task_id TEXT PRIMARY KEY,
+                         snapshot_json TEXT NOT NULL,
+                         updated_at_ms INTEGER NOT NULL
+                     );
+                     CREATE TABLE commands (
+                         command_id TEXT PRIMARY KEY,
+                         received_at_ms INTEGER NOT NULL
+                     );",
+                )
+                .unwrap();
+            let snapshot = TaskSnapshot::queued(task_id, "legacy task".to_string());
+            connection
+                .execute(
+                    "INSERT INTO events (task_id, occurred_at_ms, event_json)
+                     VALUES (?1, 1, ?2)",
+                    params![
+                        task_id.as_uuid().to_string(),
+                        serde_json::to_string(&DaemonEvent::TaskSnapshot(snapshot)).unwrap()
+                    ],
+                )
+                .unwrap();
+        }
+
+        let mut journal = SqliteTaskJournal::open(&path).unwrap();
+        let appended = journal
+            .append_in_conversation(
+                Some(task_id),
+                Some(conversation_id),
+                DaemonEvent::ConversationDeleted { conversation_id },
+            )
+            .unwrap();
+        assert_eq!(appended.conversation_id, Some(conversation_id));
+        let events = journal.events_after(0, 10).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].conversation_id, None);
+        assert_eq!(events[1].conversation_id, Some(conversation_id));
     }
 
     #[test]

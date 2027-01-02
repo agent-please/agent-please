@@ -142,7 +142,7 @@ pub enum RelayConnectionEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelayConnectionEffect {
-    Emit(RelayEvent),
+    Emit(Box<RelayEvent>),
     SendFrame(String),
     SendPing,
     Close,
@@ -180,7 +180,7 @@ impl RelayConnectionMachine {
                     state: RelayConnectionState::Connected {
                         awaiting_pong: false,
                     },
-                    effects: vec![RelayConnectionEffect::Emit(RelayEvent::Connected)],
+                    effects: vec![RelayConnectionEffect::Emit(Box::new(RelayEvent::Connected))],
                 }
             }
             (
@@ -190,7 +190,7 @@ impl RelayConnectionMachine {
                 state: RelayConnectionState::Connected {
                     awaiting_pong: *awaiting_pong,
                 },
-                effects: vec![RelayConnectionEffect::Emit(event)],
+                effects: vec![RelayConnectionEffect::Emit(Box::new(event))],
             },
             (
                 RelayConnectionState::Connected { .. },
@@ -222,9 +222,9 @@ impl RelayConnectionMachine {
                     reason: Some("the relay heartbeat timed out".to_string()),
                 },
                 effects: vec![
-                    RelayConnectionEffect::Emit(RelayEvent::Disconnected {
+                    RelayConnectionEffect::Emit(Box::new(RelayEvent::Disconnected {
                         reason: Some("the relay heartbeat timed out".to_string()),
-                    }),
+                    })),
                     RelayConnectionEffect::Close,
                 ],
             },
@@ -245,10 +245,10 @@ impl RelayConnectionMachine {
                     state: RelayConnectionState::Connected {
                         awaiting_pong: *awaiting_pong,
                     },
-                    effects: vec![RelayConnectionEffect::Emit(RelayEvent::Error {
+                    effects: vec![RelayConnectionEffect::Emit(Box::new(RelayEvent::Error {
                         code: "encoding_failed".to_string(),
                         message: error.message,
-                    })],
+                    }))],
                 },
             },
             (
@@ -258,16 +258,16 @@ impl RelayConnectionMachine {
                 state: RelayConnectionState::Disconnected {
                     reason: reason.clone(),
                 },
-                effects: vec![RelayConnectionEffect::Emit(RelayEvent::Disconnected {
-                    reason,
-                })],
+                effects: vec![RelayConnectionEffect::Emit(Box::new(
+                    RelayEvent::Disconnected { reason },
+                ))],
             },
             (_, RelayConnectionEvent::StopRequested) => RelayConnectionTransition {
                 state: RelayConnectionState::Closed,
                 effects: vec![
-                    RelayConnectionEffect::Emit(RelayEvent::Disconnected {
+                    RelayConnectionEffect::Emit(Box::new(RelayEvent::Disconnected {
                         reason: Some("the connection was closed".to_string()),
-                    }),
+                    })),
                     RelayConnectionEffect::Close,
                 ],
             },
@@ -378,7 +378,7 @@ pub async fn connect(
             while !effects.is_empty() {
                 match effects.remove(0) {
                     RelayConnectionEffect::Emit(event) => {
-                        let _ = events.try_send(event);
+                        let _ = events.try_send(*event);
                     }
                     RelayConnectionEffect::SendFrame(frame) => {
                         if let Err(error) = writer.send(Message::Text(frame.into())).await {
@@ -614,7 +614,7 @@ mod tests {
         );
         assert_eq!(
             transition.effects,
-            vec![RelayConnectionEffect::Emit(RelayEvent::Connected)]
+            vec![RelayConnectionEffect::Emit(Box::new(RelayEvent::Connected))]
         );
     }
 
@@ -660,9 +660,9 @@ mod tests {
         assert!(matches!(
             timed_out.effects.as_slice(),
             [
-                RelayConnectionEffect::Emit(RelayEvent::Disconnected { .. }),
+                RelayConnectionEffect::Emit(event),
                 RelayConnectionEffect::Close
-            ]
+            ] if matches!(event.as_ref(), RelayEvent::Disconnected { .. })
         ));
 
         let pong = RelayConnectionMachine::transition(
@@ -693,7 +693,8 @@ mod tests {
         ));
         assert!(matches!(
             transition.effects.as_slice(),
-            [RelayConnectionEffect::Emit(RelayEvent::Disconnected { .. })]
+            [RelayConnectionEffect::Emit(event)]
+                if matches!(event.as_ref(), RelayEvent::Disconnected { .. })
         ));
 
         let late = RelayConnectionMachine::transition(

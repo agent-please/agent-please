@@ -126,6 +126,10 @@ public struct RemoteDeviceScreen: View {
                    hostname != machine.state.device.name {
                     LabeledContent("Hostname", value: hostname)
                 }
+                if let errorMessage = machine.state.errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(.red)
+                }
             }
 
             if let update = machine.state.availableUpdate {
@@ -173,7 +177,85 @@ public struct RemoteDeviceScreen: View {
                 }
             }
 
-            if let snapshot = selectedSnapshot {
+            if machine.state.conversationsLoaded {
+                Section("Conversations") {
+                    Button("New conversation") {
+                        machine.send(.newConversationRequested)
+                    }
+                    if machine.state.conversationOrder.isEmpty {
+                        Text("No conversations on this device yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(machine.state.conversationOrder, id: \.self) { id in
+                        if let conversation = machine.state.conversations[id] {
+                            Button {
+                                machine.send(.conversationSelected(id))
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(conversation.title)
+                                        .lineLimit(1)
+                                    Text(
+                                        "\(conversation.messageCount) messages\(conversation.activeTaskId == nil ? "" : " · Running")"
+                                    )
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    if let conversation = selectedConversation {
+                        Text(conversation.title)
+                            .font(.headline)
+                    } else {
+                        Text("Start a conversation")
+                            .font(.headline)
+                        Text(
+                            "Ask this device to do something, then keep following up in the same conversation. The transcript is stored on the device and can be resumed after reconnecting."
+                        )
+                        .foregroundStyle(.secondary)
+                    }
+                    ForEach(conversationMessages) { message in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(message.role == .user ? "You" : "Agent P")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(message.text)
+                        }
+                    }
+                    if selectedConversation != nil && conversationMessages.isEmpty {
+                        Text("No messages yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    TextField(
+                        "Message this device…",
+                        text: Binding(
+                            get: { machine.state.composer },
+                            set: { machine.send(.composerChanged($0)) }
+                        ),
+                        axis: .vertical
+                    )
+                    .lineLimit(2...5)
+                    HStack {
+                        Button(selectedConversation == nil ? "Start conversation" : "Send") {
+                            machine.send(.conversationSendRequested)
+                        }
+                        .disabled(
+                            machine.state.phase != .connected
+                                || machine.state.composer
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                    .isEmpty
+                        )
+                        if activeConversationTask != nil {
+                            Button("Stop task", role: .destructive) {
+                                machine.send(.conversationStopRequested)
+                            }
+                        }
+                    }
+                }
+            } else if let snapshot = selectedSnapshot {
                 Section("Current task") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(snapshot.goal)
@@ -207,7 +289,7 @@ public struct RemoteDeviceScreen: View {
                 }
             }
 
-            if machine.state.taskOrder.count > 1 {
+            if !machine.state.conversationsLoaded && machine.state.taskOrder.count > 1 {
                 Section("Tasks") {
                     ForEach(machine.state.taskOrder, id: \.self) { taskID in
                         if let snapshot = machine.state.snapshots[taskID] {
@@ -242,24 +324,28 @@ public struct RemoteDeviceScreen: View {
                 }
             }
 
-            Section("New task") {
-                TextField(
-                    "What should this device do?",
-                    text: $goal,
-                    axis: .vertical
-                )
-                .lineLimit(2...5)
-                Button("Run task") {
-                    machine.send(.taskStartRequested(goal))
-                    goal = ""
+            if !machine.state.conversationsLoaded {
+                Section("New task") {
+                    TextField(
+                        "What should this device do?",
+                        text: $goal,
+                        axis: .vertical
+                    )
+                    .lineLimit(2...5)
+                    Button("Run task") {
+                        machine.send(.taskStartRequested(goal))
+                        goal = ""
+                    }
+                    .disabled(
+                        machine.state.phase != .connected
+                            || goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
                 }
-                .disabled(
-                    machine.state.phase != .connected
-                        || goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
             }
 
-            if let snapshot = selectedSnapshot, !snapshot.state.isTerminal {
+            if !machine.state.conversationsLoaded,
+               let snapshot = selectedSnapshot,
+               !snapshot.state.isTerminal {
                 Section {
                     Button("Stop task", role: .destructive) {
                         machine.send(.taskStopRequested)
@@ -294,6 +380,29 @@ public struct RemoteDeviceScreen: View {
             return nil
         }
         return machine.state.snapshots[taskID]
+    }
+
+    private var selectedConversation: ConversationSummary? {
+        guard let conversationID = machine.state.selectedConversationID else {
+            return nil
+        }
+        return machine.state.conversations[conversationID]
+    }
+
+    private var conversationMessages: [ConversationMessage] {
+        guard let conversationID = machine.state.selectedConversationID else {
+            return []
+        }
+        return machine.state.conversationMessages[conversationID] ?? []
+    }
+
+    private var activeConversationTask: DaemonTaskSnapshot? {
+        guard let conversationID = machine.state.selectedConversationID else {
+            return nil
+        }
+        return (machine.state.conversationTasks[conversationID] ?? [])
+            .compactMap { machine.state.snapshots[$0] }
+            .first { !$0.state.isTerminal }
     }
 
     private func statusColor(_ state: DaemonTaskState) -> Color {

@@ -1,6 +1,7 @@
 pub mod agent_run_machine;
 pub mod agent_runtime;
 pub mod computer_use_machine;
+pub mod conversation_machine;
 pub mod daemon_machine;
 pub mod echo_runtime;
 pub mod journal;

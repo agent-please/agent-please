@@ -43,7 +43,48 @@ export type DaemonActivity = {
   isError: boolean;
 };
 
+export type ConversationMessageRole =
+  | 'user'
+  | 'assistant'
+  | 'tool'
+  | 'system';
+
+export type ConversationMessage = {
+  messageId: string;
+  conversationId: string;
+  taskId: string | null;
+  role: ConversationMessageRole;
+  text: string;
+  createdAtMs: number;
+};
+
+export type ConversationSummary = {
+  conversationId: string;
+  title: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  messageCount: number;
+  activeTaskId: string | null;
+};
+
+export type ConversationDetail = {
+  summary: ConversationSummary;
+  messages: ConversationMessage[];
+  tasks: DaemonTaskSnapshot[];
+};
+
 export type DaemonEvent =
+  | { type: 'conversation_created'; conversation: ConversationSummary }
+  | { type: 'conversation_message'; message: ConversationMessage }
+  | { type: 'conversation_list'; conversations: ConversationSummary[] }
+  | { type: 'conversation_snapshot'; conversation: ConversationDetail }
+  | { type: 'conversation_renamed'; conversation: ConversationSummary }
+  | { type: 'conversation_deleted'; conversationId: string }
+  | {
+      type: 'conversation_error';
+      conversationId: string | null;
+      message: string;
+    }
   | { type: 'task_snapshot'; snapshot: DaemonTaskSnapshot }
   | { type: 'task_output'; text: string }
   | { type: 'task_completed'; summary: string }
@@ -84,12 +125,24 @@ export type DaemonEventEnvelope = {
   version: number;
   sequence: number;
   taskId: string | null;
+  conversationId: string | null;
   occurredAtMs: number;
   event: DaemonEvent;
 };
 
 type ControllerCommand =
   | { kind: 'subscribe'; afterSequence: number }
+  | {
+      kind: 'conversation_start';
+      conversationId: string;
+      text: string;
+      title: string | null;
+    }
+  | { kind: 'conversation_send'; conversationId: string; text: string }
+  | { kind: 'conversation_list' }
+  | { kind: 'conversation_load'; conversationId: string }
+  | { kind: 'conversation_rename'; conversationId: string; title: string }
+  | { kind: 'conversation_delete'; conversationId: string }
   | { kind: 'task_start'; goal: string }
   | { kind: 'task_stop' }
   | { kind: 'task_input'; text: string }
@@ -114,6 +167,13 @@ type DevicesMachineContext = {
   controllerId: string;
   controllerName: string;
   devices: DaemonDevice[];
+  conversations: Record<string, ConversationSummary>;
+  conversationOrder: string[];
+  conversationMessages: Record<string, ConversationMessage[]>;
+  conversationTasks: Record<string, string[]>;
+  selectedConversationId: string | null;
+  composer: string;
+  conversationsLoaded: boolean;
   goal: string;
   snapshots: Record<string, DaemonTaskSnapshot>;
   taskOrder: string[];
@@ -148,6 +208,13 @@ export type DevicesMachineEvent =
     }
   | { type: 'signaling.error'; code: string; message: string }
   | { type: 'signaling.pong' }
+  | { type: 'conversation.listRequested' }
+  | { type: 'conversation.loadRequested'; conversationId: string }
+  | { type: 'conversation.selected'; conversationId: string }
+  | { type: 'conversation.newRequested' }
+  | { type: 'composer.changed'; text: string }
+  | { type: 'conversation.sendRequested' }
+  | { type: 'conversation.stopRequested' }
   | { type: 'goal.changed'; goal: string }
   | { type: 'task.startRequested' }
   | { type: 'task.stopRequested' }
@@ -221,10 +288,138 @@ function decodeTaskSnapshot(value: unknown): DaemonTaskSnapshot | null {
   };
 }
 
+function decodeConversationSummary(
+  value: unknown
+): ConversationSummary | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.conversation_id !== 'string' ||
+    typeof value.title !== 'string' ||
+    typeof value.created_at_ms !== 'number' ||
+    typeof value.updated_at_ms !== 'number' ||
+    typeof value.message_count !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    conversationId: value.conversation_id,
+    title: value.title,
+    createdAtMs: value.created_at_ms,
+    updatedAtMs: value.updated_at_ms,
+    messageCount: value.message_count,
+    activeTaskId:
+      typeof value.active_task_id === 'string' ? value.active_task_id : null
+  };
+}
+
+function decodeConversationMessage(
+  value: unknown
+): ConversationMessage | null {
+  if (!isRecord(value)) return null;
+  if (
+    typeof value.message_id !== 'string' ||
+    typeof value.conversation_id !== 'string' ||
+    (value.role !== 'user' &&
+      value.role !== 'assistant' &&
+      value.role !== 'tool' &&
+      value.role !== 'system') ||
+    typeof value.text !== 'string' ||
+    typeof value.created_at_ms !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    messageId: value.message_id,
+    conversationId: value.conversation_id,
+    taskId: typeof value.task_id === 'string' ? value.task_id : null,
+    role: value.role,
+    text: value.text,
+    createdAtMs: value.created_at_ms
+  };
+}
+
+function decodeConversationDetail(
+  value: unknown
+): ConversationDetail | null {
+  if (!isRecord(value)) return null;
+  const summary = decodeConversationSummary(value.summary);
+  if (!summary || !Array.isArray(value.messages)) return null;
+  const messages = value.messages
+    .map(decodeConversationMessage)
+    .filter((message): message is ConversationMessage => message !== null);
+  const tasks = Array.isArray(value.tasks)
+    ? value.tasks
+        .map(decodeTaskSnapshot)
+        .filter((task): task is DaemonTaskSnapshot => task !== null)
+    : [];
+  return { summary, messages, tasks };
+}
+
 function decodeDaemonEvent(value: unknown): DaemonEvent | null {
   if (value === 'task_stopped') return { type: 'task_stopped' };
   if (value === 'pong') return { type: 'pong' };
   if (!isRecord(value)) return null;
+
+  if (isRecord(value.conversation_created)) {
+    const conversation = decodeConversationSummary(
+      value.conversation_created.conversation
+    );
+    if (conversation) {
+      return { type: 'conversation_created', conversation };
+    }
+  }
+  if (isRecord(value.conversation_message)) {
+    const message = decodeConversationMessage(
+      value.conversation_message.message
+    );
+    if (message) return { type: 'conversation_message', message };
+  }
+  if (isRecord(value.conversation_list)) {
+    const conversations = Array.isArray(
+      value.conversation_list.conversations
+    )
+      ? value.conversation_list.conversations
+          .map(decodeConversationSummary)
+          .filter(
+            (summary): summary is ConversationSummary => summary !== null
+          )
+      : [];
+    return { type: 'conversation_list', conversations };
+  }
+  if (isRecord(value.conversation_snapshot)) {
+    const detail = decodeConversationDetail(
+      value.conversation_snapshot.conversation
+    );
+    if (detail) return { type: 'conversation_snapshot', conversation: detail };
+  }
+  if (isRecord(value.conversation_renamed)) {
+    const renamed = decodeConversationSummary(
+      value.conversation_renamed.conversation
+    );
+    if (renamed) {
+      return { type: 'conversation_renamed', conversation: renamed };
+    }
+  }
+  if (isRecord(value.conversation_deleted)) {
+    if (typeof value.conversation_deleted.conversation_id === 'string') {
+      return {
+        type: 'conversation_deleted',
+        conversationId: value.conversation_deleted.conversation_id
+      };
+    }
+  }
+  if (isRecord(value.conversation_error)) {
+    if (typeof value.conversation_error.message === 'string') {
+      return {
+        type: 'conversation_error',
+        conversationId:
+          typeof value.conversation_error.conversation_id === 'string'
+            ? value.conversation_error.conversation_id
+            : null,
+        message: value.conversation_error.message
+      };
+    }
+  }
 
   const snapshot = decodeTaskSnapshot(value.task_snapshot);
   if (snapshot) return { type: 'task_snapshot', snapshot };
@@ -350,6 +545,8 @@ function decodeEventEnvelope(value: unknown): DaemonEventEnvelope | null {
     version: value.version,
     sequence: value.sequence,
     taskId: typeof value.task_id === 'string' ? value.task_id : null,
+    conversationId:
+      typeof value.conversation_id === 'string' ? value.conversation_id : null,
     occurredAtMs: value.occurred_at_ms,
     event
   };
@@ -399,6 +596,44 @@ export function encodeCommand(
     case 'subscribe':
       commandPayload = {
         subscribe: { after_sequence: command.afterSequence }
+      };
+      break;
+    case 'conversation_start':
+      commandPayload = {
+        conversation_start: {
+          conversation_id: command.conversationId,
+          text: command.text,
+          title: command.title
+        }
+      };
+      break;
+    case 'conversation_send':
+      commandPayload = {
+        conversation_send: {
+          conversation_id: command.conversationId,
+          text: command.text
+        }
+      };
+      break;
+    case 'conversation_list':
+      commandPayload = 'conversation_list';
+      break;
+    case 'conversation_load':
+      commandPayload = {
+        conversation_load: { conversation_id: command.conversationId }
+      };
+      break;
+    case 'conversation_rename':
+      commandPayload = {
+        conversation_rename: {
+          conversation_id: command.conversationId,
+          title: command.title
+        }
+      };
+      break;
+    case 'conversation_delete':
+      commandPayload = {
+        conversation_delete: { conversation_id: command.conversationId }
       };
       break;
     case 'task_start':
@@ -454,6 +689,29 @@ function signalingUrl(
     deviceName: controllerName
   }).toString();
   return url.toString();
+}
+
+function isTerminalTask(state: DaemonTaskState): boolean {
+  return state === 'stopped' || state === 'succeeded' || state === 'failed';
+}
+
+function conversationTitle(text: string): string {
+  const title = text.trim();
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title;
+}
+
+function sortedConversationOrder(
+  conversations: Record<string, ConversationSummary>
+): string[] {
+  return Object.values(conversations)
+    .sort(
+      (left, right) =>
+        right.updatedAtMs - left.updatedAtMs ||
+        left.title.localeCompare(right.title, undefined, {
+          sensitivity: 'base'
+        })
+    )
+    .map((conversation) => conversation.conversationId);
 }
 
 function appendActivity(
@@ -550,15 +808,210 @@ export const devicesMachine = setup({
       const base = { lastSequence };
 
       switch (envelope.event.type) {
+        case 'conversation_created': {
+          const summary = envelope.event.conversation;
+          const conversationId = summary.conversationId;
+          const conversations = {
+            ...context.conversations,
+            [conversationId]: summary
+          };
+          return {
+            ...base,
+            conversations,
+            conversationOrder: sortedConversationOrder(conversations),
+            conversationsLoaded: true,
+            conversationMessages: {
+              ...context.conversationMessages,
+              [conversationId]:
+                context.conversationMessages[conversationId] ?? []
+            },
+            conversationTasks: {
+              ...context.conversationTasks,
+              [conversationId]: context.conversationTasks[conversationId] ?? []
+            },
+            selectedConversationId:
+              context.selectedConversationId ?? conversationId
+          };
+        }
+        case 'conversation_message': {
+          const message = envelope.event.message;
+          const conversationId = message.conversationId;
+          const existingMessages =
+            context.conversationMessages[conversationId] ?? [];
+          if (
+            existingMessages.some(
+              (existing) => existing.messageId === message.messageId
+            )
+          ) {
+            return base;
+          }
+          const messages = [...existingMessages, message];
+          const existingSummary = context.conversations[conversationId];
+          const summary: ConversationSummary = {
+            conversationId,
+            title:
+              existingSummary?.title ??
+              (message.role === 'user'
+                ? conversationTitle(message.text)
+                : 'Conversation'),
+            createdAtMs:
+              existingSummary?.createdAtMs ?? message.createdAtMs,
+            updatedAtMs: Math.max(
+              existingSummary?.updatedAtMs ?? 0,
+              message.createdAtMs
+            ),
+            messageCount: messages.length,
+            activeTaskId:
+              existingSummary?.activeTaskId ??
+              (message.role === 'user' ? message.taskId : null)
+          };
+          const conversations = {
+            ...context.conversations,
+            [conversationId]: summary
+          };
+          return {
+            ...base,
+            conversations,
+            conversationOrder: sortedConversationOrder(conversations),
+            conversationsLoaded: true,
+            conversationMessages: {
+              ...context.conversationMessages,
+              [conversationId]: messages
+            }
+          };
+        }
+        case 'conversation_list': {
+          const conversations = { ...context.conversations };
+          for (const summary of envelope.event.conversations) {
+            conversations[summary.conversationId] = summary;
+          }
+          return {
+            ...base,
+            conversations,
+            conversationOrder: sortedConversationOrder(conversations),
+            conversationsLoaded: true,
+            selectedConversationId:
+              context.selectedConversationId ??
+              envelope.event.conversations[0]?.conversationId ??
+              null
+          };
+        }
+        case 'conversation_snapshot': {
+          const detail = envelope.event.conversation;
+          const conversationId = detail.summary.conversationId;
+          const conversations = {
+            ...context.conversations,
+            [conversationId]: detail.summary
+          };
+          const snapshots = { ...context.snapshots };
+          for (const task of detail.tasks) {
+            snapshots[task.taskId] = task;
+          }
+          return {
+            ...base,
+            conversations,
+            conversationOrder: sortedConversationOrder(conversations),
+            conversationsLoaded: true,
+            conversationMessages: {
+              ...context.conversationMessages,
+              [conversationId]: detail.messages
+            },
+            conversationTasks: {
+              ...context.conversationTasks,
+              [conversationId]: detail.tasks.map((task) => task.taskId)
+            },
+            snapshots,
+            selectedConversationId:
+              context.selectedConversationId ?? conversationId
+          };
+        }
+        case 'conversation_renamed': {
+          const summary = envelope.event.conversation;
+          const conversations = {
+            ...context.conversations,
+            [summary.conversationId]: summary
+          };
+          return {
+            ...base,
+            conversations,
+            conversationOrder: sortedConversationOrder(conversations),
+            conversationsLoaded: true
+          };
+        }
+        case 'conversation_deleted': {
+          const conversationId = envelope.event.conversationId;
+          const conversations = { ...context.conversations };
+          const conversationMessages = { ...context.conversationMessages };
+          const conversationTasks = { ...context.conversationTasks };
+          delete conversations[conversationId];
+          delete conversationMessages[conversationId];
+          delete conversationTasks[conversationId];
+          return {
+            ...base,
+            conversations,
+            conversationMessages,
+            conversationTasks,
+            conversationOrder: sortedConversationOrder(conversations),
+            conversationsLoaded: true,
+            selectedConversationId:
+              context.selectedConversationId === conversationId
+                ? null
+                : context.selectedConversationId
+          };
+        }
+        case 'conversation_error': {
+          const failedConversationId = envelope.event.conversationId;
+          return {
+            ...base,
+            errorMessage: envelope.event.message,
+            selectedConversationId:
+              failedConversationId &&
+              context.selectedConversationId === failedConversationId &&
+              !context.conversations[failedConversationId]
+                ? null
+                : context.selectedConversationId
+          };
+        }
         case 'task_snapshot': {
           const snapshot = envelope.event.snapshot;
           const isKnown = context.snapshots[snapshot.taskId] !== undefined;
+          const conversationId = envelope.conversationId;
+          const conversationTasks = conversationId
+            ? {
+                ...context.conversationTasks,
+                [conversationId]: [
+                  ...(context.conversationTasks[conversationId] ?? []).filter(
+                    (taskId) => taskId !== snapshot.taskId
+                  ),
+                  snapshot.taskId
+                ]
+              }
+            : context.conversationTasks;
+          const existingSummary = conversationId
+            ? context.conversations[conversationId]
+            : undefined;
+          const conversations =
+            conversationId && existingSummary
+              ? {
+                  ...context.conversations,
+                  [conversationId]: {
+                    ...existingSummary,
+                    activeTaskId: isTerminalTask(snapshot.state)
+                      ? existingSummary.activeTaskId === snapshot.taskId
+                        ? null
+                        : existingSummary.activeTaskId
+                      : snapshot.taskId
+                  }
+                }
+              : context.conversations;
           return {
             ...base,
+            conversations,
             snapshots: {
               ...context.snapshots,
               [snapshot.taskId]: snapshot
             },
+            conversationTasks,
             taskOrder: isKnown
               ? context.taskOrder
               : [...context.taskOrder, snapshot.taskId],
@@ -685,6 +1138,125 @@ export const devicesMachine = setup({
           return base;
       }
     }),
+    requestConversationList: enqueueActions(({ context, enqueue }) => {
+      if (!context.deviceId) return;
+      enqueue.sendTo('signaling', {
+        type: 'send',
+        payload: encodeCommand(
+          context.deviceId,
+          { kind: 'conversation_list' },
+          null
+        )
+      });
+    }),
+    loadFirstConversation: enqueueActions(({ context, enqueue, event }) => {
+      if (
+        event.type !== 'agent.event.received' ||
+        event.envelope.event.type !== 'conversation_list' ||
+        !context.deviceId
+      ) {
+        return;
+      }
+      const first = event.envelope.event.conversations[0];
+      if (
+        !first ||
+        (context.selectedConversationId !== null &&
+          context.selectedConversationId !== first.conversationId)
+      ) {
+        return;
+      }
+      enqueue.sendTo('signaling', {
+        type: 'send',
+        payload: encodeCommand(
+          context.deviceId,
+          {
+            kind: 'conversation_load',
+            conversationId: first.conversationId
+          },
+          null
+        )
+      });
+    }),
+    selectConversation: enqueueActions(({ context, enqueue, event }) => {
+      if (
+        (event.type !== 'conversation.selected' &&
+          event.type !== 'conversation.loadRequested') ||
+        !context.deviceId
+      ) {
+        return;
+      }
+      enqueue.assign({ selectedConversationId: event.conversationId });
+      enqueue.sendTo('signaling', {
+        type: 'send',
+        payload: encodeCommand(
+          context.deviceId,
+          {
+            kind: 'conversation_load',
+            conversationId: event.conversationId
+          },
+          null
+        )
+      });
+    }),
+    startNewConversation: enqueueActions(({ enqueue }) => {
+      enqueue.assign({
+        selectedConversationId: null,
+        composer: ''
+      });
+    }),
+    updateComposer: enqueueActions(({ enqueue, event }) => {
+      if (event.type !== 'composer.changed') return;
+      enqueue.assign({ composer: event.text });
+    }),
+    sendConversationMessage: enqueueActions(({ context, enqueue }) => {
+      const text = context.composer.trim();
+      if (!context.deviceId || text.length === 0) return;
+      const conversationId =
+        context.selectedConversationId ?? crypto.randomUUID();
+      const taskId = crypto.randomUUID();
+      const isNewConversation = context.selectedConversationId === null;
+      enqueue.assign({
+        composer: '',
+        selectedConversationId: conversationId
+      });
+      enqueue.sendTo('signaling', {
+        type: 'send',
+        payload: encodeCommand(
+          context.deviceId,
+          isNewConversation
+            ? {
+                kind: 'conversation_start',
+                conversationId,
+                text,
+                title: null
+              }
+            : {
+                kind: 'conversation_send',
+                conversationId,
+                text
+              },
+          taskId
+        )
+      });
+    }),
+    stopConversationTask: enqueueActions(({ context, enqueue }) => {
+      if (!context.deviceId || !context.selectedConversationId) return;
+      const taskIds =
+        context.conversationTasks[context.selectedConversationId] ?? [];
+      const activeTaskId = taskIds.find((taskId) => {
+        const snapshot = context.snapshots[taskId];
+        return snapshot && !isTerminalTask(snapshot.state);
+      });
+      if (!activeTaskId) return;
+      enqueue.sendTo('signaling', {
+        type: 'send',
+        payload: encodeCommand(
+          context.deviceId,
+          { kind: 'task_stop' },
+          activeTaskId
+        )
+      });
+    }),
     sendSubscribe: enqueueActions(({ context, enqueue }) => {
       if (!context.deviceId) return;
       enqueue.sendTo('signaling', {
@@ -788,6 +1360,13 @@ export const devicesMachine = setup({
     controllerId: input.controllerId ?? crypto.randomUUID(),
     controllerName: input.controllerName ?? 'Web browser',
     devices: [],
+    conversations: {},
+    conversationOrder: [],
+    conversationMessages: {},
+    conversationTasks: {},
+    selectedConversationId: null,
+    composer: '',
+    conversationsLoaded: false,
     goal: '',
     snapshots: {},
     taskOrder: [],
@@ -866,6 +1445,7 @@ export const devicesMachine = setup({
               initial: 'subscribing',
               entry: [
                 'sendSubscribe',
+                'requestConversationList',
                 raise({ type: 'session.ping' }, { delay: 20_000 })
               ],
               on: {
@@ -874,6 +1454,27 @@ export const devicesMachine = setup({
                     'sendPing',
                     raise({ type: 'session.ping' }, { delay: 20_000 })
                   ]
+                },
+                'conversation.listRequested': {
+                  actions: 'requestConversationList'
+                },
+                'conversation.loadRequested': {
+                  actions: 'selectConversation'
+                },
+                'conversation.selected': {
+                  actions: 'selectConversation'
+                },
+                'conversation.newRequested': {
+                  actions: 'startNewConversation'
+                },
+                'composer.changed': {
+                  actions: 'updateComposer'
+                },
+                'conversation.sendRequested': {
+                  actions: 'sendConversationMessage'
+                },
+                'conversation.stopRequested': {
+                  actions: 'stopConversationTask'
                 },
                 'goal.changed': {
                   actions: assign({
@@ -905,7 +1506,7 @@ export const devicesMachine = setup({
                       guard: ({ context, event }) =>
                         event.from.id === context.deviceId,
                       target: 'active',
-                      actions: 'applyAgentEvent'
+                      actions: ['applyAgentEvent', 'loadFirstConversation']
                     },
                     'signaling.error': {
                       target: '#devices.failed',
@@ -918,7 +1519,7 @@ export const devicesMachine = setup({
                     'agent.event.received': {
                       guard: ({ context, event }) =>
                         event.from.id === context.deviceId,
-                      actions: 'applyAgentEvent'
+                      actions: ['applyAgentEvent', 'loadFirstConversation']
                     },
                     'signaling.error': {
                       target: '#devices.failed',

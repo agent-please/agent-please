@@ -61,7 +61,8 @@ function taskSnapshot(
 function agentEvent(
   sequence: number,
   event: DaemonEventEnvelope['event'],
-  taskId: string | null = null
+  taskId: string | null = null,
+  conversationId: string | null = null
 ): DevicesMachineEvent {
   return {
     type: 'agent.event.received',
@@ -75,6 +76,7 @@ function agentEvent(
       version: 1,
       sequence,
       taskId,
+      conversationId,
       occurredAtMs: sequence * 1000,
       event
     }
@@ -232,6 +234,7 @@ describe('DevicesMachine', () => {
         version: 1,
         sequence: 9,
         taskId: 'other-task',
+        conversationId: null,
         occurredAtMs: 9000,
         event: {
           type: 'task_snapshot',
@@ -273,6 +276,7 @@ describe('DevicesMachine', () => {
         version: 1,
         sequence: 7,
         taskId: 'task-1',
+        conversationId: null,
         occurredAtMs: 1234,
         event: { type: 'task_output', text: 'Hello from the daemon.' }
       }
@@ -488,5 +492,212 @@ describe('DevicesMachine', () => {
     actor.send({ type: 'update.dismissed' });
     expect(actor.getSnapshot().context.availableUpdate).toBeNull();
     expect(actor.getSnapshot().context.updateStatus).toBe('idle');
+  });
+
+  test('decodes remote conversation events from the daemon wire contract', () => {
+    const from = {
+      id: 'mac-1',
+      role: 'desktop',
+      name: 'Studio Mac',
+      hostname: 'studio-mac.local'
+    };
+    const created = decodeServerFrame({
+      type: 'agent.event',
+      from,
+      payload: {
+        version: 1,
+        sequence: 50,
+        task_id: null,
+        conversation_id: 'conversation-1',
+        occurred_at_ms: 5000,
+        event: {
+          conversation_created: {
+            conversation: {
+              conversation_id: 'conversation-1',
+              title: 'Check the deployment',
+              created_at_ms: 4000,
+              updated_at_ms: 5000,
+              message_count: 0,
+              active_task_id: null
+            }
+          }
+        }
+      }
+    });
+    expect(created).toMatchObject({
+      type: 'agent.event.received',
+      envelope: {
+        conversationId: 'conversation-1',
+        event: {
+          type: 'conversation_created',
+          conversation: {
+            conversationId: 'conversation-1',
+            title: 'Check the deployment'
+          }
+        }
+      }
+    });
+
+    const message = decodeServerFrame({
+      type: 'agent.event',
+      from,
+      payload: {
+        version: 1,
+        sequence: 51,
+        task_id: 'task-1',
+        conversation_id: 'conversation-1',
+        occurred_at_ms: 5100,
+        event: {
+          conversation_message: {
+            message: {
+              message_id: 'message-1',
+              conversation_id: 'conversation-1',
+              task_id: 'task-1',
+              role: 'assistant',
+              text: 'The deployment is healthy.',
+              created_at_ms: 5100
+            }
+          }
+        }
+      }
+    });
+    expect(message).toMatchObject({
+      type: 'agent.event.received',
+      envelope: {
+        event: {
+          type: 'conversation_message',
+          message: {
+            messageId: 'message-1',
+            role: 'assistant',
+            text: 'The deployment is healthy.'
+          }
+        }
+      }
+    });
+  });
+
+  test('lists conversations, continues the selected conversation, and starts a new one', async () => {
+    const { actor, sentSignals } = createDevicesActor({ deviceId: 'mac-1' });
+    actor.send({ type: 'start' });
+    actor.send({ type: 'socket.opened' });
+    await waitFor(actor, (snapshot) =>
+      snapshot.matches({ active: { ready: { remote: 'subscribing' } } })
+    );
+
+    const listRequest = JSON.parse(sentSignals[1]?.payload ?? '{}');
+    expect(listRequest).toMatchObject({
+      payload: { command: 'conversation_list' }
+    });
+
+    actor.send(
+      agentEvent(60, {
+        type: 'conversation_list',
+        conversations: [
+          {
+            conversationId: 'conversation-1',
+            title: 'Check the deployment',
+            createdAtMs: 1000,
+            updatedAtMs: 2000,
+            messageCount: 2,
+            activeTaskId: null
+          }
+        ]
+      })
+    );
+    await waitFor(actor, (snapshot) =>
+      snapshot.matches({ active: { ready: { remote: 'active' } } })
+    );
+    expect(actor.getSnapshot().context.selectedConversationId).toBe(
+      'conversation-1'
+    );
+    expect(actor.getSnapshot().context.conversationsLoaded).toBe(true);
+    const loadFrame = JSON.parse(sentSignals.at(-1)?.payload ?? '{}');
+    expect(loadFrame).toMatchObject({
+      payload: {
+        command: {
+          conversation_load: { conversation_id: 'conversation-1' }
+        }
+      }
+    });
+
+    actor.send({
+      type: 'composer.changed',
+      text: '  What changed?  '
+    });
+    actor.send({ type: 'conversation.sendRequested' });
+    const sendFrame = JSON.parse(sentSignals.at(-1)?.payload ?? '{}');
+    expect(sendFrame).toMatchObject({
+      payload: {
+        command: {
+          conversation_send: {
+            conversation_id: 'conversation-1',
+            text: 'What changed?'
+          }
+        }
+      }
+    });
+    expect(actor.getSnapshot().context.composer).toBe('');
+
+    actor.send({ type: 'conversation.newRequested' });
+    actor.send({
+      type: 'composer.changed',
+      text: 'Plan the release'
+    });
+    actor.send({ type: 'conversation.sendRequested' });
+    const startFrame = JSON.parse(sentSignals.at(-1)?.payload ?? '{}');
+    expect(startFrame).toMatchObject({
+      payload: {
+        command: {
+          conversation_start: {
+            text: 'Plan the release',
+            title: null
+          }
+        }
+      }
+    });
+    const conversationId =
+      startFrame.payload.command.conversation_start.conversation_id;
+    expect(conversationId).toEqual(expect.any(String));
+    expect(startFrame.payload.task_id).toEqual(expect.any(String));
+
+    actor.send(
+      agentEvent(
+        61,
+        {
+          type: 'conversation_created',
+          conversation: {
+            conversationId,
+            title: 'Plan the release',
+            createdAtMs: 3000,
+            updatedAtMs: 3000,
+            messageCount: 0,
+            activeTaskId: startFrame.payload.task_id
+          }
+        },
+        null,
+        conversationId
+      )
+    );
+    actor.send(
+      agentEvent(
+        62,
+        {
+          type: 'conversation_message',
+          message: {
+            messageId: 'message-1',
+            conversationId,
+            taskId: startFrame.payload.task_id,
+            role: 'user',
+            text: 'Plan the release',
+            createdAtMs: 3000
+          }
+        },
+        startFrame.payload.task_id,
+        conversationId
+      )
+    );
+    expect(
+      actor.getSnapshot().context.conversationMessages[conversationId]
+    ).toHaveLength(1);
   });
 });

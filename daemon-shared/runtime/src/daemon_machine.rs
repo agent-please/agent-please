@@ -12,6 +12,10 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use crate::agent_runtime::{
     AgentRuntime, RuntimeEvent, RuntimeEventSink, RuntimeRequest, RuntimeSession,
 };
+use crate::conversation_machine::{
+    ConversationEffect, ConversationMachine, ConversationRegistry, ConversationRuntimeInput,
+    ConversationSendInput, ConversationStartInput,
+};
 use crate::journal::SqliteTaskJournal;
 use crate::status::DaemonStatusTracker;
 use crate::task_machine::{TaskEffect, TaskEvent, TaskMachine};
@@ -40,6 +44,12 @@ impl From<crate::journal::JournalError> for DaemonError {
     }
 }
 
+impl From<String> for DaemonError {
+    fn from(message: String) -> Self {
+        Self { message }
+    }
+}
+
 impl From<agent_please_daemon_transport::RelayError> for DaemonError {
     fn from(error: agent_please_daemon_transport::RelayError) -> Self {
         Self {
@@ -61,21 +71,33 @@ enum DaemonEventInput {
     Command {
         envelope: CommandEnvelope,
         generated_task_id: TaskId,
+        generated_message_id: String,
+        now_ms: i64,
     },
     Runtime {
         task_id: TaskId,
         event: RuntimeEvent,
+        generated_message_id: String,
+        now_ms: i64,
     },
 }
 
 enum DaemonEffect {
     Persist(Option<TaskId>, DaemonEvent),
+    PersistConversation {
+        task_id: Option<TaskId>,
+        conversation_id: agent_please_daemon_protocol::ConversationId,
+        event: DaemonEvent,
+    },
+    Respond(DaemonEvent),
     Restore(TaskSnapshot),
     Replay(u64),
     Start(RuntimeRequest),
     Stop(TaskId),
     StopAll,
-    InstallUpdate { tag: String },
+    InstallUpdate {
+        tag: String,
+    },
     Release(TaskId),
 }
 
@@ -123,6 +145,13 @@ impl DaemonCore {
         let (ready, readiness) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
             let mut snapshots: HashMap<TaskId, TaskSnapshot> = HashMap::new();
+            let mut conversations = match journal.events_after(0, u32::MAX) {
+                Ok(events) => ConversationRegistry::from_events(&events),
+                Err(error) => {
+                    let _ = ready.send(Err(DaemonError::from(error)));
+                    return;
+                }
+            };
             let mut sessions = HashMap::<TaskId, RuntimeSession>::new();
             let mut recovered = match journal.snapshots() {
                 Ok(snapshots) => snapshots.into_iter(),
@@ -164,12 +193,19 @@ impl DaemonCore {
                                 DaemonEventInput::Command {
                                     envelope,
                                     generated_task_id: TaskId::new(),
+                                    generated_message_id: uuid::Uuid::new_v4().to_string(),
+                                    now_ms: jiff::Timestamp::now().as_millisecond(),
                                 },
                                 Some(reply),
                                 None,
                             ),
                             Some(DaemonMessage::Runtime(task_id, event, acknowledgment)) => (
-                                DaemonEventInput::Runtime { task_id, event },
+                                DaemonEventInput::Runtime {
+                                    task_id,
+                                    event,
+                                    generated_message_id: uuid::Uuid::new_v4().to_string(),
+                                    now_ms: jiff::Timestamp::now().as_millisecond(),
+                                },
                                 None,
                                 acknowledgment,
                             ),
@@ -191,10 +227,18 @@ impl DaemonCore {
                         return Ok(Vec::new());
                     }
                     let mut response = Vec::new();
-                    for effect in DaemonMachine::transition(&snapshots, input)? {
+                    for effect in DaemonMachine::transition(&snapshots, &conversations, input)? {
                         match effect {
                             DaemonEffect::Persist(task_id, event) => {
-                                let envelope = journal.append(task_id, event)?;
+                                let conversation_id = task_id.and_then(|task_id| {
+                                    conversations.conversation_for_task(task_id)
+                                });
+                                let envelope = journal.append_in_conversation(
+                                    task_id,
+                                    conversation_id,
+                                    event,
+                                )?;
+                                conversations.apply(&envelope);
                                 match &envelope.event {
                                     DaemonEvent::TaskSnapshot(snapshot) => {
                                         snapshots.insert(snapshot.task_id, snapshot.clone());
@@ -203,6 +247,25 @@ impl DaemonCore {
                                     _ => {}
                                 }
                                 let _ = published_events.send(envelope);
+                            }
+                            DaemonEffect::PersistConversation {
+                                task_id,
+                                conversation_id,
+                                event,
+                            } => {
+                                let envelope = journal.append_in_conversation(
+                                    task_id,
+                                    Some(conversation_id),
+                                    event,
+                                )?;
+                                conversations.apply(&envelope);
+                                if let DaemonEvent::TaskSnapshot(snapshot) = &envelope.event {
+                                    snapshots.insert(snapshot.task_id, snapshot.clone());
+                                }
+                                let _ = published_events.send(envelope);
+                            }
+                            DaemonEffect::Respond(event) => {
+                                response.push(EventEnvelope::new(0, None, event));
                             }
                             DaemonEffect::Restore(snapshot) => {
                                 snapshots.insert(snapshot.task_id, snapshot);
@@ -353,6 +416,7 @@ struct DaemonMachine;
 impl DaemonMachine {
     fn transition(
         snapshots: &HashMap<TaskId, TaskSnapshot>,
+        conversations: &ConversationRegistry,
         input: DaemonEventInput,
     ) -> Result<Vec<DaemonEffect>, DaemonError> {
         let effects = match input {
@@ -381,6 +445,8 @@ impl DaemonMachine {
             DaemonEventInput::Command {
                 envelope,
                 generated_task_id,
+                generated_message_id,
+                now_ms,
             } => match envelope.command {
                 ControllerCommand::Subscribe { after_sequence } => {
                     vec![DaemonEffect::Replay(after_sequence.unwrap_or(0))]
@@ -407,6 +473,67 @@ impl DaemonMachine {
                     ]
                 }
                 ControllerCommand::Ping => vec![DaemonEffect::Persist(None, DaemonEvent::Pong)],
+                ControllerCommand::ConversationStart {
+                    conversation_id,
+                    text,
+                    title,
+                } => conversation_result_effects(
+                    ConversationMachine::start(ConversationStartInput {
+                        registry: conversations,
+                        snapshots,
+                        conversation_id,
+                        task_id: envelope.task_id.unwrap_or(generated_task_id),
+                        text,
+                        title,
+                        message_id: generated_message_id,
+                        now_ms,
+                    }),
+                    Some(conversation_id),
+                ),
+                ControllerCommand::ConversationSend {
+                    conversation_id,
+                    text,
+                } => conversation_result_effects(
+                    ConversationMachine::send(ConversationSendInput {
+                        registry: conversations,
+                        snapshots,
+                        conversation_id,
+                        task_id: envelope.task_id.unwrap_or(generated_task_id),
+                        text,
+                        message_id: generated_message_id,
+                        now_ms,
+                    }),
+                    Some(conversation_id),
+                ),
+                ControllerCommand::ConversationList => {
+                    map_conversation_effects(ConversationMachine::list(conversations, snapshots))
+                }
+                ControllerCommand::ConversationLoad { conversation_id } => {
+                    map_conversation_effects(ConversationMachine::load(
+                        conversations,
+                        snapshots,
+                        conversation_id,
+                    ))
+                }
+                ControllerCommand::ConversationRename {
+                    conversation_id,
+                    title,
+                } => conversation_result_effects(
+                    ConversationMachine::rename(
+                        conversations,
+                        snapshots,
+                        conversation_id,
+                        title,
+                        now_ms,
+                    ),
+                    Some(conversation_id),
+                ),
+                ControllerCommand::ConversationDelete { conversation_id } => {
+                    conversation_result_effects(
+                        ConversationMachine::delete(conversations, snapshots, conversation_id),
+                        Some(conversation_id),
+                    )
+                }
                 ControllerCommand::TaskStart { goal } => {
                     let goal = goal.trim();
                     if goal.is_empty() {
@@ -471,7 +598,20 @@ impl DaemonMachine {
                     });
                 }
             },
-            DaemonEventInput::Runtime { task_id, event } => {
+            DaemonEventInput::Runtime {
+                task_id,
+                event,
+                generated_message_id,
+                now_ms,
+            } => {
+                let conversation_effect =
+                    ConversationMachine::runtime_event(ConversationRuntimeInput {
+                        registry: conversations,
+                        task_id,
+                        event: &event,
+                        message_id: generated_message_id,
+                        now_ms,
+                    });
                 let Some(snapshot) = snapshots
                     .get(&task_id)
                     .filter(|snapshot| !snapshot.is_terminal())
@@ -506,10 +646,12 @@ impl DaemonMachine {
                     ),
                     RuntimeEvent::Stopped => (TaskEvent::RuntimeStopped, None),
                     RuntimeEvent::Output { text } => {
-                        return Ok(vec![DaemonEffect::Persist(
+                        let mut effects = vec![DaemonEffect::Persist(
                             Some(task_id),
                             DaemonEvent::TaskOutput { text },
-                        )]);
+                        )];
+                        effects.extend(map_conversation_effects(conversation_effect));
+                        return Ok(effects);
                     }
                     RuntimeEvent::ToolStarted {
                         call_id,
@@ -546,7 +688,7 @@ impl DaemonMachine {
                 if &next == snapshot {
                     return Ok(Vec::new());
                 }
-                let mut effects = Vec::new();
+                let mut effects = map_conversation_effects(conversation_effect);
                 if let Some(publication) = publication {
                     effects.push(DaemonEffect::Persist(Some(task_id), publication));
                 }
@@ -562,6 +704,42 @@ impl DaemonMachine {
         };
         Ok(effects)
     }
+}
+
+fn conversation_result_effects(
+    result: Result<Vec<ConversationEffect>, String>,
+    conversation_id: Option<agent_please_daemon_protocol::ConversationId>,
+) -> Vec<DaemonEffect> {
+    match result {
+        Ok(effects) => map_conversation_effects(effects),
+        Err(message) => vec![DaemonEffect::Respond(DaemonEvent::ConversationError {
+            conversation_id,
+            message,
+        })],
+    }
+}
+
+fn map_conversation_effects(
+    effects: impl IntoIterator<Item = ConversationEffect>,
+) -> Vec<DaemonEffect> {
+    effects
+        .into_iter()
+        .map(|effect| match effect {
+            ConversationEffect::Persist {
+                task_id,
+                conversation_id,
+                event,
+            } => DaemonEffect::PersistConversation {
+                task_id,
+                conversation_id,
+                event,
+            },
+            ConversationEffect::StartRuntime { task_id, goal } => {
+                DaemonEffect::Start(RuntimeRequest { task_id, goal })
+            }
+            ConversationEffect::Respond(event) => DaemonEffect::Respond(event),
+        })
+        .collect()
 }
 
 pub struct DaemonNodeConfiguration {
@@ -674,6 +852,137 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.state, TaskState::Failed);
         assert!(snapshot.is_terminal());
+    }
+
+    #[tokio::test]
+    async fn conversations_support_follow_up_turns_and_replay() {
+        let core = DaemonCore::new(
+            Arc::new(crate::EchoAgentRuntime),
+            SqliteTaskJournal::in_memory().unwrap(),
+        )
+        .await
+        .unwrap();
+        let mut events = core.subscribe();
+        let conversation_id = agent_please_daemon_protocol::ConversationId::new();
+        let first_task_id = TaskId::new();
+
+        core.handle_command(CommandEnvelope::new(
+            ControllerCommand::ConversationStart {
+                conversation_id,
+                text: "Check the deployment".to_string(),
+                title: None,
+            },
+            Some(first_task_id),
+        ))
+        .await
+        .unwrap();
+        wait_for_task(&mut events, first_task_id).await;
+
+        let second_task_id = TaskId::new();
+        core.handle_command(CommandEnvelope::new(
+            ControllerCommand::ConversationSend {
+                conversation_id,
+                text: "What changed?".to_string(),
+            },
+            Some(second_task_id),
+        ))
+        .await
+        .unwrap();
+        wait_for_task(&mut events, second_task_id).await;
+
+        let replay = core
+            .handle_command(CommandEnvelope::new(
+                ControllerCommand::Subscribe {
+                    after_sequence: Some(0),
+                },
+                None,
+            ))
+            .await
+            .unwrap();
+        let messages = replay
+            .iter()
+            .filter_map(|envelope| match &envelope.event {
+                DaemonEvent::ConversationMessage { message } => Some(message),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            messages
+                .iter()
+                .map(|message| (message.role, message.text.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    agent_please_daemon_protocol::ConversationMessageRole::User,
+                    "Check the deployment"
+                ),
+                (
+                    agent_please_daemon_protocol::ConversationMessageRole::Assistant,
+                    "Echo: Check the deployment"
+                ),
+                (
+                    agent_please_daemon_protocol::ConversationMessageRole::User,
+                    "What changed?"
+                ),
+                (
+                    agent_please_daemon_protocol::ConversationMessageRole::Assistant,
+                    "Echo: What changed?"
+                ),
+            ]
+        );
+
+        let list = core
+            .handle_command(CommandEnvelope::new(
+                ControllerCommand::ConversationList,
+                None,
+            ))
+            .await
+            .unwrap();
+        let summary = list
+            .iter()
+            .find_map(|envelope| match &envelope.event {
+                DaemonEvent::ConversationList { conversations } => conversations.first(),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(summary.conversation_id, conversation_id);
+        assert_eq!(summary.message_count, 4);
+        assert_eq!(summary.active_task_id, None);
+
+        let loaded = core
+            .handle_command(CommandEnvelope::new(
+                ControllerCommand::ConversationLoad { conversation_id },
+                None,
+            ))
+            .await
+            .unwrap();
+        let detail = loaded
+            .iter()
+            .find_map(|envelope| match &envelope.event {
+                DaemonEvent::ConversationSnapshot { conversation } => Some(conversation),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(detail.messages.len(), 4);
+        assert_eq!(detail.tasks.len(), 2);
+    }
+
+    async fn wait_for_task(events: &mut broadcast::Receiver<EventEnvelope>, task_id: TaskId) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while let Ok(envelope) = events.recv().await {
+                if envelope.task_id == Some(task_id)
+                    && matches!(
+                        &envelope.event,
+                        DaemonEvent::TaskSnapshot(snapshot)
+                            if snapshot.state == TaskState::Succeeded
+                    )
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

@@ -490,12 +490,12 @@ export const capabilities: Capability[] = [
     shortTitle: 'Long-running daemon',
     title: 'Leave work running on your own machine',
     summary:
-      'Agent Please Daemon is a separate, optional install for headless servers and long-running desktop work. It keeps an authenticated task running while you are away or disconnected.',
+      'Agent Please Daemon is a separate, optional install for headless servers and long-running desktop work. It keeps authenticated conversations and their task runs going while you are away or disconnected.',
     metaDescription:
-      'Install Agent Please Daemon on macOS, Linux, or Windows for long-running tasks with per-user service registration, durable task journals, and remote control from your signed-in browser, iPhone, or Android device.',
+      'Install Agent Please Daemon on macOS, Linux, or Windows for long-running conversations with per-user service registration, durable transcripts and task journals, and remote control from your signed-in browser, iPhone, or Android device.',
     status: 'preview',
     art: 'fixingServer',
-    updatedAt: '2026-12-31',
+    updatedAt: '2027-01-02',
     highlights: [
       {
         title: 'Independent of the Store apps',
@@ -510,13 +510,13 @@ export const capabilities: Capability[] = [
       {
         title: 'Durable and resumable',
         description:
-          'Tasks are journaled locally, reconnect after network changes, and can be resumed from the web, iOS, or Android Devices surface using the last event cursor.'
+          'Conversations and their task runs are journaled locally, reconnect after network changes, and can be resumed from the web, iOS, or Android Devices surface using the last event cursor. Follow-up turns append to the same transcript.'
       }
     ],
     sections: [
       {
         title: 'Built for unattended work',
-        body: 'The daemon owns the agent runtime and keeps tasks running when a controller disconnects. It is intended for headless servers or a desktop session you leave signed in; it is not a background service hidden inside the Store app.'
+        body: 'The daemon owns the agent runtime and keeps conversations and their task runs going when a controller disconnects. It is intended for headless servers or a desktop session you leave signed in; it is not a background service hidden inside the Store app.'
       },
       {
         title: 'Install only on machines you trust',

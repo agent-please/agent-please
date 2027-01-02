@@ -58,11 +58,15 @@ The home screen shows the most recent conversations, `/conversations` lists rece
 `/devices` and `/devices/[deviceId]` are the browser remote-control surface for
 online daemons. The route files own their page UI. `_components/DevicesMachine.ts`
 owns both the device list and the selected-device lifecycle: the signaling
-WebSocket, presence, journal subscription, task snapshots, activity, task
-start/stop, reconnect, and ping cadence. The machine starts only after the
-browser mounts so SSR never opens a socket. It filters presence to `desktop`
-roles and sends targeted `agent.command` frames over the same protocol as the
-mobile apps; the web client does not use the legacy direct-WebRTC transport.
+WebSocket, presence, journal subscription, daemon-backed conversation
+list/detail, follow-up turns, task snapshots, activity, reconnect, and ping
+cadence. A conversation is a durable transcript containing multiple task runs;
+the selected device stores it and resumes it after reconnect. The machine starts
+only after the browser mounts so SSR never opens a socket. It filters presence to
+`desktop` roles and sends targeted `agent.command` frames over the same protocol
+as the mobile apps; the web client does not use the legacy direct-WebRTC
+transport. Daemons that only support the legacy task protocol continue to show
+the task UI.
 Presence includes the daemon's display name and hostname. The list shows a
 custom name as the primary label with the hostname beneath it; without a custom
 name, the hostname is the primary label. The selected-device route shows the

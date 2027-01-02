@@ -52,6 +52,30 @@ impl Default for TaskId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ConversationId(Uuid);
+
+impl ConversationId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    pub fn from_uuid(value: Uuid) -> Self {
+        Self(value)
+    }
+
+    pub fn as_uuid(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl Default for ConversationId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskState {
@@ -96,15 +120,82 @@ impl TaskSnapshot {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationMessageRole {
+    User,
+    Assistant,
+    Tool,
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationMessage {
+    pub message_id: String,
+    pub conversation_id: ConversationId,
+    pub task_id: Option<TaskId>,
+    pub role: ConversationMessageRole,
+    pub text: String,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationSummary {
+    pub conversation_id: ConversationId,
+    pub title: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub message_count: u32,
+    pub active_task_id: Option<TaskId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationDetail {
+    pub summary: ConversationSummary,
+    pub messages: Vec<ConversationMessage>,
+    pub tasks: Vec<TaskSnapshot>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControllerCommand {
-    Subscribe { after_sequence: Option<u64> },
-    TaskStart { goal: String },
+    Subscribe {
+        after_sequence: Option<u64>,
+    },
+    ConversationStart {
+        conversation_id: ConversationId,
+        text: String,
+        title: Option<String>,
+    },
+    ConversationSend {
+        conversation_id: ConversationId,
+        text: String,
+    },
+    ConversationList,
+    ConversationLoad {
+        conversation_id: ConversationId,
+    },
+    ConversationRename {
+        conversation_id: ConversationId,
+        title: String,
+    },
+    ConversationDelete {
+        conversation_id: ConversationId,
+    },
+    TaskStart {
+        goal: String,
+    },
     TaskStop,
-    TaskInput { text: String },
-    PermissionDecision { request_id: String, approved: bool },
-    UpdateInstall { tag: String },
+    TaskInput {
+        text: String,
+    },
+    PermissionDecision {
+        request_id: String,
+        approved: bool,
+    },
+    UpdateInstall {
+        tag: String,
+    },
     Ping,
 }
 
@@ -132,6 +223,28 @@ impl CommandEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DaemonEvent {
+    ConversationCreated {
+        conversation: ConversationSummary,
+    },
+    ConversationMessage {
+        message: ConversationMessage,
+    },
+    ConversationList {
+        conversations: Vec<ConversationSummary>,
+    },
+    ConversationSnapshot {
+        conversation: ConversationDetail,
+    },
+    ConversationRenamed {
+        conversation: ConversationSummary,
+    },
+    ConversationDeleted {
+        conversation_id: ConversationId,
+    },
+    ConversationError {
+        conversation_id: Option<ConversationId>,
+        message: String,
+    },
     TaskSnapshot(TaskSnapshot),
     TaskOutput {
         text: String,
@@ -186,6 +299,8 @@ pub struct EventEnvelope {
     pub version: u16,
     pub sequence: u64,
     pub task_id: Option<TaskId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<ConversationId>,
     pub occurred_at_ms: i64,
     pub event: DaemonEvent,
 }
@@ -196,6 +311,23 @@ impl EventEnvelope {
             version: PROTOCOL_VERSION,
             sequence,
             task_id,
+            conversation_id: None,
+            occurred_at_ms: Timestamp::now().as_millisecond(),
+            event,
+        }
+    }
+
+    pub fn for_conversation(
+        sequence: u64,
+        task_id: Option<TaskId>,
+        conversation_id: ConversationId,
+        event: DaemonEvent,
+    ) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            sequence,
+            task_id,
+            conversation_id: Some(conversation_id),
             occurred_at_ms: Timestamp::now().as_millisecond(),
             event,
         }
@@ -278,6 +410,46 @@ mod tests {
                 message
             );
         }
+    }
+
+    #[test]
+    fn conversation_commands_and_events_round_trip() {
+        let conversation_id = ConversationId::new();
+        let task_id = TaskId::new();
+        let command = WireMessage::Command(CommandEnvelope::new(
+            ControllerCommand::ConversationStart {
+                conversation_id,
+                text: "Check the deployment".to_string(),
+                title: None,
+            },
+            Some(task_id),
+        ));
+        assert_eq!(
+            decode_message(&encode_message(&command).unwrap()).unwrap(),
+            command
+        );
+
+        let event = WireMessage::Event(EventEnvelope::for_conversation(
+            7,
+            Some(task_id),
+            conversation_id,
+            DaemonEvent::ConversationMessage {
+                message: ConversationMessage {
+                    message_id: "message-1".to_string(),
+                    conversation_id,
+                    task_id: Some(task_id),
+                    role: ConversationMessageRole::Assistant,
+                    text: "The deployment is healthy.".to_string(),
+                    created_at_ms: 1234,
+                },
+            },
+        ));
+        let decoded = decode_message(&encode_message(&event).unwrap()).unwrap();
+        assert_eq!(decoded, event);
+        let WireMessage::Event(envelope) = decoded else {
+            panic!("expected event");
+        };
+        assert_eq!(envelope.conversation_id, Some(conversation_id));
     }
 
     #[test]

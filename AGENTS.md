@@ -258,10 +258,13 @@ The iOS, Android, and web `Devices` surfaces are the remote-control UI. They
 connect to the authenticated signaling WebSocket as `controller`, filter
 `presence` to online `desktop` daemons, and open a separate controller socket
 for the selected device. `RemoteDeviceMachine` / `DevicesMachine` subscribe to
-the daemon's journal with `agent.command` frames, render `agent.event` snapshots
-and activity, and send task start/stop and ping commands. This uses the daemon
-relay protocol directly; the legacy direct-WebRTC RemoteAgent path is not the
-daemon transport.
+the daemon's journal with `agent.command` frames and list/load daemon-owned
+conversations. Each conversation contains messages and task runs, so follow-up
+turns continue the same transcript; task snapshots and activity remain available
+as run detail. New daemons send `conversation_list`, `conversation_snapshot`,
+`conversation_message`, and task events, while older daemons retain the legacy
+task UI. This uses the daemon relay protocol directly; the legacy direct-WebRTC
+RemoteAgent path is not the daemon transport.
 
 `mise run agent-please-daemon-release` tags the current `VERSION` as
 `daemon-v<VERSION>` and pushes the tag. The release workflow then builds and
