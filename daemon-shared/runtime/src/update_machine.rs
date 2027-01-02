@@ -424,6 +424,28 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn application_bundle_replacement_swaps_the_installed_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("Source.app");
+        let destination = directory
+            .path()
+            .join("Applications/Agent Please Daemon Status.app");
+        fs::create_dir_all(source.join("Contents")).unwrap();
+        fs::create_dir_all(destination.join("Contents")).unwrap();
+        fs::write(source.join("Contents/marker"), "new").unwrap();
+        fs::write(destination.join("Contents/marker"), "old").unwrap();
+
+        replace_application_bundle(&source, &destination).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(destination.join("Contents/marker")).unwrap(),
+            "new"
+        );
+        assert!(!directory.path().join("Applications/Source.app").exists());
+    }
+
     #[test]
     fn update_check_machine_publishes_once_then_waits() {
         let (state, effects) =
