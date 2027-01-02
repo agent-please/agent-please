@@ -78,7 +78,8 @@ final class InstallerIOTests: XCTestCase {
             installDirectory: temporaryDirectory.appendingPathComponent("daemon-bin"),
             statusApp: statusApp,
             applicationsDirectory: applicationsDirectory,
-            launchStatusApp: false
+            launchStatusApp: false,
+            verifyStatusAppSignature: false
         )
 
         _ = try await installer.installDaemon()

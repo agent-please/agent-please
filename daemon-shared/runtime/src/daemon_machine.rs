@@ -596,13 +596,16 @@ pub async fn run_desktop_daemon_with_updater(
             .parent()
             .map(crate::local_control::socket_path)
             .unwrap_or_else(|| PathBuf::from("daemon.sock"));
-        crate::local_control::start_local_control(
+        if let Err(error) = crate::local_control::start_local_control(
             socket_path,
             status.clone(),
             core.clone(),
             reconnect_sender,
         )
-        .await?;
+        .await
+        {
+            eprintln!("local status control is unavailable: {}", error.message);
+        }
     }
     #[cfg(not(unix))]
     drop(reconnect_sender);

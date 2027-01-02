@@ -23,7 +23,10 @@ public final class DaemonStatusModel {
         }
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refresh()
+                guard let self else {
+                    break
+                }
+                await self.refresh()
                 try? await Task.sleep(for: .seconds(5))
             }
         }

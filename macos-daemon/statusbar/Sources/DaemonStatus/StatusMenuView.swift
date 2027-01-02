@@ -135,6 +135,12 @@ struct StatusMenuView: View {
         } else if status.updateState == "failed" {
             Text(status.updateError ?? "The update failed.")
                 .foregroundStyle(.red)
+            if let update = status.availableUpdate {
+                Button("Retry Update to \(update.version)") {
+                    model.send(.updateRequested)
+                }
+                .buttonStyle(.borderedProminent)
+            }
         } else if let update = status.availableUpdate {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Version \(update.version) is available")

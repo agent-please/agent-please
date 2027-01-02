@@ -76,19 +76,22 @@ actor InstallerIO {
     private let statusAppOverride: URL?
     private let applicationsDirectoryOverride: URL?
     private let launchStatusApp: Bool
+    private let verifyStatusAppSignature: Bool
 
     init(
         bundledBinary: URL? = nil,
         installDirectory: URL? = nil,
         statusApp: URL? = nil,
         applicationsDirectory: URL? = nil,
-        launchStatusApp: Bool = true
+        launchStatusApp: Bool = true,
+        verifyStatusAppSignature: Bool = true
     ) {
         self.bundledBinaryOverride = bundledBinary
         self.installDirectoryOverride = installDirectory
         self.statusAppOverride = statusApp
         self.applicationsDirectoryOverride = applicationsDirectory
         self.launchStatusApp = launchStatusApp
+        self.verifyStatusAppSignature = verifyStatusAppSignature
     }
 
     func installDaemon() throws -> String {
@@ -161,6 +164,23 @@ actor InstallerIO {
         guard fileManager.fileExists(atPath: bundledStatusApp.path) else {
             return
         }
+        if verifyStatusAppSignature {
+            let verification = Process()
+            verification.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            verification.arguments = [
+                "--verify",
+                "--strict",
+                "--verbose=2",
+                bundledStatusApp.path
+            ]
+            try verification.run()
+            verification.waitUntilExit()
+            guard verification.terminationStatus == 0 else {
+                throw InstallerError(
+                    message: "The bundled status app signature is invalid."
+                )
+            }
+        }
         let applicationsDirectory = applicationsDirectoryOverride
             ?? fileManager.homeDirectoryForCurrentUser
                 .appendingPathComponent("Applications", isDirectory: true)
@@ -181,7 +201,16 @@ actor InstallerIO {
         if fileManager.fileExists(atPath: installedStatusApp.path) {
             try fileManager.removeItem(at: installedStatusApp)
         }
-        try fileManager.copyItem(at: bundledStatusApp, to: installedStatusApp)
+        let copy = Process()
+        copy.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        copy.arguments = [bundledStatusApp.path, installedStatusApp.path]
+        try copy.run()
+        copy.waitUntilExit()
+        guard copy.terminationStatus == 0 else {
+            throw InstallerError(
+                message: "The status app could not be installed."
+            )
+        }
         guard launchStatusApp else {
             return
         }
