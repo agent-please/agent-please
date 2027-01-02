@@ -88,8 +88,12 @@ struct StatusMenuView: View {
                 .frame(width: 10, height: 10)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Agent Please Daemon")
-                    .font(.headline)
+                Text(
+                    model.isDebug
+                        ? "Agent Please Daemon (Debug)"
+                        : "Agent Please Daemon"
+                )
+                .font(.headline)
                 Text(statusText)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -123,7 +127,11 @@ struct StatusMenuView: View {
 
     @ViewBuilder
     private func updateSection(_ status: DaemonStatusSnapshot) -> some View {
-        if status.updateState == "installing" {
+        if model.isDebug {
+            Text("Debug build — updates are disabled.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if status.updateState == "installing" {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)

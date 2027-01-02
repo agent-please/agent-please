@@ -6,7 +6,22 @@ version="${AGENT_PLEASE_VERSION:-0}"
 version="${version#daemon-v}"
 output_directory="${OUTPUT_DIRECTORY:-$status_directory/dist}"
 identity="${MACOS_DEVELOPER_ID_IDENTITY:--}"
-app_path="$output_directory/Agent Please Daemon Status.app"
+channel="${AGENT_PLEASE_STATUS_CHANNEL:-production}"
+case "$channel" in
+  production)
+    app_name="Agent Please Daemon Status"
+    bundle_identifier="com.atmzaiinformationtechnologyltd.agentplease.daemon.status"
+    ;;
+  debug)
+    app_name="Agent Please Daemon Status Debug"
+    bundle_identifier="com.atmzaiinformationtechnologyltd.agentplease.daemon.status.debug"
+    ;;
+  *)
+    echo "Unknown status app channel: $channel" >&2
+    exit 1
+    ;;
+esac
+app_path="$output_directory/$app_name.app"
 
 mkdir -p "$output_directory"
 swift build --package-path "$status_directory" -c release
@@ -26,12 +41,16 @@ cat > "$app_path/Contents/Info.plist" <<EOF
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>AgentPleaseDaemonStatus</string>
+    <key>AgentPleaseDaemonChannel</key>
+    <string>$channel</string>
+    <key>CFBundleDisplayName</key>
+    <string>$app_name</string>
     <key>CFBundleIdentifier</key>
-    <string>com.atmzaiinformationtechnologyltd.agentplease.daemon.status</string>
+    <string>$bundle_identifier</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Agent Please Daemon Status</string>
+    <string>$app_name</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

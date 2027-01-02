@@ -15,7 +15,8 @@ final class StatusAppDelegate: NSObject, NSApplicationDelegate {
         let applicationsPath = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Applications", isDirectory: true)
             .path
-        if Bundle.main.bundlePath.hasPrefix(applicationsPath),
+        if !DaemonStatusIO.isDebugBundle,
+           Bundle.main.bundlePath.hasPrefix(applicationsPath),
            SMAppService.mainApp.status != .enabled {
             do {
                 try SMAppService.mainApp.register()

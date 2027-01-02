@@ -82,6 +82,15 @@ Status under **System Settings → Menu Bar**. The macOS installer also accepts
 the existing terminal command; browser visits to the installer URL now land on
 the install instructions, while `curl`/`irm` still receive the script.
 
+For local development, `mise run
+agent-please-macos-daemon-status-debug-run` builds and starts the debug daemon
+and a separate **Agent Please Daemon Status Debug** app. It uses the debug
+socket, localhost URLs, and no login item or update prompts, so it can run
+alongside the production app. First-time setup uses `mise run
+agent-please-macos-daemon-debug-install`; stop only the debug status app with
+`mise run agent-please-macos-daemon-status-debug-stop`. Production installs
+always come from the signed GitHub Release/DMG, never from the debug task.
+
 The daemon uses the operating system hostname by default. To give it a custom
 name, run `agent-please-daemon --device-name "Studio" install` and restart the
 service. The device list shows the custom name first and the hostname beneath

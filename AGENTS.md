@@ -157,6 +157,20 @@ System Settings → Menu Bar.
 archive contains both the daemon and status app so the updater can verify and
 replace both; the updater checks each bundle with `codesign` before installing.
 
+For local status-app work, `mise run
+agent-please-macos-daemon-status-debug-run` builds the debug daemon, starts it
+with `.daemon-debug/macos`, and launches `Agent Please Daemon Status
+Debug.app` from `.daemon-debug/status`. The debug app has the `.debug` bundle
+identifier, uses the debug socket and localhost web/API URLs, never registers a
+login item, and disables update actions, so it can run beside the production
+status app without replacing it. Run `agent-please-macos-daemon-debug-install`
+once to sign in and approve remote access; use
+`agent-please-macos-daemon-status-debug-stop` to stop only the debug status
+app. `AGENT_PLEASE_STATUS_CHANNEL=debug` selects the debug app in
+`statusbar/scripts/build-app.sh`. Production status apps are built only by the
+signed/notarized release workflow and installed from the official DMG or
+GitHub Releases.
+
 Linux uses the same channel model as macOS. Debug installs use
 `.daemon-debug/linux`, `agent-please-daemon-debug.service`, the
 `desktop-session-debug` credential account, and their own device id. Production

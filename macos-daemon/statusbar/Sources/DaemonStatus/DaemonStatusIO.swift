@@ -67,9 +67,17 @@ enum LocalControlResponse: Decodable {
 }
 
 public actor DaemonStatusIO {
+    public nonisolated let isDebug: Bool
+
     private let socketPath: String
     private let webBaseURL: URL
     private let logDirectoryURL: URL
+
+    public static var isDebugBundle: Bool {
+        (Bundle.main.object(
+            forInfoDictionaryKey: "AgentPleaseDaemonChannel"
+        ) as? String) == "debug"
+    }
 
     public init(
         socketPath: String? = nil,
@@ -77,19 +85,33 @@ public actor DaemonStatusIO {
         logDirectoryURL: URL? = nil
     ) {
         let environment = ProcessInfo.processInfo.environment
-        let dataDirectory = environment["AGENT_PLEASE_DAEMON_DATA_DIR"].map {
+        let channel = environment["AGENT_PLEASE_DAEMON_CHANNEL"]
+            ?? (Bundle.main.object(
+                forInfoDictionaryKey: "AgentPleaseDaemonChannel"
+            ) as? String)
+            ?? "production"
+        let isDebug = channel == "debug"
+        self.isDebug = isDebug
+        let dataDirectory = (environment["AGENT_PLEASE_DAEMON_DATA_DIR"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
         } ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Application Support", isDirectory: true)
             .appendingPathComponent("agent-please", isDirectory: true)
-            .appendingPathComponent("daemon", isDirectory: true)
+            .appendingPathComponent(
+                isDebug ? "daemon-debug" : "daemon",
+                isDirectory: true
+            )).standardizedFileURL
         self.socketPath = socketPath
             ?? dataDirectory.appendingPathComponent("daemon.sock").path
         self.webBaseURL = webBaseURL
             ?? environment["AGENT_PLEASE_DEBUG_WEB_BASE_URL"]
                 .flatMap(URL.init(string:))
-            ?? URL(string: "https://agentp.lease")!
+            ?? URL(
+                string: isDebug
+                    ? "http://localhost:8082"
+                    : "https://agentp.lease"
+            )!
         self.logDirectoryURL = logDirectoryURL
             ?? dataDirectory.appendingPathComponent("logs", isDirectory: true)
     }

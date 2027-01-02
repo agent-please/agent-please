@@ -4,6 +4,7 @@ import Foundation
 @Observable
 public final class DaemonStatusModel {
     public private(set) var state: DaemonStatusState = .loading
+    public let isDebug: Bool
 
     private let machine: DaemonStatusMachine
     private let io: DaemonStatusIO
@@ -11,10 +12,12 @@ public final class DaemonStatusModel {
 
     public init(
         machine: DaemonStatusMachine = DaemonStatusMachine(),
-        io: DaemonStatusIO = DaemonStatusIO()
+        io: DaemonStatusIO = DaemonStatusIO(),
+        isDebug: Bool = DaemonStatusIO.isDebugBundle
     ) {
         self.machine = machine
         self.io = io
+        self.isDebug = isDebug
     }
 
     public func start() {

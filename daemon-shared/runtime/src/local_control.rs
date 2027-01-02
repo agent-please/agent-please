@@ -466,6 +466,9 @@ impl LocalControlConnectionActor {
 }
 
 pub fn socket_path(data_directory: &Path) -> PathBuf {
+    let data_directory = data_directory
+        .canonicalize()
+        .unwrap_or_else(|_| data_directory.to_path_buf());
     data_directory.join("daemon.sock")
 }
 

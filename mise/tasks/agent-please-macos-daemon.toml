@@ -118,6 +118,69 @@ description = "Uninstall the macOS daemon"
 dir = "."
 run = '"$HOME/.local/bin/agent-please-daemon" uninstall'
 
+[agent-please-macos-daemon-debug-start]
+description = "Build and start the debug macOS daemon"
+depends = ["agent-please-macos-daemon-build"]
+dir = "."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export AGENT_PLEASE_DAEMON_CHANNEL=debug
+export AGENT_PLEASE_DATA_DIR="$PWD/../.daemon-debug/macos"
+export AGENT_PLEASE_API_BASE_URL="${AGENT_PLEASE_DEBUG_API_BASE_URL:-http://localhost:8787}"
+export AGENT_PLEASE_WEB_BASE_URL="${AGENT_PLEASE_DEBUG_WEB_BASE_URL:-http://localhost:8082}"
+mkdir -p "$AGENT_PLEASE_DATA_DIR"
+if [ ! -f "$AGENT_PLEASE_DATA_DIR/remote-access-grant.json" ]; then
+  echo "Run mise run agent-please-macos-daemon-debug-install first to sign in and approve remote access." >&2
+  exit 1
+fi
+if ! launchctl print "gui/$(id -u)/com.atmzaiinformationtechnologyltd.agentplease.daemon.debug" >/dev/null 2>&1; then
+  "$PWD/target/debug/agent-please-macos-daemon" install
+fi
+launchctl kickstart -k "gui/$(id -u)/com.atmzaiinformationtechnologyltd.agentplease.daemon.debug"
+'''
+
+[agent-please-macos-daemon-status-debug-build]
+description = "Build the debug macOS menu-bar status app"
+dir = "."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export AGENT_PLEASE_STATUS_CHANNEL=debug
+export AGENT_PLEASE_VERSION="${AGENT_PLEASE_VERSION:-$(cat ../VERSION)}"
+export MACOS_DEVELOPER_ID_IDENTITY=-
+export OUTPUT_DIRECTORY="$PWD/../.daemon-debug/status"
+bash statusbar/scripts/build-app.sh
+'''
+
+[agent-please-macos-daemon-status-debug-run]
+description = "Build and run the debug macOS daemon and menu-bar app"
+depends = [
+  "agent-please-macos-daemon-debug-start",
+  "agent-please-macos-daemon-status-debug-build",
+]
+dir = "."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export AGENT_PLEASE_DAEMON_CHANNEL=debug
+export AGENT_PLEASE_DAEMON_DATA_DIR="$PWD/../.daemon-debug/macos"
+export AGENT_PLEASE_DEBUG_WEB_BASE_URL="${AGENT_PLEASE_DEBUG_WEB_BASE_URL:-http://localhost:8082}"
+open -n "$PWD/../.daemon-debug/status/Agent Please Daemon Status Debug.app"
+'''
+
+[agent-please-macos-daemon-status-debug-stop]
+description = "Stop the debug macOS menu-bar status app"
+dir = "."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+pids="$(pgrep -f 'Agent Please Daemon Status Debug\.app/Contents/MacOS/AgentPleaseDaemonStatus$' || true)"
+if [ -n "$pids" ]; then
+  kill $pids
+fi
+'''
+
 [agent-please-macos-daemon-debug-controller]
 description = "Send a test task to a debug macOS daemon"
 dir = "."
