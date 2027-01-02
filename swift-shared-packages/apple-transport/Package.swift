@@ -12,7 +12,7 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/stasel/WebRTC", from: "158.0.0"),
+        .package(url: "https://github.com/stasel/WebRTC", from: "159.0.0"),
     ],
     targets: [
         .target(
