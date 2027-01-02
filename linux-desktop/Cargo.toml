@@ -39,7 +39,7 @@ xcap = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", features = ["remote_desktop", "screencast", "screenshot"] }
-atspi = { version = "0.29", features = ["zbus"] }
+atspi = { version = "0.30", features = ["zbus"] }
 
 [dev-dependencies]
 tempfile = "3.27"
