@@ -23,6 +23,9 @@ final class StatusAppDelegate: NSObject, NSApplicationDelegate {
                 NSLog("Could not register the daemon status login item: \(error)")
             }
         }
+        ProcessInfo.processInfo.disableAutomaticTermination(
+            "The menu-bar status item must remain available."
+        )
         model.start()
     }
 }
