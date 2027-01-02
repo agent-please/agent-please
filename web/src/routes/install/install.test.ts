@@ -17,6 +17,22 @@ describe('daemon installers', () => {
 		expect(script).toContain('agent-please-daemon" install');
 	});
 
+	it('redirects browsers to the install page while curl receives scripts', async () => {
+		for (const [handler, fragment] of [
+			[macInstaller, 'macos'],
+			[linuxInstaller, 'linux'],
+			[windowsInstaller, 'windows']
+		] as const) {
+			const response = handler({
+				request: new Request('https://agentp.lease/install', {
+					headers: { accept: 'text/html' }
+				})
+			});
+			expect(response.status).toBe(303);
+			expect(response.headers.get('location')).toBe(`/install#${fragment}`);
+		}
+	});
+
 	it('redirects the macOS download to the latest signed installer', () => {
 		const response = macDownload();
 

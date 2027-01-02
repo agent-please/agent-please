@@ -46,10 +46,18 @@ swiftc \
   -o "$installer_binary" \
   "$daemon_directory/installer/Sources/DaemonInstaller/"*.swift
 
+status_app_directory="$work_directory/status-app"
+AGENT_PLEASE_VERSION="$version" \
+  OUTPUT_DIRECTORY="$status_app_directory" \
+  MACOS_DEVELOPER_ID_IDENTITY="$identity" \
+  "$daemon_directory/statusbar/scripts/build-app.sh"
+
 app_path="$work_directory/Install Agent Please Daemon.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$installer_binary" "$app_path/Contents/MacOS/AgentPleaseDaemonInstaller"
 cp "$daemon_binary" "$app_path/Contents/Resources/agent-please-daemon"
+cp -R "$status_app_directory/Agent Please Daemon Status.app" \
+  "$app_path/Contents/Resources/Agent Please Daemon Status.app"
 chmod 0755 \
   "$app_path/Contents/MacOS/AgentPleaseDaemonInstaller" \
   "$app_path/Contents/Resources/agent-please-daemon"
@@ -126,7 +134,8 @@ Agent Please Daemon $version
 3. Use the Devices surface on the web, iPhone, or Android to control this Mac.
 
 The installer copies the daemon into your user Library, registers a per-user
-LaunchAgent, and grants remote task control to your Agent Please account.
+LaunchAgent, installs the menu-bar status app, and grants remote task control
+to your Agent Please account.
 EOF
 
 dmg_path="$output_directory/$dmg_name"

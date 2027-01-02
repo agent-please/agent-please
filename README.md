@@ -54,8 +54,11 @@ activity.
 On Apple Silicon Macs, download the signed and notarized
 [Agent Please Daemon installer](https://agentp.lease/install/macos/download),
 open the DMG, and click **Install** in the installer app. It signs you in with
-your passkey, approves remote control for this Mac, and registers the per-user
-LaunchAgent. No Terminal commands are required.
+your passkey, approves remote control for this Mac, registers the per-user
+LaunchAgent, and adds an Agent Please status icon to the menu bar. No Terminal
+commands are required. The menu shows connection state, hostname, active
+tasks, and updates; use **Reconnect** if the daemon is online in the background
+but not visible in Devices.
 
 Terminal installation is also available:
 
@@ -73,6 +76,11 @@ remote-control approval, and register a macOS LaunchAgent, a Linux system
 service, or a Windows logon task. The same daemon works on desktops and
 headless servers: it detects a Wayland session for computer use when one is
 available and otherwise runs with shell, file, and network tools.
+
+If the menu-bar icon is hidden on macOS 26 or later, allow Agent Please Daemon
+Status under **System Settings → Menu Bar**. The macOS installer also accepts
+the existing terminal command; browser visits to the installer URL now land on
+the install instructions, while `curl`/`irm` still receive the script.
 
 The daemon uses the operating system hostname by default. To give it a custom
 name, run `agent-please-daemon --device-name "Studio" install` and restart the

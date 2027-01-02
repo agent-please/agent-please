@@ -122,9 +122,15 @@ jobs:
         env:
           ASSET: ${{ matrix.asset }}
           ARCHIVE: ${{ matrix.archive }}
+          AGENT_PLEASE_VERSION: ${{ github.ref_name }}
+          MACOS_DEVELOPER_ID_IDENTITY: ${{ steps.identity.outputs.value }}
         run: |
           set -euo pipefail
           staging="$(mktemp -d)"
+          if [[ "${{ matrix.runner }}" == macos-* ]]; then
+            OUTPUT_DIRECTORY="$staging" \
+              bash macos-daemon/statusbar/scripts/build-app.sh
+          fi
           if command -v sha256sum >/dev/null 2>&1; then
             checksum_command="sha256sum"
           else
@@ -136,7 +142,12 @@ jobs:
             $checksum_command "$ASSET.zip" > "$ASSET.zip.sha256"
           else
             cp "${{ matrix.directory }}/target/${{ matrix.target }}/release/${{ matrix.binary }}" "$staging/agent-please-daemon"
-            tar -C "$staging" -czf "$ASSET.tar.gz" agent-please-daemon
+            if [[ "${{ matrix.runner }}" == macos-* ]]; then
+              tar -C "$staging" -czf "$ASSET.tar.gz" \
+                agent-please-daemon "Agent Please Daemon Status.app"
+            else
+              tar -C "$staging" -czf "$ASSET.tar.gz" agent-please-daemon
+            fi
             $checksum_command "$ASSET.tar.gz" > "$ASSET.tar.gz.sha256"
           fi
       - name: Upload the release artifact

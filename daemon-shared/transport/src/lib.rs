@@ -119,7 +119,7 @@ impl From<serde_json::Error> for RelayError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelayConnectionState {
     Connecting,
-    Connected,
+    Connected { awaiting_pong: bool },
     Disconnected { reason: Option<String> },
     Closed,
 }
@@ -135,6 +135,8 @@ pub enum RelayConnectionEvent {
         target_device_id: Option<String>,
         message: WireMessage,
     },
+    HeartbeatElapsed,
+    HeartbeatPongReceived,
     StopRequested,
 }
 
@@ -142,6 +144,7 @@ pub enum RelayConnectionEvent {
 pub enum RelayConnectionEffect {
     Emit(RelayEvent),
     SendFrame(String),
+    SendPing,
     Close,
 }
 
@@ -174,45 +177,91 @@ impl RelayConnectionMachine {
         match (state, event) {
             (RelayConnectionState::Connecting, RelayConnectionEvent::SocketOpened) => {
                 RelayConnectionTransition {
-                    state: RelayConnectionState::Connected,
+                    state: RelayConnectionState::Connected {
+                        awaiting_pong: false,
+                    },
                     effects: vec![RelayConnectionEffect::Emit(RelayEvent::Connected)],
                 }
             }
-            (RelayConnectionState::Connected, RelayConnectionEvent::MessageReceived(event)) => {
-                RelayConnectionTransition {
-                    state: RelayConnectionState::Connected,
-                    effects: vec![RelayConnectionEffect::Emit(event)],
-                }
-            }
             (
-                RelayConnectionState::Connected,
+                RelayConnectionState::Connected { awaiting_pong },
+                RelayConnectionEvent::MessageReceived(event),
+            ) => RelayConnectionTransition {
+                state: RelayConnectionState::Connected {
+                    awaiting_pong: *awaiting_pong,
+                },
+                effects: vec![RelayConnectionEffect::Emit(event)],
+            },
+            (
+                RelayConnectionState::Connected { .. },
+                RelayConnectionEvent::HeartbeatPongReceived,
+            ) => RelayConnectionTransition {
+                state: RelayConnectionState::Connected {
+                    awaiting_pong: false,
+                },
+                effects: Vec::new(),
+            },
+            (
+                RelayConnectionState::Connected {
+                    awaiting_pong: false,
+                },
+                RelayConnectionEvent::HeartbeatElapsed,
+            ) => RelayConnectionTransition {
+                state: RelayConnectionState::Connected {
+                    awaiting_pong: true,
+                },
+                effects: vec![RelayConnectionEffect::SendPing],
+            },
+            (
+                RelayConnectionState::Connected {
+                    awaiting_pong: true,
+                },
+                RelayConnectionEvent::HeartbeatElapsed,
+            ) => RelayConnectionTransition {
+                state: RelayConnectionState::Disconnected {
+                    reason: Some("the relay heartbeat timed out".to_string()),
+                },
+                effects: vec![
+                    RelayConnectionEffect::Emit(RelayEvent::Disconnected {
+                        reason: Some("the relay heartbeat timed out".to_string()),
+                    }),
+                    RelayConnectionEffect::Close,
+                ],
+            },
+            (
+                RelayConnectionState::Connected { awaiting_pong },
                 RelayConnectionEvent::Send {
                     target_device_id,
                     message,
                 },
             ) => match encode_outbound(target_device_id, message) {
                 Ok(frame) => RelayConnectionTransition {
-                    state: RelayConnectionState::Connected,
+                    state: RelayConnectionState::Connected {
+                        awaiting_pong: *awaiting_pong,
+                    },
                     effects: vec![RelayConnectionEffect::SendFrame(frame)],
                 },
                 Err(error) => RelayConnectionTransition {
-                    state: RelayConnectionState::Connected,
+                    state: RelayConnectionState::Connected {
+                        awaiting_pong: *awaiting_pong,
+                    },
                     effects: vec![RelayConnectionEffect::Emit(RelayEvent::Error {
                         code: "encoding_failed".to_string(),
                         message: error.message,
                     })],
                 },
             },
-            (RelayConnectionState::Connected, RelayConnectionEvent::SocketClosed { reason }) => {
-                RelayConnectionTransition {
-                    state: RelayConnectionState::Disconnected {
-                        reason: reason.clone(),
-                    },
-                    effects: vec![RelayConnectionEffect::Emit(RelayEvent::Disconnected {
-                        reason,
-                    })],
-                }
-            }
+            (
+                RelayConnectionState::Connected { .. },
+                RelayConnectionEvent::SocketClosed { reason },
+            ) => RelayConnectionTransition {
+                state: RelayConnectionState::Disconnected {
+                    reason: reason.clone(),
+                },
+                effects: vec![RelayConnectionEffect::Emit(RelayEvent::Disconnected {
+                    reason,
+                })],
+            },
             (_, RelayConnectionEvent::StopRequested) => RelayConnectionTransition {
                 state: RelayConnectionState::Closed,
                 effects: vec![
@@ -316,6 +365,9 @@ pub async fn connect(
     let (mut writer, mut reader) = socket.split();
     let (control, mut control_receiver) = mpsc::unbounded_channel::<RelayConnectionEvent>();
     let task = tokio::spawn(async move {
+        let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(10));
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        heartbeat.tick().await;
         let mut transition = RelayConnectionMachine::transition(
             &RelayConnectionMachine::start().state,
             RelayConnectionEvent::SocketOpened,
@@ -338,6 +390,38 @@ pub async fn connect(
                             );
                             state = transition.state;
                             effects = transition.effects;
+                        }
+                    }
+                    RelayConnectionEffect::SendPing => {
+                        match tokio::time::timeout(
+                            std::time::Duration::from_secs(5),
+                            writer.send(Message::Ping(Vec::new().into())),
+                        )
+                        .await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => {
+                                transition = RelayConnectionMachine::transition(
+                                    &state,
+                                    RelayConnectionEvent::SocketClosed {
+                                        reason: Some(error.to_string()),
+                                    },
+                                );
+                                state = transition.state;
+                                effects = transition.effects;
+                            }
+                            Err(_) => {
+                                transition = RelayConnectionMachine::transition(
+                                    &state,
+                                    RelayConnectionEvent::SocketClosed {
+                                        reason: Some(
+                                            "the relay heartbeat send timed out".to_string(),
+                                        ),
+                                    },
+                                );
+                                state = transition.state;
+                                effects = transition.effects;
+                            }
                         }
                     }
                     RelayConnectionEffect::Close => {
@@ -366,6 +450,9 @@ pub async fn connect(
                             decode_relay_event(&text)
                                 .map(RelayConnectionEvent::MessageReceived)
                         }
+                        Some(Ok(Message::Pong(_))) => {
+                            Some(RelayConnectionEvent::HeartbeatPongReceived)
+                        }
                         Some(Ok(Message::Close(frame))) => {
                             Some(RelayConnectionEvent::SocketClosed {
                                 reason: frame.map(|value| value.reason.to_string()),
@@ -384,6 +471,14 @@ pub async fn connect(
                         state = transition.state;
                         effects = transition.effects;
                     }
+                }
+                _ = heartbeat.tick() => {
+                    transition = RelayConnectionMachine::transition(
+                        &state,
+                        RelayConnectionEvent::HeartbeatElapsed,
+                    );
+                    state = transition.state;
+                    effects = transition.effects;
                 }
             }
         }
@@ -511,7 +606,12 @@ mod tests {
         let start = RelayConnectionMachine::start();
         let transition =
             RelayConnectionMachine::transition(&start.state, RelayConnectionEvent::SocketOpened);
-        assert_eq!(transition.state, RelayConnectionState::Connected);
+        assert_eq!(
+            transition.state,
+            RelayConnectionState::Connected {
+                awaiting_pong: false
+            }
+        );
         assert_eq!(
             transition.effects,
             vec![RelayConnectionEffect::Emit(RelayEvent::Connected)]
@@ -521,7 +621,9 @@ mod tests {
     #[test]
     fn sends_are_encoded_while_connected() {
         let transition = RelayConnectionMachine::transition(
-            &RelayConnectionState::Connected,
+            &RelayConnectionState::Connected {
+                awaiting_pong: false,
+            },
             RelayConnectionEvent::Send {
                 target_device_id: Some("desktop-1".to_string()),
                 message: WireMessage::Command(CommandEnvelope::new(ControllerCommand::Ping, None)),
@@ -535,9 +637,52 @@ mod tests {
     }
 
     #[test]
+    fn heartbeat_disconnects_when_pong_does_not_arrive() {
+        let connected = RelayConnectionState::Connected {
+            awaiting_pong: false,
+        };
+        let ping =
+            RelayConnectionMachine::transition(&connected, RelayConnectionEvent::HeartbeatElapsed);
+        assert_eq!(
+            ping.state,
+            RelayConnectionState::Connected {
+                awaiting_pong: true
+            }
+        );
+        assert_eq!(ping.effects, vec![RelayConnectionEffect::SendPing]);
+
+        let timed_out =
+            RelayConnectionMachine::transition(&ping.state, RelayConnectionEvent::HeartbeatElapsed);
+        assert!(matches!(
+            timed_out.state,
+            RelayConnectionState::Disconnected { .. }
+        ));
+        assert!(matches!(
+            timed_out.effects.as_slice(),
+            [
+                RelayConnectionEffect::Emit(RelayEvent::Disconnected { .. }),
+                RelayConnectionEffect::Close
+            ]
+        ));
+
+        let pong = RelayConnectionMachine::transition(
+            &ping.state,
+            RelayConnectionEvent::HeartbeatPongReceived,
+        );
+        assert_eq!(
+            pong.state,
+            RelayConnectionState::Connected {
+                awaiting_pong: false
+            }
+        );
+    }
+
+    #[test]
     fn socket_close_disconnects_and_ignores_later_events() {
         let transition = RelayConnectionMachine::transition(
-            &RelayConnectionState::Connected,
+            &RelayConnectionState::Connected {
+                awaiting_pong: false,
+            },
             RelayConnectionEvent::SocketClosed {
                 reason: Some("gone".to_string()),
             },

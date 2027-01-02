@@ -217,3 +217,21 @@ test('the remote device page shows update failures and dismisses them', async ({
   await page.getByRole('button', { name: 'Later' }).click();
   await expect(page.getByText('Version 79')).not.toBeVisible();
 });
+
+test('offline device list explains how to reconnect instead of assuming no install', async ({
+  page
+}) => {
+  await installTestSocket(page);
+  await signIn(page);
+  await page.goto('/devices');
+  await waitForSocket(page);
+
+  await expect(
+    page.getByRole('heading', { name: 'No daemons online' })
+  ).toBeVisible();
+  const setupLink = page.getByRole('link', {
+    name: 'Install or reconnect a daemon'
+  });
+  await expect(setupLink).toBeVisible();
+  await expect(setupLink).toHaveAttribute('href', '/install');
+});

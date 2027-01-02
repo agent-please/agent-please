@@ -6,6 +6,12 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::daemon_machine::{DaemonCore, DaemonError};
+use crate::status::DaemonStatusTracker;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DaemonSupervisorControl {
+    Reconnect,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DaemonSupervisorState {
@@ -23,6 +29,7 @@ pub enum DaemonSupervisorEvent {
     ConnectionAttemptFailed,
     ConnectionLost { reason: Option<String> },
     ReconnectTimerElapsed,
+    ReconnectRequested,
     StopRequested,
 }
 
@@ -79,6 +86,13 @@ impl DaemonSupervisorMachine {
                 DaemonSupervisorState::WaitingToReconnect { attempt, .. },
                 DaemonSupervisorEvent::ReconnectTimerElapsed,
             ) => connecting(*attempt),
+            (_, DaemonSupervisorEvent::ReconnectRequested) => DaemonSupervisorTransition {
+                state: DaemonSupervisorState::Connecting { attempt: 1 },
+                effects: vec![
+                    DaemonSupervisorEffect::CloseConnection,
+                    DaemonSupervisorEffect::OpenConnection,
+                ],
+            },
             (_, DaemonSupervisorEvent::StopRequested) => DaemonSupervisorTransition {
                 state: DaemonSupervisorState::Stopped,
                 effects: vec![DaemonSupervisorEffect::CloseConnection],
@@ -116,6 +130,8 @@ fn reconnect_delay(attempt: u32) -> Duration {
 pub async fn run_supervisor(
     configuration: RelayConfiguration,
     core: DaemonCore,
+    mut control: mpsc::UnboundedReceiver<DaemonSupervisorControl>,
+    status: DaemonStatusTracker,
 ) -> Result<(), DaemonError> {
     let (relay_event_sender, mut relay_event_receiver) = mpsc::channel(256);
     let mut task_events = core.subscribe();
@@ -124,6 +140,8 @@ pub async fn run_supervisor(
     let mut pending_effects = VecDeque::from(transition.effects);
     let mut connection: Option<RelayConnection> = None;
     let mut reconnect_deadline: Option<Instant> = None;
+    let mut control_open = true;
+    status.set_relay_state("connecting", None);
 
     loop {
         while let Some(effect) = pending_effects.pop_front() {
@@ -132,6 +150,7 @@ pub async fn run_supervisor(
                     match connect(configuration.clone(), relay_event_sender.clone()).await {
                         Ok(established) => {
                             connection = Some(established);
+                            status.set_relay_state("connected", None);
                             transition = DaemonSupervisorMachine::transition(
                                 &state,
                                 DaemonSupervisorEvent::ConnectionEstablished,
@@ -139,6 +158,7 @@ pub async fn run_supervisor(
                         }
                         Err(error) => {
                             eprintln!("relay connection failed: {}", error.message);
+                            status.set_relay_state("reconnecting", Some(error.message.clone()));
                             transition = DaemonSupervisorMachine::transition(
                                 &state,
                                 DaemonSupervisorEvent::ConnectionAttemptFailed,
@@ -170,6 +190,7 @@ pub async fn run_supervisor(
                         if let Some(connection) = connection.take() {
                             connection.close().await;
                         }
+                        status.set_relay_state("reconnecting", reason.clone());
                         transition = DaemonSupervisorMachine::transition(
                             &state,
                             DaemonSupervisorEvent::ConnectionLost { reason },
@@ -199,6 +220,7 @@ pub async fn run_supervisor(
                         if let Some(connection) = connection.take() {
                             connection.close().await;
                         }
+                        status.set_relay_state("reconnecting", None);
                         transition = DaemonSupervisorMachine::transition(
                             &state,
                             DaemonSupervisorEvent::ConnectionLost { reason: None },
@@ -226,6 +248,21 @@ pub async fn run_supervisor(
                     }
                 }
             }
+            command = control.recv(), if control_open => {
+                match command {
+                    Some(DaemonSupervisorControl::Reconnect) => {
+                        reconnect_deadline = None;
+                        status.set_relay_state("reconnecting", None);
+                        transition = DaemonSupervisorMachine::transition(
+                            &state,
+                            DaemonSupervisorEvent::ReconnectRequested,
+                        );
+                        state = transition.state;
+                        pending_effects.extend(transition.effects.drain(..));
+                    }
+                    None => control_open = false,
+                }
+            }
             _ = async {
                 match reconnect_deadline {
                     Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -233,6 +270,7 @@ pub async fn run_supervisor(
                 }
             }, if reconnect_deadline.is_some() => {
                 reconnect_deadline = None;
+                status.set_relay_state("reconnecting", None);
                 transition = DaemonSupervisorMachine::transition(
                     &state,
                     DaemonSupervisorEvent::ReconnectTimerElapsed,
@@ -248,6 +286,28 @@ pub async fn run_supervisor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnect_request_closes_then_reopens_the_connection() {
+        let connected = DaemonSupervisorState::Connected {
+            reconnect_attempt: 1,
+        };
+        let transition = DaemonSupervisorMachine::transition(
+            &connected,
+            DaemonSupervisorEvent::ReconnectRequested,
+        );
+        assert_eq!(
+            transition.state,
+            DaemonSupervisorState::Connecting { attempt: 1 }
+        );
+        assert_eq!(
+            transition.effects,
+            vec![
+                DaemonSupervisorEffect::CloseConnection,
+                DaemonSupervisorEffect::OpenConnection,
+            ]
+        );
+    }
 
     #[test]
     fn start_opens_the_first_connection() {

@@ -66,12 +66,13 @@
     </div>
   {:else if $snapshot.context.devices.length === 0}
     <div class="panel empty-panel">
-      <h2>No connected devices</h2>
+      <h2>No daemons online</h2>
       <p>
-        Install Agent Please Daemon on a Mac, Windows, or Linux computer and sign
-        in with this account. Online daemons appear here automatically.
+        If you already installed the daemon, open its status icon and choose
+        Reconnect. Otherwise, install it on a Mac, Windows, or Linux computer
+        and sign in with this account.
       </p>
-      <a class="secondary-link" href="/install/macos">Install the daemon</a>
+      <a class="primary-button" href="/install">Install or reconnect a daemon</a>
     </div>
   {:else}
     <section class="device-list" aria-label="Connected devices">
@@ -217,8 +218,7 @@
   }
 
   .device-card:focus-visible,
-  .primary-button:focus-visible,
-  .secondary-link:focus-visible {
+  .primary-button:focus-visible {
     outline: 3px solid var(--focus-color);
     outline-offset: 3px;
   }
@@ -262,8 +262,7 @@
     font-weight: 700;
   }
 
-  .primary-button,
-  .secondary-link {
+  .primary-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -280,12 +279,6 @@
   .primary-button {
     background: var(--accent-color);
     color: var(--accent-text-color);
-  }
-
-  .secondary-link {
-    margin-top: 0.5rem;
-    background: var(--page-background);
-    color: var(--accent-color);
   }
 
   .error-message {

@@ -39,6 +39,15 @@ echo "Approving remote control for this device..."
 echo "Installing the per-user LaunchAgent..."
 "$install_directory/agent-please-daemon" install
 
+status_app="$temporary_directory/Agent Please Daemon Status.app"
+if [ -d "$status_app" ]; then
+  status_directory="$HOME/Applications"
+  mkdir -p "$status_directory"
+  rm -rf "$status_directory/Agent Please Daemon Status.app"
+  ditto "$status_app" "$status_directory/Agent Please Daemon Status.app"
+  open -n "$status_directory/Agent Please Daemon Status.app"
+fi
+
 case ":$PATH:" in
   *":$install_directory:"*) ;;
   *) echo "Add $install_directory to PATH to run agent-please-daemon from a terminal." ;;

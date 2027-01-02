@@ -13,6 +13,7 @@ use crate::agent_runtime::{
     AgentRuntime, RuntimeEvent, RuntimeEventSink, RuntimeRequest, RuntimeSession,
 };
 use crate::journal::SqliteTaskJournal;
+use crate::status::DaemonStatusTracker;
 use crate::task_machine::{TaskEffect, TaskEvent, TaskMachine};
 use crate::update_machine::{
     DaemonUpdater, NoopUpdater, spawn_update_checker, update_event_is_current,
@@ -43,6 +44,14 @@ impl From<agent_please_daemon_transport::RelayError> for DaemonError {
     fn from(error: agent_please_daemon_transport::RelayError) -> Self {
         Self {
             message: error.message,
+        }
+    }
+}
+
+impl From<std::io::Error> for DaemonError {
+    fn from(error: std::io::Error) -> Self {
+        Self {
+            message: error.to_string(),
         }
     }
 }
@@ -79,6 +88,7 @@ enum DaemonMessage {
         DaemonEvent,
         oneshot::Sender<Result<EventEnvelope, DaemonError>>,
     ),
+    ActiveTaskCount(oneshot::Sender<usize>),
     Runtime(
         TaskId,
         RuntimeEvent,
@@ -112,7 +122,7 @@ impl DaemonCore {
         let actor_updater = Arc::clone(&updater);
         let (ready, readiness) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            let mut snapshots = HashMap::new();
+            let mut snapshots: HashMap<TaskId, TaskSnapshot> = HashMap::new();
             let mut sessions = HashMap::<TaskId, RuntimeSession>::new();
             let mut recovered = match journal.snapshots() {
                 Ok(snapshots) => snapshots.into_iter(),
@@ -134,6 +144,14 @@ impl DaemonCore {
                             break;
                         }
                         match receiver.blocking_recv() {
+                            Some(DaemonMessage::ActiveTaskCount(reply)) => {
+                                let count = snapshots
+                                    .values()
+                                    .filter(|snapshot| !snapshot.is_terminal())
+                                    .count();
+                                let _ = reply.send(count);
+                                continue;
+                            }
                             Some(DaemonMessage::Publish(event, reply)) => {
                                 let result = journal.append(None, event).map_err(DaemonError::from);
                                 if let Ok(envelope) = &result {
@@ -303,6 +321,18 @@ impl DaemonCore {
         response.await.map_err(|_| DaemonError {
             message: "the daemon actor stopped before replying".to_string(),
         })?
+    }
+
+    pub async fn active_task_count(&self) -> Result<usize, DaemonError> {
+        let (reply, response) = oneshot::channel();
+        self.mailbox
+            .send(DaemonMessage::ActiveTaskCount(reply))
+            .map_err(|_| DaemonError {
+                message: "the daemon actor is not running".to_string(),
+            })?;
+        response.await.map_err(|_| DaemonError {
+            message: "the daemon actor stopped before replying".to_string(),
+        })
     }
 
     pub async fn publish_external(&self, event: DaemonEvent) -> Result<EventEnvelope, DaemonError> {
@@ -551,10 +581,33 @@ pub async fn run_desktop_daemon_with_updater(
     runtime: Arc<dyn AgentRuntime>,
     updater: Arc<dyn DaemonUpdater>,
 ) -> Result<(), DaemonError> {
-    let journal = SqliteTaskJournal::open(configuration.journal_path)?;
+    let journal = SqliteTaskJournal::open(&configuration.journal_path)?;
     let core = DaemonCore::with_updater(runtime, journal, Arc::clone(&updater)).await?;
-    spawn_update_checker(core.clone(), updater);
-    crate::supervisor_machine::run_supervisor(configuration.relay, core).await
+    let status = DaemonStatusTracker::new(
+        configuration.relay.device_name.clone(),
+        configuration.relay.device_hostname.clone(),
+    );
+    spawn_update_checker(core.clone(), Arc::clone(&updater), status.clone());
+    let (reconnect_sender, reconnect_receiver) = mpsc::unbounded_channel();
+    #[cfg(unix)]
+    {
+        let socket_path = configuration
+            .journal_path
+            .parent()
+            .map(crate::local_control::socket_path)
+            .unwrap_or_else(|| PathBuf::from("daemon.sock"));
+        crate::local_control::start_local_control(
+            socket_path,
+            status.clone(),
+            core.clone(),
+            reconnect_sender,
+        )
+        .await?;
+    }
+    #[cfg(not(unix))]
+    drop(reconnect_sender);
+    crate::supervisor_machine::run_supervisor(configuration.relay, core, reconnect_receiver, status)
+        .await
 }
 
 #[cfg(test)]

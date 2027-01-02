@@ -10,10 +10,17 @@ workspace or command sandbox.
 - `protocol/` — versioned wire types shared by every daemon and controller.
 - `runtime/` — platform-neutral task state machine, journal, and our own agent
   runtime. These are identical on every platform.
-- `transport/` — authenticated remote control transport. There is no local IPC
-  API between a UI and daemon. The initial transport is the authenticated
-  WebSocket relay; the protocol is transport-independent so direct WebRTC can
-  replace it without changing task state.
+- `transport/` — authenticated remote control transport. Remote controllers use
+  the authenticated WebSocket relay; the protocol is transport-independent so
+  direct WebRTC can replace it without changing task state. The transport sends
+  a WebSocket ping every 10 seconds and reconnects when a pong does not arrive
+  before the next interval, which prevents sleep/network changes from leaving a
+  half-open connection that looks healthy.
+- `runtime/src/local_control.rs` — same-user local status/control for the macOS
+  menu-bar companion. The Unix socket is mode 0600 and never carries auth
+  tokens. It is explicitly modeled with server and per-connection state
+  machines: transitions decide request validation, status queries, reconnect,
+  update start, and responses; thin socket actors only perform I/O.
 - `auth/` — platform-neutral browser sign-in and credential handling.
 
 The platform binaries live in separate sibling projects: `macos-daemon/`,

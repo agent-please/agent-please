@@ -15,6 +15,7 @@ export function GET() {
   const pages = [
     { path: '/', updatedAt: latestCapabilityUpdate },
     { path: '/capabilities', updatedAt: latestCapabilityUpdate },
+    { path: '/install', updatedAt: marketingSite.updatedAt },
     ...capabilities.map((capability) => ({
       path: `/capabilities/${capability.slug}`,
       updatedAt: capability.updatedAt

@@ -6,16 +6,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_please_daemon_protocol::DaemonEvent;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::daemon_machine::DaemonCore;
+use crate::status::DaemonStatusTracker;
 
 pub const CURRENT_RELEASE_VERSION: &str = match option_env!("AGENT_PLEASE_DAEMON_RELEASE_VERSION") {
     Some(version) => version,
     None => "dev",
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonRelease {
     pub version: String,
     pub tag: String,
@@ -257,6 +259,65 @@ pub fn download_and_extract(tag: &str, asset: &str) -> Result<PathBuf, String> {
     Ok(extracted)
 }
 
+pub fn verify_codesign(path: &Path) -> Result<(), String> {
+    let output = Command::new("codesign")
+        .arg("--verify")
+        .arg("--strict")
+        .arg("--verbose=2")
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not verify the update signature: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "update signature verification failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(())
+}
+
+pub fn replace_application_bundle(source: &Path, destination: &Path) -> Result<(), String> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| "the status application has no parent directory".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+    let name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "the status application path is invalid".to_string())?;
+    let staged = parent.join(format!("{name}.update"));
+    let backup = parent.join(format!("{name}.previous"));
+    if staged.exists() {
+        fs::remove_dir_all(&staged)
+            .map_err(|error| format!("could not clear {}: {error}", staged.display()))?;
+    }
+    let status = Command::new("ditto")
+        .arg(source)
+        .arg(&staged)
+        .status()
+        .map_err(|error| format!("could not stage the status application: {error}"))?;
+    if !status.success() {
+        return Err(format!(
+            "could not stage the status application: ditto exited with {status}"
+        ));
+    }
+    if backup.exists() {
+        fs::remove_dir_all(&backup)
+            .map_err(|error| format!("could not clear {}: {error}", backup.display()))?;
+    }
+    if destination.exists() {
+        fs::rename(destination, &backup)
+            .map_err(|error| format!("could not move the old status application aside: {error}"))?;
+    }
+    fs::rename(&staged, destination)
+        .map_err(|error| format!("could not install the status application: {error}"))?;
+    if backup.exists() {
+        let _ = fs::remove_dir_all(&backup);
+    }
+    Ok(())
+}
+
 pub fn replace_current_executable(new_binary: &Path) -> Result<(), String> {
     let current = std::env::current_exe()
         .map_err(|error| format!("could not locate the running daemon: {error}"))?;
@@ -301,7 +362,11 @@ pub fn restart_daemon() {
     });
 }
 
-pub fn spawn_update_checker(core: DaemonCore, updater: Arc<dyn DaemonUpdater>) {
+pub fn spawn_update_checker(
+    core: DaemonCore,
+    updater: Arc<dyn DaemonUpdater>,
+    status: DaemonStatusTracker,
+) {
     tokio::spawn(async move {
         let mut state = UpdateCheckState::Idle;
         let mut pending_events = vec![UpdateCheckEvent::Start];
@@ -326,6 +391,7 @@ pub fn spawn_update_checker(core: DaemonCore, updater: Arc<dyn DaemonUpdater>) {
                     }
                     UpdateCheckEffect::PublishUpdateAvailable => {
                         if let UpdateCheckState::Available(release) = &state {
+                            status.set_available_update(Some(release.clone()));
                             let _ = core
                                 .publish_external(DaemonEvent::UpdateAvailable {
                                     version: release.version.clone(),

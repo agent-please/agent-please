@@ -10,11 +10,12 @@ use agent_please_daemon_runtime::{
     DaemonNodeConfiguration, DeviceGrant, LocalToolExecutor, OwnedAgentRuntime,
     OwnedRuntimeConfiguration, run_desktop_daemon_with_updater,
 };
-use agent_please_daemon_transport::{PeerRole, RelayConfiguration, system_hostname};
+use agent_please_daemon_transport::{PeerRole, RelayConfiguration};
 use uuid::Uuid;
 
 #[cfg(target_os = "macos")]
 mod computer_use_actor;
+mod platform;
 mod service;
 mod updater;
 
@@ -198,7 +199,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let device_id = device_id(&data_directory)?;
     let session = authenticated_session(&api_base_url)?;
     let grant = DeviceGrant::load(&data_directory, &api_base_url, &session.user_id, &device_id)?;
-    let hostname = system_hostname().unwrap_or_else(|| "Mac".to_string());
+    let hostname = platform::system_hostname().unwrap_or_else(|| "Mac".to_string());
     let device_name = custom_device_name().unwrap_or_else(|| hostname.clone());
     let configuration = DaemonNodeConfiguration {
         relay: RelayConfiguration {

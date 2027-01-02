@@ -93,6 +93,11 @@ description = "Test the macOS daemon installer state machine"
 dir = "macos-daemon/installer"
 run = "swift test"
 
+[agent-please-macos-daemon-status-test]
+description = "Test the macOS daemon menu-bar status app"
+dir = "macos-daemon/statusbar"
+run = "swift test"
+
 [agent-please-macos-daemon-package]
 description = "Build, sign, notarize, and package the macOS daemon installer"
 dir = "."

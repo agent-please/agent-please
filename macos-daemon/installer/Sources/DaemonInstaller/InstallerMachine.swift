@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public actor InstallerMachine {
@@ -72,10 +73,22 @@ struct InstallerError: LocalizedError {
 actor InstallerIO {
     private let bundledBinaryOverride: URL?
     private let installDirectoryOverride: URL?
+    private let statusAppOverride: URL?
+    private let applicationsDirectoryOverride: URL?
+    private let launchStatusApp: Bool
 
-    init(bundledBinary: URL? = nil, installDirectory: URL? = nil) {
+    init(
+        bundledBinary: URL? = nil,
+        installDirectory: URL? = nil,
+        statusApp: URL? = nil,
+        applicationsDirectory: URL? = nil,
+        launchStatusApp: Bool = true
+    ) {
         self.bundledBinaryOverride = bundledBinary
         self.installDirectoryOverride = installDirectory
+        self.statusAppOverride = statusApp
+        self.applicationsDirectoryOverride = applicationsDirectory
+        self.launchStatusApp = launchStatusApp
     }
 
     func installDaemon() throws -> String {
@@ -133,7 +146,49 @@ actor InstallerIO {
             arguments: ["install"],
             environment: environment
         )
+        try installStatusApp(fileManager: fileManager)
         return output
+    }
+
+    private func installStatusApp(fileManager: FileManager) throws {
+        let bundledStatusApp = statusAppOverride ?? Bundle.main.bundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Resources", isDirectory: true)
+            .appendingPathComponent(
+                "Agent Please Daemon Status.app",
+                isDirectory: true
+            )
+        guard fileManager.fileExists(atPath: bundledStatusApp.path) else {
+            return
+        }
+        let applicationsDirectory = applicationsDirectoryOverride
+            ?? fileManager.homeDirectoryForCurrentUser
+                .appendingPathComponent("Applications", isDirectory: true)
+        try fileManager.createDirectory(
+            at: applicationsDirectory,
+            withIntermediateDirectories: true
+        )
+        let installedStatusApp = applicationsDirectory
+            .appendingPathComponent(
+                "Agent Please Daemon Status.app",
+                isDirectory: true
+            )
+        for application in NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.atmzaiinformationtechnologyltd.agentplease.daemon.status"
+        ) {
+            application.terminate()
+        }
+        if fileManager.fileExists(atPath: installedStatusApp.path) {
+            try fileManager.removeItem(at: installedStatusApp)
+        }
+        try fileManager.copyItem(at: bundledStatusApp, to: installedStatusApp)
+        guard launchStatusApp else {
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-n", installedStatusApp.path]
+        try process.run()
     }
 
     private static func productionEnvironment() -> [String: String] {
